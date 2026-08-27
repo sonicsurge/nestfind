@@ -27,7 +27,6 @@ out/
 build/
 dist/
 *.tsbuildinfo
-next-env.d.ts
 
 # IDE / OS
 .idea/
