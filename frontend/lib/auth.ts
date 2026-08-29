@@ -1,0 +1,198 @@
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
+
+export type Role = "seeker" | "student" | "poster" | "scout" | "admin";
+export type PosterType = "landlord" | "agent";
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  role: Role;
+  poster_type: PosterType | null;
+  is_verified_poster: boolean;
+  is_student_verified: boolean;
+  university_id: string | null;
+  phone: string;
+  created_at: string;
+};
+
+export type AuthTokens = {
+  access: string;
+  refresh: string;
+  user: AuthUser;
+};
+
+const ACCESS_KEY = "nestfind_access";
+const REFRESH_KEY = "nestfind_refresh";
+const USER_KEY = "nestfind_user";
+
+function isBrowser(): boolean {
+  return typeof window !== "undefined";
+}
+
+export function getAccessToken(): string | null {
+  if (!isBrowser()) return null;
+  return localStorage.getItem(ACCESS_KEY);
+}
+
+export function getRefreshToken(): string | null {
+  if (!isBrowser()) return null;
+  return localStorage.getItem(REFRESH_KEY);
+}
+
+export function getStoredUser(): AuthUser | null {
+  if (!isBrowser()) return null;
+  const raw = localStorage.getItem(USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+export function storeAuth(payload: AuthTokens): void {
+  localStorage.setItem(ACCESS_KEY, payload.access);
+  localStorage.setItem(REFRESH_KEY, payload.refresh);
+  localStorage.setItem(USER_KEY, JSON.stringify(payload.user));
+}
+
+export function clearAuth(): void {
+  localStorage.removeItem(ACCESS_KEY);
+  localStorage.removeItem(REFRESH_KEY);
+  localStorage.removeItem(USER_KEY);
+}
+
+export function dashboardPathForRole(role: Role): string {
+  switch (role) {
+    case "student":
+      return "/dashboard/student";
+    case "poster":
+      return "/dashboard/poster";
+    case "seeker":
+      return "/dashboard/seeker";
+    default:
+      return "/dashboard/seeker";
+  }
+}
+
+type ApiErrorBody = {
+  detail?: string | string[];
+  non_field_errors?: string[];
+  [key: string]: unknown;
+};
+
+export function formatApiError(body: ApiErrorBody | null, fallback: string): string {
+  if (!body) return fallback;
+  if (typeof body.detail === "string") return body.detail;
+  if (Array.isArray(body.detail)) return body.detail.join(" ");
+  if (body.non_field_errors?.length) return body.non_field_errors.join(" ");
+  for (const value of Object.values(body)) {
+    if (Array.isArray(value) && value.length && typeof value[0] === "string") {
+      return value.join(" ");
+    }
+  }
+  return fallback;
+}
+
+async function parseJson(res: Response): Promise<ApiErrorBody | null> {
+  try {
+    return (await res.json()) as ApiErrorBody;
+  } catch {
+    return null;
+  }
+}
+
+export async function register(input: {
+  email: string;
+  password: string;
+  role: "seeker" | "student" | "poster";
+  poster_type?: PosterType;
+  phone?: string;
+}): Promise<AuthTokens> {
+  const res = await fetch(`${API_BASE}/api/v1/auth/register/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Registration failed."));
+  }
+  return body as unknown as AuthTokens;
+}
+
+export async function login(email: string, password: string): Promise<AuthTokens> {
+  const res = await fetch(`${API_BASE}/api/v1/auth/login/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Invalid email or password."));
+  }
+  return body as unknown as AuthTokens;
+}
+
+export async function fetchMe(accessToken: string): Promise<AuthUser> {
+  const res = await fetch(`${API_BASE}/api/v1/auth/me/`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Not authenticated."));
+  }
+  return body as unknown as AuthUser;
+}
+
+export async function logout(): Promise<void> {
+  const access = getAccessToken();
+  const refresh = getRefreshToken();
+  if (access && refresh) {
+    try {
+      await fetch(`${API_BASE}/api/v1/auth/logout/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${access}`,
+        },
+        body: JSON.stringify({ refresh }),
+      });
+    } catch {
+      // Clear local session even if network fails
+    }
+  }
+  clearAuth();
+}
+
+export async function requestPasswordReset(email: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/api/v1/auth/password-reset/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not request password reset."));
+  }
+  return typeof body?.detail === "string"
+    ? body.detail
+    : "If an account exists for that email, password reset instructions have been sent.";
+}
+
+export async function confirmPasswordReset(input: {
+  uid: string;
+  token: string;
+  password: string;
+}): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/v1/auth/password-reset/confirm/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not reset password."));
+  }
+}

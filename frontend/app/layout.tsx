@@ -14,7 +14,7 @@ const sans = Source_Sans_3({
 
 export const metadata: Metadata = {
   title: "Nestfind",
-  description: "Student housing near Kenyan universities — monorepo scaffold",
+  description: "Student housing near Kenyan universities",
 };
 
 export default function RootLayout({
