@@ -37,16 +37,40 @@ npm run dev
 
 - API health: [http://127.0.0.1:8000/api/v1/health/](http://127.0.0.1:8000/api/v1/health/) → `{"status":"ok"}`
 - App: [http://localhost:3000](http://localhost:3000)
+- Register: [http://localhost:3000/register](http://localhost:3000/register)
+- Login: [http://localhost:3000/login](http://localhost:3000/login)
 
 ```bash
 curl -s http://127.0.0.1:8000/api/v1/health/
 ```
 
+### Auth (PR-01)
+
+| Method | Path | Notes |
+|--------|------|--------|
+| POST | `/api/v1/auth/register/` | Roles: `seeker`, `student`, `poster` only |
+| POST | `/api/v1/auth/login/` | Returns JWT access + refresh |
+| POST | `/api/v1/auth/refresh/` | Refresh access token |
+| POST | `/api/v1/auth/logout/` | Blacklist refresh (Bearer required) |
+| POST | `/api/v1/auth/password-reset/` | Emails reset link (console in local) |
+| GET | `/api/v1/auth/me/` | Current user (Bearer required) |
+
+Set `NEXT_PUBLIC_API_URL` and `CORS_ORIGINS` in `.env` (see `.env.example`).
+
+**Scout / Admin:** do not self-register. Create via Django admin or:
+
+```bash
+cd backend && source .venv/bin/activate
+python manage.py createsuperuser
+```
+
+If you already ran PR-00 migrations against an empty custom-user DB, a normal `migrate` is enough. If you previously migrated with Django’s default `User` and then pull PR-01, reset local Postgres (`docker compose down -v && docker compose up -d`) and migrate again — custom `AUTH_USER_MODEL` cannot be bolted onto an existing default-user schema.
+
 ## Project layout
 
 | Path | Role |
 |------|------|
-| `backend/` | Django 5 + DRF (`config/`, `apps/core`) |
+| `backend/` | Django 5 + DRF (`config/`, `apps/core`, `apps/accounts`) |
 | `frontend/` | Next.js App Router (TypeScript + Tailwind) |
 | `docker-compose.yml` | PostgreSQL 16 |
 | `docs/sdlc/` | SDLC + PR roadmap / tickets |

@@ -42,3 +42,10 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 - Context: UX review flagged approx pin until viewing + stricter contact gate vs login-only v1
 - Decision: Implement in PR-05; document final rule in Trust policy before merge
 - Consequences: PR-04 may ship login-gated contact interim; PR-05 tightens
+
+### ADR-006 — JWT via SimpleJWT (PR-01)
+- Date: 2026-08
+- Status: Accepted
+- Context: ADR-001 chose JWT; Architecture §5 specifies ~15m access / ~7d refresh; PR-01 needs register/login/refresh/logout
+- Decision: Use `djangorestframework-simplejwt` with token blacklist. Access 15 minutes, refresh 7 days, rotate refresh on use and blacklist after rotation. Frontend stores access + refresh in `localStorage` and sends `Authorization: Bearer`. Logout blacklists the refresh token. Password reset uses Django token generator + console email locally.
+- Consequences: No NextAuth/BFF in v1; XSS can steal tokens — tighten with httpOnly cookies later if needed. Custom `accounts.User` must land before other apps that FK to User.
