@@ -44,3 +44,6 @@ Thumbs.db
 *.log
 .docker/
 postgres-data/
+
+# Private ID vault (never commit uploads)
+backend/private_media/

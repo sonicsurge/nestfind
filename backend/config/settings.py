@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
     "apps.core",
     "apps.accounts",
+    "apps.verification",
 ]
 
 MIDDLEWARE = [
@@ -96,6 +97,22 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Private ID vault — never served via MEDIA_URL / public static (ADR-005)
+_private_media_env = os.getenv("PRIVATE_MEDIA_ROOT", "").strip()
+PRIVATE_MEDIA_ROOT = (
+    Path(_private_media_env) if _private_media_env else BASE_DIR / "private_media"
+)
+# Cap request body; per-file limits enforced in verification serializers
+DATA_UPLOAD_MAX_MEMORY_SIZE = int(
+    os.getenv("DATA_UPLOAD_MAX_MEMORY_SIZE", str(10 * 1024 * 1024))
+)
+FILE_UPLOAD_MAX_MEMORY_SIZE = int(
+    os.getenv("FILE_UPLOAD_MAX_MEMORY_SIZE", str(5 * 1024 * 1024))
+)
+VERIFICATION_MAX_UPLOAD_BYTES = int(
+    os.getenv("VERIFICATION_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))
+)
 
 CORS_ALLOWED_ORIGINS = [
     origin.strip()

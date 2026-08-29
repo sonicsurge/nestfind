@@ -55,6 +55,17 @@ curl -s http://127.0.0.1:8000/api/v1/health/
 | POST | `/api/v1/auth/password-reset/` | Emails reset link (console in local) |
 | GET | `/api/v1/auth/me/` | Current user (Bearer required) |
 
+### Verification (PR-02)
+
+| Method | Path | Notes |
+|--------|------|--------|
+| POST | `/api/v1/poster/verification/apply/` | Poster JWT, multipart (`id_front`, `id_back`, `selfie`, optional `approval_letter`) |
+| GET | `/api/v1/poster/verification/status/` | Latest application + badge flags |
+
+ID documents are stored under `PRIVATE_MEDIA_ROOT` (default `backend/private_media/`) and are **not** publicly URL-reachable. Staff review and approve/reject in Django Admin (`/admin/` → Verification applications). Poster UI: [/dashboard/poster/verification](http://localhost:3000/dashboard/poster/verification).
+
+Listing submit is gated on Verified Poster in **PR-03** (no listing endpoints yet).
+
 Set `NEXT_PUBLIC_API_URL` and `CORS_ORIGINS` in `.env` (see `.env.example`).
 
 **Scout / Admin:** do not self-register. Create via Django admin or:
@@ -70,7 +81,7 @@ If you already ran PR-00 migrations against an empty custom-user DB, a normal `m
 
 | Path | Role |
 |------|------|
-| `backend/` | Django 5 + DRF (`config/`, `apps/core`, `apps/accounts`) |
+| `backend/` | Django 5 + DRF (`config/`, `apps/core`, `apps/accounts`, `apps/verification`) |
 | `frontend/` | Next.js App Router (TypeScript + Tailwind) |
 | `docker-compose.yml` | PostgreSQL 16 |
 | `docs/sdlc/` | SDLC + PR roadmap / tickets |
