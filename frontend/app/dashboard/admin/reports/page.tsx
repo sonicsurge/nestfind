@@ -1,0 +1,156 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+
+import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
+import {
+  listAdminReports,
+  resolveAdminReport,
+  type ListingReport,
+} from "@/lib/browse";
+import { RequireAuth } from "@/lib/require-auth";
+import { DashboardChrome, PromiseBanner } from "../../_components/ScoutUi";
+import { AdminNav } from "../_components/AdminNav";
+
+function reasonLabel(reason: string): string {
+  switch (reason) {
+    case "pay_before_viewing":
+      return "Pay before viewing";
+    case "fake_listing":
+      return "Fake listing";
+    case "other":
+      return "Other";
+    default:
+      return reason;
+  }
+}
+
+function AdminReportsBody() {
+  const router = useRouter();
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [reports, setReports] = useState<ListingReport[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setError(null);
+    try {
+      setReports(await listAdminReports("open"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load reports.");
+    }
+  }, []);
+
+  useEffect(() => {
+    setUser(getStoredUser());
+    void refresh();
+  }, [refresh]);
+
+  async function onLogout() {
+    await logout();
+    router.push("/login");
+  }
+
+  async function onResolve(id: string, status: "resolved" | "dismissed") {
+    setError(null);
+    setMessage(null);
+    try {
+      await resolveAdminReport(id, status);
+      setMessage(status === "resolved" ? "Report resolved." : "Report dismissed.");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed.");
+    }
+  }
+
+  return (
+    <DashboardChrome title="Admin — reports inbox" onLogout={() => void onLogout()}>
+      <AdminNav />
+      <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+        Open listing reports from seekers. Resolve or dismiss after review.
+      </p>
+      {user ? (
+        <p className="mt-4 font-[family-name:var(--font-sans)] text-sm">
+          Signed in as <strong>{user.email}</strong>
+        </p>
+      ) : null}
+      <PromiseBanner audience="scout" />
+      {error ? (
+        <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
+          {error}
+        </p>
+      ) : null}
+      {message ? (
+        <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]">
+          {message}
+        </p>
+      ) : null}
+
+      <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
+        Open reports
+      </h2>
+      {reports.length === 0 ? (
+        <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+          No open reports.
+        </p>
+      ) : (
+        <ul className="mt-4 space-y-4 font-[family-name:var(--font-sans)] text-sm">
+          {reports.map((report) => (
+            <li
+              key={report.id}
+              className="rounded border border-[var(--muted)]/25 px-4 py-3"
+            >
+              <p>
+                <strong>{report.listing_title ?? report.listing_id}</strong>
+              </p>
+              <p className="mt-1 text-[var(--muted)]">
+                {reasonLabel(report.reason)} · reported by{" "}
+                {report.reporter_email ?? report.reporter_id}
+              </p>
+              {report.details ? (
+                <p className="mt-2">{report.details}</p>
+              ) : null}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void onResolve(report.id, "resolved")}
+                  className="rounded bg-[var(--accent)] px-3 py-1 text-white"
+                >
+                  Resolve
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onResolve(report.id, "dismissed")}
+                  className="rounded border border-[var(--muted)]/40 px-3 py-1"
+                >
+                  Dismiss
+                </button>
+                <Link
+                  href={`/listings/${report.listing_id}`}
+                  className="rounded border border-[var(--accent)] px-3 py-1 text-[var(--accent)]"
+                >
+                  View listing
+                </Link>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-10 font-[family-name:var(--font-sans)] text-sm">
+        <Link href="/" className="text-[var(--accent)] underline">
+          Home
+        </Link>
+      </p>
+    </DashboardChrome>
+  );
+}
+
+export default function AdminReportsPage() {
+  return (
+    <RequireAuth allowedRoles={["admin"]}>
+      <AdminReportsBody />
+    </RequireAuth>
+  );
+}

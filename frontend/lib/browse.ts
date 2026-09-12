@@ -41,7 +41,9 @@ export type ReportReason = "pay_before_viewing" | "fake_listing" | "other";
 export type ListingReport = {
   id: string;
   listing_id: string;
+  listing_title?: string;
   reporter_id: string;
+  reporter_email?: string;
   reason: ReportReason;
   details: string;
   status: string;
@@ -138,6 +140,39 @@ export async function reportListing(
   const body = await parseJson(res);
   if (!res.ok) {
     throw new Error(formatApiError(body, "Could not submit report."));
+  }
+  return body as unknown as ListingReport;
+}
+
+export async function listAdminReports(
+  status?: "open" | "resolved" | "dismissed",
+): Promise<ListingReport[]> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  const res = await fetch(`${API_BASE}/api/v1/admin/reports/${qs}`, {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not load reports."));
+  }
+  return body as unknown as ListingReport[];
+}
+
+export async function resolveAdminReport(
+  reportId: string,
+  status: "resolved" | "dismissed",
+): Promise<ListingReport> {
+  const res = await fetch(
+    `${API_BASE}/api/v1/admin/reports/${reportId}/resolve/`,
+    {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    },
+  );
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not resolve report."));
   }
   return body as unknown as ListingReport;
 }

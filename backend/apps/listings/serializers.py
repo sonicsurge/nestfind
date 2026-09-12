@@ -9,6 +9,7 @@ from apps.listings.models import (
     PropertyType,
     Report,
     ReportReason,
+    ReportStatus,
 )
 from apps.listings.services import move_in_total, public_pin_payload
 from apps.universities.models import University
@@ -180,7 +181,9 @@ class ReportCreateSerializer(serializers.Serializer):
 
 class ReportSerializer(serializers.ModelSerializer):
     listing_id = serializers.UUIDField(read_only=True)
+    listing_title = serializers.CharField(source="listing.title", read_only=True)
     reporter_id = serializers.UUIDField(read_only=True)
+    reporter_email = serializers.EmailField(source="reporter.email", read_only=True)
     resolved_by_id = serializers.UUIDField(allow_null=True, read_only=True)
 
     class Meta:
@@ -188,7 +191,9 @@ class ReportSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "listing_id",
+            "listing_title",
             "reporter_id",
+            "reporter_email",
             "reason",
             "details",
             "status",
@@ -196,6 +201,15 @@ class ReportSerializer(serializers.ModelSerializer):
             "created_at",
         )
         read_only_fields = fields
+
+
+class ReportResolveSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=[
+            ReportStatus.RESOLVED,
+            ReportStatus.DISMISSED,
+        ]
+    )
 
 
 class ListingWriteSerializer(serializers.Serializer):

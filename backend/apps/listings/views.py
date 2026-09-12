@@ -4,7 +4,13 @@ from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.listings.models import Listing, ListingStatus, PropertyType
+from apps.listings.models import (
+    Listing,
+    ListingStatus,
+    PropertyType,
+    Report,
+    ReportStatus,
+)
 from apps.listings.permissions import IsPoster, IsVerifiedPoster
 from apps.listings.serializers import (
     ListingContactSerializer,
@@ -16,6 +22,7 @@ from apps.listings.serializers import (
     PropertyTypeSerializer,
     PublicListingSerializer,
     ReportCreateSerializer,
+    ReportResolveSerializer,
     ReportSerializer,
 )
 from apps.listings.services import (
@@ -24,6 +31,7 @@ from apps.listings.services import (
     filter_public_listings,
     paginate_queryset,
     reject_listing,
+    resolve_report,
     submit_listing,
 )
 
@@ -351,3 +359,51 @@ class AdminListingRejectView(APIView):
             .get(pk=listing.pk)
         )
         return Response(serialize_listing(listing, request))
+
+
+class AdminReportListView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        qs = Report.objects.select_related("listing", "reporter", "resolved_by")
+        status_filter = request.query_params.get("status")
+        if status_filter:
+            if status_filter not in ReportStatus.values:
+                return Response(
+                    {"detail": "Invalid status filter."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            qs = qs.filter(status=status_filter)
+        return Response(ReportSerializer(qs, many=True).data)
+
+
+class AdminReportResolveView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, report_id):
+        try:
+            report = Report.objects.select_related(
+                "listing", "reporter", "resolved_by"
+            ).get(pk=report_id)
+        except Report.DoesNotExist:
+            return Response(
+                {"detail": "Report not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        serializer = ReportResolveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            report = resolve_report(
+                report,
+                reviewer=request.user,
+                status=serializer.validated_data["status"],
+            )
+        except ValueError as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        report = Report.objects.select_related(
+            "listing", "reporter", "resolved_by"
+        ).get(pk=report.pk)
+        return Response(ReportSerializer(report).data)

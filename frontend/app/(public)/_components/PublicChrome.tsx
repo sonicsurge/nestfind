@@ -84,6 +84,20 @@ export function PublicFooter() {
           Every listing comes from a verified poster. If anyone asks you for money
           before a viewing, that breaks our rules. Report it in one tap.
         </p>
+        <nav className="mt-4 flex flex-wrap gap-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+          <Link href="/terms" className="hover:text-[var(--accent)]">
+            Terms
+          </Link>
+          <Link href="/privacy" className="hover:text-[var(--accent)]">
+            Privacy
+          </Link>
+          <Link
+            href="/verification-disclaimer"
+            className="hover:text-[var(--accent)]"
+          >
+            Verification disclaimer
+          </Link>
+        </nav>
       </div>
     </footer>
   );

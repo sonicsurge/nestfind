@@ -209,6 +209,45 @@ export async function submitListing(id: string): Promise<Listing> {
   return body as unknown as Listing;
 }
 
+export async function listPendingListings(): Promise<Listing[]> {
+  const res = await fetch(`${API_BASE}/api/v1/admin/listings/pending/`, {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not load pending listings."));
+  }
+  return body as unknown as Listing[];
+}
+
+export async function approveListing(id: string): Promise<Listing> {
+  const res = await fetch(`${API_BASE}/api/v1/admin/listings/${id}/approve/`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not approve listing."));
+  }
+  return body as unknown as Listing;
+}
+
+export async function rejectListing(
+  id: string,
+  reason: string,
+): Promise<Listing> {
+  const res = await fetch(`${API_BASE}/api/v1/admin/listings/${id}/reject/`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not reject listing."));
+  }
+  return body as unknown as Listing;
+}
+
 export function statusLabel(status: ListingStatus): string {
   switch (status) {
     case "draft":
