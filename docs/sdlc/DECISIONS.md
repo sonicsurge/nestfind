@@ -43,6 +43,13 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 - Decision: Implement in PR-05; document final rule in Trust policy before merge
 - Consequences: PR-04 may ship login-gated contact interim; PR-05 tightens
 
+### ADR-005 — Private ID vault + verification rules (PR-02)
+- Date: 2026-08
+- Status: Accepted
+- Context: Trust §8 requires ID front/back, selfie, and approval letter never on public URLs; PR-02 ships VerificationApplication before listings exist.
+- Decision: Store verification files under `PRIVATE_MEDIA_ROOT` (default `backend/private_media/`) via a custom `FileSystemStorage` that does not expose public URLs. Do not mount the private root on `MEDIA_URL` / Nginx. Staff review documents only through Django Admin (no signed URLs in PR-02). On approve: set `User.is_verified_poster=True`; set `is_student_verified=True` only if an approval letter is on that application. ID-only approval first is allowed; a later application with a letter (when already verified but not student-verified, and no pending app) upgrades the student flag on approve. At most one `pending` application per user; re-apply after `rejected`. Listing-submit gate (“only Verified Poster may submit listings”) is enforced in PR-03 when listing create/submit exists.
+- Consequences: Local isolation + Admin access control now; encrypted volume / Nginx isolation land with deploy (PR-10). PR-03 must check `is_verified_poster` on listing submit.
+
 ### ADR-006 — JWT via SimpleJWT (PR-01)
 - Date: 2026-08
 - Status: Accepted

@@ -1,0 +1,248 @@
+"use client";
+
+import Link from "next/link";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+
+import {
+  fetchMe,
+  getAccessToken,
+  getStoredUser,
+  storeAuth,
+  getRefreshToken,
+  type AuthUser,
+} from "@/lib/auth";
+import { RequireAuth } from "@/lib/require-auth";
+import {
+  applyVerification,
+  fetchVerificationStatus,
+  type VerificationStatusPayload,
+} from "@/lib/verification";
+
+function statusLabel(status: VerificationStatusPayload["status"]): string {
+  switch (status) {
+    case "pending":
+      return "Pending review";
+    case "approved":
+      return "Approved";
+    case "rejected":
+      return "Rejected";
+    default:
+      return "Not submitted";
+  }
+}
+
+function VerificationBody() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [status, setStatus] = useState<VerificationStatusPayload | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [idFront, setIdFront] = useState<File | null>(null);
+  const [idBack, setIdBack] = useState<File | null>(null);
+  const [selfie, setSelfie] = useState<File | null>(null);
+  const [approvalLetter, setApprovalLetter] = useState<File | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const next = await fetchVerificationStatus();
+      setStatus(next);
+      const token = getAccessToken();
+      if (token) {
+        const me = await fetchMe(token);
+        setUser(me);
+        const refreshToken = getRefreshToken();
+        if (refreshToken) {
+          storeAuth({ access: token, refresh: refreshToken, user: me });
+        }
+      }
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Could not load status.",
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    setUser(getStoredUser());
+    void refresh();
+  }, [refresh]);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitError(null);
+    if (!idFront || !idBack || !selfie) {
+      setSubmitError("ID front, ID back, and selfie are required.");
+      return;
+    }
+    const letterUpgrade =
+      Boolean(status?.is_verified_poster) && !status?.is_student_verified;
+    if (letterUpgrade && !approvalLetter) {
+      setSubmitError("Upload a university approval letter for Student Verified.");
+      return;
+    }
+    setPending(true);
+    try {
+      await applyVerification({
+        idFront,
+        idBack,
+        selfie,
+        approvalLetter,
+      });
+      setIdFront(null);
+      setIdBack(null);
+      setSelfie(null);
+      setApprovalLetter(null);
+      await refresh();
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Could not submit verification.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const showForm = !status || status.can_reapply;
+
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-lg flex-col px-6 py-12">
+      <div className="flex items-center justify-between gap-4">
+        <Link
+          href="/"
+          className="font-[family-name:var(--font-display)] text-2xl text-[var(--foreground)]"
+        >
+          Nestfind
+        </Link>
+        <Link
+          href="/dashboard/poster"
+          className="font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] underline"
+        >
+          Poster dashboard
+        </Link>
+      </div>
+
+      <h1 className="mt-10 font-[family-name:var(--font-display)] text-3xl">
+        Poster verification
+      </h1>
+      <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+        Upload national ID (front and back) and a live selfie. Optionally add a
+        university approval letter for Student Verified.
+      </p>
+
+      <div className="mt-8 flex flex-wrap gap-2 font-[family-name:var(--font-sans)] text-sm">
+        {user?.is_verified_poster || status?.is_verified_poster ? (
+          <span className="rounded border border-[var(--accent)] px-2 py-1 text-[var(--accent)]">
+            Verified Poster
+          </span>
+        ) : null}
+        {user?.is_student_verified || status?.is_student_verified ? (
+          <span className="rounded border border-[var(--accent)] px-2 py-1 text-[var(--accent)]">
+            Student Verified
+          </span>
+        ) : null}
+        {!status?.is_verified_poster && !user?.is_verified_poster ? (
+          <span className="rounded border border-[var(--muted)]/40 px-2 py-1 text-[var(--muted)]">
+            Not verified
+          </span>
+        ) : null}
+      </div>
+
+      {loadError ? (
+        <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700" role="alert">
+          {loadError}
+        </p>
+      ) : null}
+
+      {status ? (
+        <section className="mt-8 font-[family-name:var(--font-sans)]">
+          <h2 className="text-lg font-[family-name:var(--font-display)]">Status</h2>
+          <p className="mt-2 text-[var(--muted)]">
+            {statusLabel(status.status)}
+            {status.has_approval_letter ? " · Letter on file" : null}
+          </p>
+          {status.status === "rejected" && status.notes ? (
+            <p className="mt-2 text-sm text-red-800">Review notes: {status.notes}</p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {showForm ? (
+        <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4">
+          <h2 className="font-[family-name:var(--font-display)] text-lg">
+            {status?.status === "rejected"
+              ? "Re-submit documents"
+              : status?.is_verified_poster && !status.is_student_verified
+                ? "Add approval letter"
+                : "Upload documents"}
+          </h2>
+          <label className="flex flex-col gap-1 font-[family-name:var(--font-sans)] text-sm">
+            ID front
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              required
+              onChange={(e) => setIdFront(e.target.files?.[0] ?? null)}
+              className="rounded border border-[var(--muted)]/30 bg-white/70 px-3 py-2"
+            />
+          </label>
+          <label className="flex flex-col gap-1 font-[family-name:var(--font-sans)] text-sm">
+            ID back
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              required
+              onChange={(e) => setIdBack(e.target.files?.[0] ?? null)}
+              className="rounded border border-[var(--muted)]/30 bg-white/70 px-3 py-2"
+            />
+          </label>
+          <label className="flex flex-col gap-1 font-[family-name:var(--font-sans)] text-sm">
+            Selfie
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              required
+              onChange={(e) => setSelfie(e.target.files?.[0] ?? null)}
+              className="rounded border border-[var(--muted)]/30 bg-white/70 px-3 py-2"
+            />
+          </label>
+          <label className="flex flex-col gap-1 font-[family-name:var(--font-sans)] text-sm">
+            University approval letter (optional)
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={(e) => setApprovalLetter(e.target.files?.[0] ?? null)}
+              className="rounded border border-[var(--muted)]/30 bg-white/70 px-3 py-2"
+            />
+          </label>
+          {submitError ? (
+            <p className="font-[family-name:var(--font-sans)] text-sm text-red-700" role="alert">
+              {submitError}
+            </p>
+          ) : null}
+          <button
+            type="submit"
+            disabled={pending}
+            className="rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-white disabled:opacity-60"
+          >
+            {pending ? "Submitting…" : "Submit for review"}
+          </button>
+        </form>
+      ) : (
+        <p className="mt-8 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+          {status?.status === "pending"
+            ? "Your documents are in the admin queue. You will get an email when reviewed."
+            : "You are fully verified. Listing tools arrive in a later release."}
+        </p>
+      )}
+    </main>
+  );
+}
+
+export default function PosterVerificationPage() {
+  return (
+    <RequireAuth allowedRoles={["poster"]}>
+      <VerificationBody />
+    </RequireAuth>
+  );
+}

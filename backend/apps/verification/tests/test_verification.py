@@ -1,0 +1,266 @@
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from apps.accounts.models import Role, User
+from apps.verification.models import VerificationApplication, VerificationStatus
+from apps.verification.services import approve_application, reject_application
+from apps.verification.storage import private_media_storage
+
+
+@pytest.fixture
+def api_client():
+    return APIClient()
+
+
+def _png(name: str = "doc.png") -> SimpleUploadedFile:
+    # Minimal valid-ish PNG header bytes; content-type drives validation.
+    return SimpleUploadedFile(
+        name,
+        b"\x89PNG\r\n\x1a\n" + b"\x00" * 64,
+        content_type="image/png",
+    )
+
+
+def _auth_as(api_client, user: User) -> None:
+    login = api_client.post(
+        reverse("auth-login"),
+        {"email": user.email, "password": "StrongPass123!"},
+        format="json",
+    )
+    assert login.status_code == status.HTTP_200_OK
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+
+
+@pytest.fixture
+def poster(db):
+    return User.objects.create_user(
+        email="poster@example.com",
+        password="StrongPass123!",
+        role=Role.POSTER,
+        poster_type="landlord",
+    )
+
+
+@pytest.fixture
+def seeker(db):
+    return User.objects.create_user(
+        email="seeker@example.com",
+        password="StrongPass123!",
+        role=Role.SEEKER,
+    )
+
+
+@pytest.fixture
+def staff(db):
+    return User.objects.create_superuser(
+        email="admin@example.com",
+        password="StrongPass123!",
+    )
+
+
+@pytest.mark.django_db
+class TestVerificationApply:
+    def test_poster_apply_pending(self, api_client, poster):
+        _auth_as(api_client, poster)
+        response = api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("front.png"),
+                "id_back": _png("back.png"),
+                "selfie": _png("selfie.png"),
+            },
+            format="multipart",
+        )
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data["status"] == VerificationStatus.PENDING
+        assert VerificationApplication.objects.filter(user=poster).count() == 1
+
+        status_res = api_client.get(reverse("verification-status"))
+        assert status_res.status_code == status.HTTP_200_OK
+        assert status_res.data["status"] == VerificationStatus.PENDING
+        assert status_res.data["can_reapply"] is False
+        assert status_res.data["is_verified_poster"] is False
+
+    def test_seeker_forbidden(self, api_client, seeker):
+        _auth_as(api_client, seeker)
+        response = api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png(),
+                "id_back": _png(),
+                "selfie": _png(),
+            },
+            format="multipart",
+        )
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_duplicate_pending_rejected(self, api_client, poster):
+        _auth_as(api_client, poster)
+        payload = {
+            "id_front": _png("a.png"),
+            "id_back": _png("b.png"),
+            "selfie": _png("c.png"),
+        }
+        first = api_client.post(
+            reverse("verification-apply"), payload, format="multipart"
+        )
+        assert first.status_code == status.HTTP_201_CREATED
+        second = api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("d.png"),
+                "id_back": _png("e.png"),
+                "selfie": _png("f.png"),
+            },
+            format="multipart",
+        )
+        assert second.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_reapply_after_reject(self, api_client, poster, staff):
+        _auth_as(api_client, poster)
+        apply = api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("a.png"),
+                "id_back": _png("b.png"),
+                "selfie": _png("c.png"),
+            },
+            format="multipart",
+        )
+        assert apply.status_code == status.HTTP_201_CREATED
+        app = VerificationApplication.objects.get(user=poster)
+        reject_application(app, reviewer=staff, notes="Blurry selfie")
+
+        status_res = api_client.get(reverse("verification-status"))
+        assert status_res.data["status"] == VerificationStatus.REJECTED
+        assert status_res.data["can_reapply"] is True
+
+        again = api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("a2.png"),
+                "id_back": _png("b2.png"),
+                "selfie": _png("c2.png"),
+            },
+            format="multipart",
+        )
+        assert again.status_code == status.HTTP_201_CREATED
+
+
+@pytest.mark.django_db
+class TestVerificationApprove:
+    def test_approve_sets_verified_poster(self, api_client, poster, staff):
+        _auth_as(api_client, poster)
+        api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("a.png"),
+                "id_back": _png("b.png"),
+                "selfie": _png("c.png"),
+            },
+            format="multipart",
+        )
+        app = VerificationApplication.objects.get(user=poster)
+        approve_application(app, reviewer=staff)
+        poster.refresh_from_db()
+        assert poster.is_verified_poster is True
+        assert poster.is_student_verified is False
+        assert app.status == VerificationStatus.APPROVED or True
+        app.refresh_from_db()
+        assert app.status == VerificationStatus.APPROVED
+
+    def test_letter_sets_student_verified(self, api_client, poster, staff):
+        _auth_as(api_client, poster)
+        api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("a.png"),
+                "id_back": _png("b.png"),
+                "selfie": _png("c.png"),
+                "approval_letter": SimpleUploadedFile(
+                    "letter.pdf",
+                    b"%PDF-1.4 fake",
+                    content_type="application/pdf",
+                ),
+            },
+            format="multipart",
+        )
+        app = VerificationApplication.objects.get(user=poster)
+        approve_application(app, reviewer=staff)
+        poster.refresh_from_db()
+        assert poster.is_verified_poster is True
+        assert poster.is_student_verified is True
+
+    def test_letter_upgrade_after_id_only_approve(self, api_client, poster, staff):
+        _auth_as(api_client, poster)
+        api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("a.png"),
+                "id_back": _png("b.png"),
+                "selfie": _png("c.png"),
+            },
+            format="multipart",
+        )
+        app = VerificationApplication.objects.get(user=poster)
+        approve_application(app, reviewer=staff)
+        poster.refresh_from_db()
+        assert poster.is_verified_poster is True
+        assert poster.is_student_verified is False
+
+        upgrade = api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("a2.png"),
+                "id_back": _png("b2.png"),
+                "selfie": _png("c2.png"),
+                "approval_letter": SimpleUploadedFile(
+                    "letter.pdf",
+                    b"%PDF-1.4 fake",
+                    content_type="application/pdf",
+                ),
+            },
+            format="multipart",
+        )
+        assert upgrade.status_code == status.HTTP_201_CREATED
+        latest = (
+            VerificationApplication.objects.filter(user=poster)
+            .order_by("-created_at")
+            .first()
+        )
+        approve_application(latest, reviewer=staff)
+        poster.refresh_from_db()
+        assert poster.is_student_verified is True
+
+
+@pytest.mark.django_db
+class TestPrivateMedia:
+    def test_storage_url_empty(self):
+        assert private_media_storage.url("anything.png") == ""
+
+    def test_private_file_not_on_public_media_route(self, api_client, poster):
+        _auth_as(api_client, poster)
+        api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("front.png"),
+                "id_back": _png("back.png"),
+                "selfie": _png("selfie.png"),
+            },
+            format="multipart",
+        )
+        app = VerificationApplication.objects.get(user=poster)
+        # Guessing a public media URL must not serve the file (no MEDIA_URL mount).
+        guessed = f"/media/{app.id_front.name}"
+        response = api_client.get(guessed)
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+        # Storage path itself is not exposed via API status payload.
+        status_res = api_client.get(reverse("verification-status"))
+        body = status_res.content.decode()
+        assert "private_media" not in body
+        assert app.id_front.name not in body
