@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import {
   PROMISE_BANNER,
+  SCOUT_PROMISE_BANNER,
   SCOUT_STAGES,
   type ScoutBrief,
   type ScoutStage,
@@ -12,13 +13,18 @@ import {
 
 const TRACKER_STAGES = SCOUT_STAGES.filter((s) => s.id !== "completed");
 
-export function PromiseBanner() {
+export function PromiseBanner({
+  audience = "client",
+}: {
+  audience?: "client" | "scout";
+}) {
+  const copy = audience === "scout" ? SCOUT_PROMISE_BANNER : PROMISE_BANNER;
   return (
     <p
       role="status"
       className="mt-6 border-l-4 border-[var(--accent)] bg-[var(--accent)]/8 px-4 py-3 font-[family-name:var(--font-sans)] text-sm text-[var(--foreground)]"
     >
-      {PROMISE_BANNER}
+      {copy}
     </p>
   );
 }

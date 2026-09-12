@@ -101,7 +101,7 @@ function ScoutDashboardBody() {
           Signed in as <strong>{user.email}</strong>
         </p>
       ) : null}
-      <PromiseBanner />
+      <PromiseBanner audience="scout" />
       {error ? (
         <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
           {error}

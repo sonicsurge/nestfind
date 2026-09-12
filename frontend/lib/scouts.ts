@@ -23,6 +23,10 @@ export const SCOUT_STAGES: { id: ScoutStage; label: string }[] = [
 export const PROMISE_BANNER =
   "You will never be asked to pay before a verified, accompanied viewing.";
 
+/** Scout/admin reminder — not client-facing “you won’t be charged” copy. */
+export const SCOUT_PROMISE_BANNER =
+  "Our promise to every scout-assisted client: you will never be asked to pay before a verified, accompanied viewing.";
+
 export type ScoutStageLog = {
   id: string;
   stage: ScoutStage;
