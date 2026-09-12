@@ -9,6 +9,8 @@ from apps.listings.models import (
     Listing,
     ListingStatus,
     ListingVisibility,
+    Report,
+    ReportStatus,
     VerificationBadge,
 )
 from apps.universities.models import University
@@ -57,6 +59,19 @@ def reject_listing(listing: Listing, *, reviewer, reason: str) -> Listing:
     listing.rejection_reason = reason.strip()
     listing.save(update_fields=["status", "rejection_reason", "updated_at"])
     return listing
+
+
+def resolve_report(
+    report: Report, *, reviewer, status: str
+) -> Report:
+    if status not in (ReportStatus.RESOLVED, ReportStatus.DISMISSED):
+        raise ValueError("Status must be resolved or dismissed.")
+    if report.status != ReportStatus.OPEN:
+        raise ValueError("Only open reports can be resolved or dismissed.")
+    report.status = status
+    report.resolved_by = reviewer
+    report.save(update_fields=["status", "resolved_by"])
+    return report
 
 
 def haversine_km(

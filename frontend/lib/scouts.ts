@@ -216,6 +216,8 @@ export async function patchAdminBrief(
     service_fee_quoted_ksh?: number | null;
     service_fee_paid?: boolean;
     lease_confirmed?: boolean;
+    commission_amount_ksh?: number | null;
+    commission_paid?: boolean;
   },
 ): Promise<ScoutBrief> {
   const res = await fetch(`${API_BASE}/api/v1/admin/briefs/${briefId}/`, {

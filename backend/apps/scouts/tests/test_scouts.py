@@ -229,6 +229,36 @@ class TestAssignAndPipeline:
         assert paid.status_code == status.HTTP_200_OK
         assert paid.data["service_fee_paid"] is True
 
+    def test_manual_commission_fields_without_mpesa(
+        self, api_client, seeker, scout, staff
+    ):
+        _auth_as(api_client, seeker)
+        created = api_client.post(
+            reverse("seeker-brief-list-create"),
+            _brief_payload(),
+            format="json",
+        )
+        brief_id = created.data["id"]
+        _auth_as(api_client, staff)
+        api_client.post(
+            reverse("admin-brief-assign-scout", kwargs={"brief_id": brief_id}),
+            {"scout_id": str(scout.id)},
+            format="json",
+        )
+        patched = api_client.patch(
+            reverse("admin-brief-patch", kwargs={"brief_id": brief_id}),
+            {
+                "lease_confirmed": True,
+                "commission_amount_ksh": 5000,
+                "commission_paid": True,
+            },
+            format="json",
+        )
+        assert patched.status_code == status.HTTP_200_OK
+        assert patched.data["lease_confirmed"] is True
+        assert patched.data["commission_amount_ksh"] == 5000
+        assert patched.data["commission_paid"] is True
+
     def test_cannot_skip_to_viewings_without_note(
         self, api_client, seeker, scout, staff
     ):

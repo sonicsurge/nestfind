@@ -1,0 +1,51 @@
+import Link from "next/link";
+
+export default function PrivacyPage() {
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+      <h1 className="font-[family-name:var(--font-display)] text-3xl tracking-tight">
+        Privacy
+      </h1>
+      <p className="mt-4 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+        Nestfind collects account details you provide (email, phone, role) and
+        listing or brief information needed to operate the marketplace and scout
+        pipeline.
+      </p>
+      <section className="mt-10 font-[family-name:var(--font-sans)] text-sm leading-relaxed text-[var(--muted)]">
+        <h2 className="font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
+          What we store
+        </h2>
+        <ul className="mt-3 list-disc space-y-2 pl-5">
+          <li>Account identity and role (seeker, student, poster, scout, admin).</li>
+          <li>Listing content and photos posted by verified posters.</li>
+          <li>Housing briefs and stage notes for scout-assisted clients.</li>
+          <li>
+            Poster identity documents for verification — stored in a private vault
+            and reviewed only by Nestfind admins.
+          </li>
+          <li>Reports you submit about listings that break our rules.</li>
+        </ul>
+        <h2 className="mt-8 font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
+          Sharing
+        </h2>
+        <p className="mt-3">
+          Contact details on a listing are shown only after login and the contact
+          gate rules are met. Parent/guardian share links expose a narrow
+          read-only brief summary — never IDs, emails, or payment fields.
+        </p>
+        <h2 className="mt-8 font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
+          Contact
+        </h2>
+        <p className="mt-3">
+          Questions about privacy or data removal can be raised with Nestfind
+          support through your account contact channels.
+        </p>
+      </section>
+      <p className="mt-12 font-[family-name:var(--font-sans)] text-sm">
+        <Link href="/" className="text-[var(--accent)] underline">
+          Back to Nestfind
+        </Link>
+      </p>
+    </main>
+  );
+}
