@@ -7,18 +7,39 @@ from rest_framework.views import APIView
 from apps.listings.models import Listing, ListingStatus, PropertyType
 from apps.listings.permissions import IsPoster, IsVerifiedPoster
 from apps.listings.serializers import (
+    ListingContactSerializer,
     ListingPhotoSerializer,
     ListingPhotoUploadSerializer,
     ListingRejectSerializer,
     ListingSerializer,
     ListingWriteSerializer,
     PropertyTypeSerializer,
+    ReportCreateSerializer,
+    ReportSerializer,
 )
-from apps.listings.services import approve_listing, reject_listing, submit_listing
+from apps.listings.services import (
+    approve_listing,
+    filter_public_listings,
+    paginate_queryset,
+    reject_listing,
+    submit_listing,
+)
 
 
 def serialize_listing(listing: Listing, request) -> dict:
     return ListingSerializer(listing, context={"request": request}).data
+
+
+def _get_published_listing(listing_id: str) -> Listing | None:
+    try:
+        return (
+            Listing.objects.filter(status=ListingStatus.PUBLISHED)
+            .select_related("property_type", "university", "poster")
+            .prefetch_related("photos")
+            .get(pk=listing_id)
+        )
+    except Listing.DoesNotExist:
+        return None
 
 
 class PropertyTypeListView(APIView):
@@ -38,8 +59,17 @@ class PublicListingListView(APIView):
             .select_related("property_type", "university", "poster")
             .prefetch_related("photos")
         )
+        qs = filter_public_listings(qs, request.query_params)
+        page = paginate_queryset(qs, request.query_params)
         return Response(
-            ListingSerializer(qs, many=True, context={"request": request}).data
+            {
+                "count": page["count"],
+                "page": page["page"],
+                "page_size": page["page_size"],
+                "results": ListingSerializer(
+                    page["results"], many=True, context={"request": request}
+                ).data,
+            }
         )
 
 
@@ -47,19 +77,59 @@ class PublicListingDetailView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, listing_id):
-        try:
-            listing = (
-                Listing.objects.filter(status=ListingStatus.PUBLISHED)
-                .select_related("property_type", "university", "poster")
-                .prefetch_related("photos")
-                .get(pk=listing_id)
-            )
-        except Listing.DoesNotExist:
+        listing = _get_published_listing(listing_id)
+        if listing is None:
             return Response(
                 {"detail": "Listing not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        return Response(serialize_listing(listing, request))
+        data = serialize_listing(listing, request)
+        # Contact is never included on public detail (ADR-004 interim gate).
+        data.pop("phone", None)
+        data.pop("email", None)
+        return Response(data)
+
+
+class PublicListingContactView(APIView):
+    """Interim login-gated contact (ADR-004). PR-05 tightens further."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, listing_id):
+        listing = _get_published_listing(listing_id)
+        if listing is None:
+            return Response(
+                {"detail": "Listing not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        poster = listing.poster
+        return Response(
+            ListingContactSerializer(
+                {"phone": poster.phone or "", "email": poster.email}
+            ).data
+        )
+
+
+class PublicListingReportView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, listing_id):
+        listing = _get_published_listing(listing_id)
+        if listing is None:
+            return Response(
+                {"detail": "Listing not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        serializer = ReportCreateSerializer(
+            data=request.data,
+            context={"request": request, "listing": listing},
+        )
+        serializer.is_valid(raise_exception=True)
+        report = serializer.save()
+        return Response(
+            ReportSerializer(report).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class PosterListingListCreateView(APIView):

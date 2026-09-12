@@ -134,3 +134,50 @@ class ListingPhoto(models.Model):
 
     def __str__(self) -> str:
         return f"Photo {self.sort_order} for {self.listing_id}"
+
+
+class ReportReason(models.TextChoices):
+    PAY_BEFORE_VIEWING = "pay_before_viewing", "Pay before viewing"
+    FAKE_LISTING = "fake_listing", "Fake listing"
+    OTHER = "other", "Other"
+
+
+class ReportStatus(models.TextChoices):
+    OPEN = "open", "Open"
+    RESOLVED = "resolved", "Resolved"
+    DISMISSED = "dismissed", "Dismissed"
+
+
+class Report(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    listing = models.ForeignKey(
+        Listing,
+        on_delete=models.CASCADE,
+        related_name="reports",
+    )
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="listing_reports",
+    )
+    reason = models.CharField(max_length=32, choices=ReportReason.choices)
+    details = models.TextField(blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=ReportStatus.choices,
+        default=ReportStatus.OPEN,
+    )
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="resolved_listing_reports",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Report {self.reason} on {self.listing_id} ({self.status})"

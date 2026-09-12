@@ -194,7 +194,7 @@ class TestListingsFlow:
         assert submit.data["status"] == ListingStatus.PENDING_REVIEW
 
         public_before = api_client.get(reverse("public-listings-list"))
-        assert all(row["id"] != listing_id for row in public_before.data)
+        assert all(row["id"] != listing_id for row in public_before.data["results"])
 
         _auth_as(api_client, staff)
         approve = api_client.post(
@@ -206,7 +206,7 @@ class TestListingsFlow:
 
         api_client.credentials()
         public_after = api_client.get(reverse("public-listings-list"))
-        assert any(row["id"] == listing_id for row in public_after.data)
+        assert any(row["id"] == listing_id for row in public_after.data["results"])
 
     def test_reject_listing(self, api_client, verified_poster, property_type, staff):
         data = _create_draft(api_client, verified_poster, property_type)
@@ -247,8 +247,10 @@ class TestListingsFlow:
         data = _create_draft(api_client, verified_poster, property_type)
         api_client.credentials()
         public = api_client.get(reverse("public-listings-list"))
-        assert all(row["id"] != data["id"] for row in public.data)
-        assert all(row["status"] == ListingStatus.PUBLISHED for row in public.data)
+        assert all(row["id"] != data["id"] for row in public.data["results"])
+        assert all(
+            row["status"] == ListingStatus.PUBLISHED for row in public.data["results"]
+        )
 
 
 @pytest.mark.django_db
@@ -262,5 +264,7 @@ class TestSeedDemo:
 
         response = api_client.get(reverse("public-listings-list"))
         assert response.status_code == status.HTTP_200_OK
-        assert len(response.data) >= 3
-        assert all(row["status"] == ListingStatus.PUBLISHED for row in response.data)
+        assert len(response.data["results"]) >= 3
+        assert all(
+            row["status"] == ListingStatus.PUBLISHED for row in response.data["results"]
+        )

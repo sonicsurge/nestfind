@@ -7,6 +7,8 @@ from apps.listings.models import (
     ListingStatus,
     ListingVisibility,
     PropertyType,
+    Report,
+    ReportReason,
 )
 from apps.universities.models import University
 
@@ -68,6 +70,46 @@ class ListingSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "published_at",
+        )
+        read_only_fields = fields
+
+
+class ListingContactSerializer(serializers.Serializer):
+    phone = serializers.CharField()
+    email = serializers.EmailField()
+
+
+class ReportCreateSerializer(serializers.Serializer):
+    reason = serializers.ChoiceField(choices=ReportReason.choices)
+    details = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def create(self, validated_data):
+        listing = self.context["listing"]
+        reporter = self.context["request"].user
+        return Report.objects.create(
+            listing=listing,
+            reporter=reporter,
+            reason=validated_data["reason"],
+            details=(validated_data.get("details") or "").strip(),
+        )
+
+
+class ReportSerializer(serializers.ModelSerializer):
+    listing_id = serializers.UUIDField(read_only=True)
+    reporter_id = serializers.UUIDField(read_only=True)
+    resolved_by_id = serializers.UUIDField(allow_null=True, read_only=True)
+
+    class Meta:
+        model = Report
+        fields = (
+            "id",
+            "listing_id",
+            "reporter_id",
+            "reason",
+            "details",
+            "status",
+            "resolved_by_id",
+            "created_at",
         )
         read_only_fields = fields
 
@@ -172,7 +214,9 @@ class ListingWriteSerializer(serializers.Serializer):
         return attrs
 
     def _resolve_property_type(self, validated_data, user):
-        custom_name = (validated_data.pop("custom_property_type_name", None) or "").strip()
+        custom_name = (
+            validated_data.pop("custom_property_type_name", None) or ""
+        ).strip()
         property_type = validated_data.pop("property_type", None)
         validated_data.pop("property_type_id", None)
         validated_data.pop("university_id", None)

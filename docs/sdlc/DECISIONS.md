@@ -38,10 +38,10 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 
 ### ADR-004 — Contact / pin gate (detail TBD at implement)
 - Date: 2026-08
-- Status: Proposed
+- Status: Accepted (interim in PR-04; final gate in PR-05)
 - Context: UX review flagged approx pin until viewing + stricter contact gate vs login-only v1
-- Decision: Implement in PR-05; document final rule in Trust policy before merge
-- Consequences: PR-04 may ship login-gated contact interim; PR-05 tightens
+- Decision: **PR-04 interim:** any authenticated user may `GET /api/v1/listings/{id}/contact/` (phone + email of poster). Anonymous list/detail never include contact fields. Approx pin and stricter contact gate remain **PR-05**. Document final rule in Trust policy before PR-05 merge.
+- Consequences: Public browse ships with login-gated contact; PR-05 must tighten without breaking the contact endpoint contract for seekers who already expect it.
 
 ### ADR-005 — Private ID vault + verification rules (PR-02)
 - Date: 2026-08
