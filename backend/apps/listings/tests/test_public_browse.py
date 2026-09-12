@@ -1,0 +1,304 @@
+import pytest
+from django.contrib import admin
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from apps.accounts.models import Role, User
+from apps.listings.models import (
+    Listing,
+    ListingStatus,
+    ListingVisibility,
+    PropertyType,
+    Report,
+    ReportReason,
+    ReportStatus,
+    VerificationBadge,
+)
+from apps.universities.models import University
+
+
+@pytest.fixture
+def api_client():
+    return APIClient()
+
+
+def _auth_as(api_client, user: User) -> None:
+    login = api_client.post(
+        reverse("auth-login"),
+        {"email": user.email, "password": "StrongPass123!"},
+        format="json",
+    )
+    assert login.status_code == status.HTTP_200_OK
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+
+
+@pytest.fixture
+def seeker(db):
+    return User.objects.create_user(
+        email="seeker@example.com",
+        password="StrongPass123!",
+        role=Role.SEEKER,
+        phone="+254700000001",
+    )
+
+
+@pytest.fixture
+def poster(db):
+    return User.objects.create_user(
+        email="browse.poster@example.com",
+        password="StrongPass123!",
+        role=Role.POSTER,
+        poster_type="landlord",
+        is_verified_poster=True,
+        phone="+254711111111",
+    )
+
+
+@pytest.fixture
+def property_type(db):
+    return PropertyType.objects.create(name="Bedsitter", slug="bedsitter", is_system=True)
+
+
+@pytest.fixture
+def university(db):
+    return University.objects.create(
+        name="University of Nairobi",
+        slug="uon-browse",
+        campus_lat="-1.2795",
+        campus_lng="36.8163",
+    )
+
+
+def _publish(
+    poster,
+    property_type,
+    *,
+    title="Near campus bedsitter",
+    rent_ksh=12000,
+    bedrooms=0,
+    is_furnished=True,
+    utilities=None,
+    location_text="Nairobi CBD",
+    lat="-1.2800",
+    lng="36.8170",
+    visibility=ListingVisibility.BOTH,
+    university=None,
+    verification_badge=VerificationBadge.VERIFIED_POSTER,
+):
+    return Listing.objects.create(
+        poster=poster,
+        title=title,
+        description="A demo listing",
+        property_type=property_type,
+        rent_ksh=rent_ksh,
+        bedrooms=bedrooms,
+        is_furnished=is_furnished,
+        utilities=utilities or {"wifi": True, "water": True},
+        location_text=location_text,
+        lat=lat,
+        lng=lng,
+        visibility=visibility,
+        university=university,
+        verification_badge=verification_badge,
+        status=ListingStatus.PUBLISHED,
+    )
+
+
+@pytest.mark.django_db
+class TestPublicBrowseFilters:
+    def test_mode_and_budget_filters(
+        self, api_client, poster, property_type, university
+    ):
+        student = _publish(
+            poster,
+            property_type,
+            title="Student only",
+            rent_ksh=8000,
+            visibility=ListingVisibility.STUDENT,
+            university=university,
+        )
+        general = _publish(
+            poster,
+            property_type,
+            title="General only",
+            rent_ksh=25000,
+            visibility=ListingVisibility.GENERAL,
+            location_text="Westlands",
+            lat=None,
+            lng=None,
+        )
+        both = _publish(
+            poster,
+            property_type,
+            title="Both modes",
+            rent_ksh=15000,
+            visibility=ListingVisibility.BOTH,
+            university=university,
+        )
+
+        student_res = api_client.get(
+            reverse("public-listings-list"),
+            {"mode": "student", "budget_max": 20000},
+        )
+        assert student_res.status_code == status.HTTP_200_OK
+        ids = {row["id"] for row in student_res.data["results"]}
+        assert str(student.id) in ids
+        assert str(both.id) in ids
+        assert str(general.id) not in ids
+
+        general_res = api_client.get(
+            reverse("public-listings-list"),
+            {"mode": "general", "location": "Westlands"},
+        )
+        gids = {row["id"] for row in general_res.data["results"]}
+        assert str(general.id) in gids
+        assert str(student.id) not in gids
+
+    def test_university_furnished_utilities_badge(
+        self, api_client, poster, property_type, university
+    ):
+        match = _publish(
+            poster,
+            property_type,
+            university=university,
+            is_furnished=True,
+            utilities={"wifi": True, "power": True},
+            verification_badge=VerificationBadge.VERIFIED_POSTER,
+            bedrooms=1,
+        )
+        _publish(
+            poster,
+            property_type,
+            title="No wifi",
+            university=university,
+            utilities={"wifi": False},
+            is_furnished=False,
+            bedrooms=2,
+        )
+
+        response = api_client.get(
+            reverse("public-listings-list"),
+            {
+                "university_id": str(university.id),
+                "furnished": "true",
+                "utilities": "wifi",
+                "verification_badge": "verified_poster",
+                "bedrooms": 1,
+                "property_type": "bedsitter",
+            },
+        )
+        assert response.status_code == status.HTTP_200_OK
+        ids = [row["id"] for row in response.data["results"]]
+        assert ids == [str(match.id)]
+
+    def test_max_distance_km(self, api_client, poster, property_type, university):
+        near = _publish(
+            poster,
+            property_type,
+            title="Near",
+            university=university,
+            lat="-1.2800",
+            lng="36.8170",
+        )
+        far = _publish(
+            poster,
+            property_type,
+            title="Far",
+            university=university,
+            lat="-1.1000",
+            lng="37.0100",
+        )
+        no_pin = _publish(
+            poster,
+            property_type,
+            title="No pin",
+            university=university,
+            lat=None,
+            lng=None,
+        )
+
+        response = api_client.get(
+            reverse("public-listings-list"),
+            {
+                "university_id": str(university.id),
+                "max_distance_km": "5",
+            },
+        )
+        ids = {row["id"] for row in response.data["results"]}
+        assert str(near.id) in ids
+        assert str(far.id) not in ids
+        assert str(no_pin.id) not in ids
+
+
+@pytest.mark.django_db
+class TestContactAndReport:
+    def test_anon_cannot_see_contact(
+        self, api_client, poster, property_type, university
+    ):
+        listing = _publish(poster, property_type, university=university)
+        detail = api_client.get(
+            reverse("public-listings-detail", kwargs={"listing_id": listing.id})
+        )
+        assert detail.status_code == status.HTTP_200_OK
+        assert "phone" not in detail.data
+        assert "email" not in detail.data
+
+        contact = api_client.get(
+            reverse("public-listings-contact", kwargs={"listing_id": listing.id})
+        )
+        assert contact.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_authenticated_can_get_contact(
+        self, api_client, poster, property_type, university, seeker
+    ):
+        listing = _publish(poster, property_type, university=university)
+        _auth_as(api_client, seeker)
+        contact = api_client.get(
+            reverse("public-listings-contact", kwargs={"listing_id": listing.id})
+        )
+        assert contact.status_code == status.HTTP_200_OK
+        assert contact.data["phone"] == "+254711111111"
+        assert contact.data["email"] == "browse.poster@example.com"
+
+    def test_report_creates_open_row_for_admin(
+        self, api_client, poster, property_type, university, seeker
+    ):
+        listing = _publish(poster, property_type, university=university)
+        _auth_as(api_client, seeker)
+        response = api_client.post(
+            reverse("public-listings-report", kwargs={"listing_id": listing.id}),
+            {
+                "reason": ReportReason.PAY_BEFORE_VIEWING,
+                "details": "Asked for deposit before viewing",
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data["reason"] == ReportReason.PAY_BEFORE_VIEWING
+        assert response.data["status"] == ReportStatus.OPEN
+
+        report = Report.objects.get(pk=response.data["id"])
+        assert report.listing_id == listing.id
+        assert report.reporter_id == seeker.id
+        assert Report in admin.site._registry
+        assert Report.objects.filter(status=ReportStatus.OPEN).count() == 1
+
+    def test_report_requires_auth_and_valid_reason(
+        self, api_client, poster, property_type, university, seeker
+    ):
+        listing = _publish(poster, property_type, university=university)
+        anon = api_client.post(
+            reverse("public-listings-report", kwargs={"listing_id": listing.id}),
+            {"reason": ReportReason.FAKE_LISTING},
+            format="json",
+        )
+        assert anon.status_code == status.HTTP_401_UNAUTHORIZED
+
+        _auth_as(api_client, seeker)
+        bad = api_client.post(
+            reverse("public-listings-report", kwargs={"listing_id": listing.id}),
+            {"reason": "not_a_reason"},
+            format="json",
+        )
+        assert bad.status_code == status.HTTP_400_BAD_REQUEST

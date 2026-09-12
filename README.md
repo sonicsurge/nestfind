@@ -40,6 +40,8 @@ npm run dev
 
 - API health: [http://127.0.0.1:8000/api/v1/health/](http://127.0.0.1:8000/api/v1/health/) → `{"status":"ok"}`
 - App: [http://localhost:3000](http://localhost:3000)
+- Browse (student): [http://localhost:3000/browse/student](http://localhost:3000/browse/student)
+- Browse (general): [http://localhost:3000/browse/general](http://localhost:3000/browse/general)
 - Register: [http://localhost:3000/register](http://localhost:3000/register)
 - Login: [http://localhost:3000/login](http://localhost:3000/login)
 
@@ -76,7 +78,10 @@ Listing submit is gated on Verified Poster (`is_verified_poster`). Poster UI: [/
 | GET | `/api/v1/universities/` | Active universities (public) |
 | POST/PATCH | `/api/v1/admin/universities/` | Staff JWT |
 | GET | `/api/v1/property-types/` | System + custom types (public) |
-| GET | `/api/v1/listings/` | **Published only** (public) |
+| GET | `/api/v1/listings/` | **Published only** — filters: `mode`, `university_id`, `location`, `budget_*`, `property_type`, `bedrooms`, `furnished`, `utilities`, `verification_badge`, `max_distance_km`, `page` |
+| GET | `/api/v1/listings/{id}/` | Public detail (no contact fields) |
+| GET | `/api/v1/listings/{id}/contact/` | Poster phone/email — **JWT required** (interim; PR-05 tightens) |
+| POST | `/api/v1/listings/{id}/report/` | Report listing — JWT; reasons include `pay_before_viewing` |
 | GET/POST | `/api/v1/poster/listings/` | Poster JWT — list / create draft |
 | PATCH | `/api/v1/poster/listings/{id}/` | Update draft/rejected |
 | POST | `/api/v1/poster/listings/{id}/photos/` | Multipart `image` (max 10) |

@@ -1,6 +1,12 @@
 from django.contrib import admin, messages
 
-from apps.listings.models import Listing, ListingPhoto, ListingStatus, PropertyType
+from apps.listings.models import (
+    Listing,
+    ListingPhoto,
+    ListingStatus,
+    PropertyType,
+    Report,
+)
 from apps.listings.services import approve_listing, reject_listing
 
 
@@ -89,3 +95,19 @@ class ListingAdmin(admin.ModelAdmin):
 class ListingPhotoAdmin(admin.ModelAdmin):
     list_display = ("id", "listing", "sort_order", "uploaded_at")
     readonly_fields = ("id", "uploaded_at")
+
+
+@admin.register(Report)
+class ReportAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "listing",
+        "reason",
+        "status",
+        "reporter",
+        "created_at",
+    )
+    list_filter = ("status", "reason")
+    search_fields = ("listing__title", "reporter__email", "details")
+    readonly_fields = ("id", "created_at")
+    raw_id_fields = ("listing", "reporter", "resolved_by")
