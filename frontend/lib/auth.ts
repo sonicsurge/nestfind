@@ -69,6 +69,10 @@ export function dashboardPathForRole(role: Role): string {
       return "/dashboard/student";
     case "poster":
       return "/dashboard/poster";
+    case "scout":
+      return "/dashboard/scout";
+    case "admin":
+      return "/dashboard/admin";
     case "seeker":
       return "/dashboard/seeker";
     default:

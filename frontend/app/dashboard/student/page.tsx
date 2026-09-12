@@ -1,5 +1,5 @@
-import { RoleDashboard } from "../_components/RoleDashboard";
+import { ClientScoutDashboard } from "../_components/ClientScoutDashboard";
 
 export default function StudentDashboardPage() {
-  return <RoleDashboard title="Student dashboard" role="student" />;
+  return <ClientScoutDashboard title="Student dashboard" role="student" />;
 }

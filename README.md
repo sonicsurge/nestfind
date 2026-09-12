@@ -27,7 +27,10 @@ python manage.py seed_demo   # Nairobi/Kiambu unis + published demo listings
 python manage.py runserver
 ```
 
-Demo poster from seed: `demo.poster@nestfind.local` / `DemoPoster123!` (already verified).
+Demo accounts from seed:
+- Poster: `demo.poster@nestfind.local` / `DemoPoster123!` (verified)
+- Scout: `demo.scout@nestfind.local` / `DemoScout123!`
+- Seeker: `demo.seeker@nestfind.local` / `DemoSeeker123!` (sample brief in scouting)
 
 In another terminal:
 
@@ -90,6 +93,22 @@ Listing submit is gated on Verified Poster (`is_verified_poster`). Poster UI: [/
 | POST | `/api/v1/admin/listings/{id}/approve/` | Publish |
 | POST | `/api/v1/admin/listings/{id}/reject/` | Body: `{ "reason": "..." }` |
 
+### Scout pipeline (PR-06)
+
+| Method | Path | Notes |
+|--------|------|--------|
+| GET/POST | `/api/v1/seeker/briefs/` | Seeker/student JWT — list own / submit brief |
+| GET | `/api/v1/seeker/briefs/{id}/` | Client tracker payload + stage logs |
+| GET | `/api/v1/scout/briefs/` | Scout JWT — assigned briefs (`?stage=`) |
+| PATCH | `/api/v1/scout/briefs/{id}/stage/` | Advance stage / add notes; fee-paid blocked before viewings |
+| GET | `/api/v1/admin/briefs/` | Staff — all briefs |
+| GET | `/api/v1/admin/briefs/unassigned/` | Staff — brief-stage queue |
+| GET | `/api/v1/admin/briefs/scouts/` | Staff — scout dropdown |
+| POST | `/api/v1/admin/briefs/{id}/assign-scout/` | Body: `{ "scout_id": "…" }` → stage `scouting` |
+| PATCH | `/api/v1/admin/briefs/{id}/` | Quote/fee/lease flags (fee paid only at viewings+) |
+
+UI: [/dashboard/seeker](http://localhost:3000/dashboard/seeker) (or student) brief form + tracker, [/dashboard/scout](http://localhost:3000/dashboard/scout), [/dashboard/admin](http://localhost:3000/dashboard/admin).
+
 Listing photos live under `MEDIA_ROOT` (default `backend/media/`) and are served at `MEDIA_URL` in DEBUG. ID documents remain under `PRIVATE_MEDIA_ROOT` and are never public.
 
 Set `NEXT_PUBLIC_API_URL` and `CORS_ORIGINS` in `.env` (see `.env.example`).
@@ -107,7 +126,7 @@ If you already ran PR-00 migrations against an empty custom-user DB, a normal `m
 
 | Path | Role |
 |------|------|
-| `backend/` | Django 5 + DRF (`config/`, `apps/core`, `apps/accounts`, `apps/verification`, `apps/universities`, `apps/listings`) |
+| `backend/` | Django 5 + DRF (`config/`, `apps/core`, `apps/accounts`, `apps/verification`, `apps/universities`, `apps/listings`, `apps/scouts`) |
 | `frontend/` | Next.js App Router (TypeScript + Tailwind) |
 | `docker-compose.yml` | PostgreSQL 16 |
 | `docs/sdlc/` | SDLC + PR roadmap / tickets |

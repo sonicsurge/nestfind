@@ -1,0 +1,95 @@
+import uuid
+
+from django.conf import settings
+from django.db import models
+
+
+class ScoutStage(models.TextChoices):
+    BRIEF = "brief", "Brief"
+    SCOUTING = "scouting", "Scouting"
+    VIEWINGS = "viewings", "Viewings"
+    NEGOTIATION = "negotiation", "Negotiation"
+    DOCUMENTATION = "documentation", "Documentation"
+    COMPLETED = "completed", "Completed"
+
+
+STAGE_ORDER = (
+    ScoutStage.BRIEF,
+    ScoutStage.SCOUTING,
+    ScoutStage.VIEWINGS,
+    ScoutStage.NEGOTIATION,
+    ScoutStage.DOCUMENTATION,
+    ScoutStage.COMPLETED,
+)
+
+
+class ScoutBrief(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    client = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="scout_briefs",
+    )
+    assigned_scout = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_briefs",
+    )
+    budget_min_ksh = models.PositiveIntegerField()
+    budget_max_ksh = models.PositiveIntegerField()
+    preferred_areas = models.TextField()
+    must_haves = models.JSONField(default=dict, blank=True)
+    move_in_date = models.DateField(null=True, blank=True)
+    current_stage = models.CharField(
+        max_length=20,
+        choices=ScoutStage.choices,
+        default=ScoutStage.BRIEF,
+    )
+    service_fee_quoted_ksh = models.PositiveIntegerField(null=True, blank=True)
+    service_fee_paid = models.BooleanField(default=False)
+    lease_confirmed = models.BooleanField(default=False)
+    commission_amount_ksh = models.PositiveIntegerField(null=True, blank=True)
+    commission_paid = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Brief {self.id} ({self.current_stage})"
+
+    @property
+    def payment_allowed(self) -> bool:
+        try:
+            return STAGE_ORDER.index(self.current_stage) >= STAGE_ORDER.index(
+                ScoutStage.VIEWINGS
+            )
+        except ValueError:
+            return False
+
+
+class ScoutStageLog(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    brief = models.ForeignKey(
+        ScoutBrief,
+        on_delete=models.CASCADE,
+        related_name="stage_logs",
+    )
+    stage = models.CharField(max_length=20, choices=ScoutStage.choices)
+    notes = models.TextField(blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="scout_stage_logs",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.brief_id} @ {self.stage}"
