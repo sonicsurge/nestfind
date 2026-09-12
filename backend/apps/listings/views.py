@@ -2,6 +2,7 @@ from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.listings.models import (
@@ -126,6 +127,8 @@ class PublicListingContactView(APIView):
 
 class PublicListingReportView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "report"
 
     def post(self, request, listing_id):
         listing = _get_published_listing(listing_id)

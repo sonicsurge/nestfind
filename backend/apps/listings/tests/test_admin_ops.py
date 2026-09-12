@@ -233,3 +233,17 @@ class TestAdminListingPermissions:
         )
         assert approved.status_code == status.HTTP_200_OK
         assert approved.data["status"] == ListingStatus.PUBLISHED
+
+    def test_staff_reject_pending_listing(
+        self, api_client, poster, property_type, staff
+    ):
+        listing = _pending(poster, property_type)
+        _auth_as(api_client, staff)
+        rejected = api_client.post(
+            reverse("admin-listings-reject", kwargs={"listing_id": listing.id}),
+            {"reason": "Incomplete photos"},
+            format="json",
+        )
+        assert rejected.status_code == status.HTTP_200_OK
+        assert rejected.data["status"] == ListingStatus.REJECTED
+        assert rejected.data["rejection_reason"] == "Incomplete photos"

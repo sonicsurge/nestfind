@@ -1,8 +1,11 @@
 import pytest
 from django.contrib import admin
+from django.core.cache import cache
 from django.urls import reverse
 from rest_framework import status
+from rest_framework.settings import api_settings
 from rest_framework.test import APIClient
+from rest_framework.throttling import SimpleRateThrottle
 
 from apps.accounts.models import Role, User
 from apps.listings.models import (
@@ -21,6 +24,29 @@ from apps.universities.models import University
 @pytest.fixture
 def api_client():
     return APIClient()
+
+
+@pytest.fixture(autouse=True)
+def clear_throttle_cache():
+    cache.clear()
+    original_rates = dict(SimpleRateThrottle.THROTTLE_RATES)
+    yield
+    cache.clear()
+    SimpleRateThrottle.THROTTLE_RATES = original_rates
+
+
+def _set_throttle_rates(settings, **rates):
+    """Lower scoped rates for tests; DRF caches rates on SimpleRateThrottle."""
+    merged = {
+        **settings.REST_FRAMEWORK.get("DEFAULT_THROTTLE_RATES", {}),
+        **rates,
+    }
+    settings.REST_FRAMEWORK = {
+        **settings.REST_FRAMEWORK,
+        "DEFAULT_THROTTLE_RATES": merged,
+    }
+    api_settings.reload()
+    SimpleRateThrottle.THROTTLE_RATES = api_settings.DEFAULT_THROTTLE_RATES
 
 
 def _auth_as(api_client, user: User) -> None:
@@ -390,3 +416,22 @@ class TestContactAndReport:
             format="json",
         )
         assert bad.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_report_returns_429_after_threshold(
+        self, api_client, poster, property_type, university, seeker, settings
+    ):
+        _set_throttle_rates(settings, report="2/min")
+        listing = _publish(poster, property_type, university=university)
+        _auth_as(api_client, seeker)
+        url = reverse("public-listings-report", kwargs={"listing_id": listing.id})
+        payload = {"reason": ReportReason.FAKE_LISTING, "details": "spam"}
+        assert (
+            api_client.post(url, payload, format="json").status_code
+            == status.HTTP_201_CREATED
+        )
+        assert (
+            api_client.post(url, payload, format="json").status_code
+            == status.HTTP_201_CREATED
+        )
+        third = api_client.post(url, payload, format="json")
+        assert third.status_code == status.HTTP_429_TOO_MANY_REQUESTS

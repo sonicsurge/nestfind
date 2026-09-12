@@ -141,6 +141,14 @@ EMAIL_BACKEND = os.getenv(
     "django.core.mail.backends.console.EmailBackend",
 )
 
+# LocMem is fine for single-process local/CI throttling; PR-10 may switch to Redis.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "nestfind-default",
+    }
+}
+
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
@@ -148,6 +156,12 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
+    # Scoped rates on login / register / report (Arch §5; DRF instead of django-ratelimit).
+    "DEFAULT_THROTTLE_RATES": {
+        "login": "20/min",
+        "register": "10/min",
+        "report": "20/min",
+    },
 }
 
 SIMPLE_JWT = {
