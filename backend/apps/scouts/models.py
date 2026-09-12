@@ -52,6 +52,11 @@ class ScoutBrief(models.Model):
     lease_confirmed = models.BooleanField(default=False)
     commission_amount_ksh = models.PositiveIntegerField(null=True, blank=True)
     commission_paid = models.BooleanField(default=False)
+    share_token = models.CharField(
+        max_length=64, unique=True, null=True, blank=True, db_index=True
+    )
+    share_created_at = models.DateTimeField(null=True, blank=True)
+    share_expires_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

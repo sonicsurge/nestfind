@@ -22,6 +22,7 @@ urlpatterns = [
     path("api/v1/seeker/briefs/", include("apps.scouts.seeker_urls")),
     path("api/v1/scout/briefs/", include("apps.scouts.scout_urls")),
     path("api/v1/admin/briefs/", include("apps.scouts.admin_urls")),
+    path("api/v1/public/", include("apps.scouts.public_urls")),
 ]
 
 if settings.DEBUG:

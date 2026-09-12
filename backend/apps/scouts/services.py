@@ -1,3 +1,9 @@
+import secrets
+from datetime import timedelta
+
+from django.conf import settings
+from django.utils import timezone
+
 from apps.accounts.models import Role
 from apps.scouts.emails import (
     send_brief_submitted_email,
@@ -5,6 +11,67 @@ from apps.scouts.emails import (
     send_stage_advanced_email,
 )
 from apps.scouts.models import STAGE_ORDER, ScoutBrief, ScoutStage, ScoutStageLog
+
+# ADR-008: parent/guardian share links expire after 30 days.
+SHARE_EXPIRY_DAYS = 30
+
+
+def create_or_rotate_share(brief: ScoutBrief) -> ScoutBrief:
+    """Issue a new unguessable share token (rotates any existing one)."""
+    token = secrets.token_urlsafe(32)
+    now = timezone.now()
+    brief.share_token = token
+    brief.share_created_at = now
+    brief.share_expires_at = now + timedelta(days=SHARE_EXPIRY_DAYS)
+    brief.save(
+        update_fields=[
+            "share_token",
+            "share_created_at",
+            "share_expires_at",
+            "updated_at",
+        ]
+    )
+    return brief
+
+
+def revoke_share(brief: ScoutBrief) -> ScoutBrief:
+    brief.share_token = None
+    brief.share_created_at = None
+    brief.share_expires_at = None
+    brief.save(
+        update_fields=[
+            "share_token",
+            "share_created_at",
+            "share_expires_at",
+            "updated_at",
+        ]
+    )
+    return brief
+
+
+def share_is_active(brief: ScoutBrief) -> bool:
+    if not brief.share_token or not brief.share_expires_at:
+        return False
+    return brief.share_expires_at > timezone.now()
+
+
+def share_public_url(token: str) -> str:
+    frontend = getattr(settings, "FRONTEND_URL", "http://localhost:3000").rstrip("/")
+    return f"{frontend}/brief-share/{token}"
+
+
+def get_active_brief_by_share_token(token: str) -> ScoutBrief | None:
+    try:
+        brief = (
+            ScoutBrief.objects.select_related("assigned_scout")
+            .prefetch_related("stage_logs")
+            .get(share_token=token)
+        )
+    except ScoutBrief.DoesNotExist:
+        return None
+    if not share_is_active(brief):
+        return None
+    return brief
 
 
 def _stage_index(stage: str) -> int:

@@ -21,11 +21,25 @@ class ScoutBriefAdmin(admin.ModelAdmin):
         "budget_max_ksh",
         "service_fee_paid",
         "lease_confirmed",
+        "share_token",
+        "share_expires_at",
         "created_at",
     )
     list_filter = ("current_stage", "service_fee_paid", "lease_confirmed")
-    search_fields = ("client__email", "assigned_scout__email", "preferred_areas")
-    readonly_fields = ("id", "created_at", "updated_at")
+    search_fields = (
+        "client__email",
+        "assigned_scout__email",
+        "preferred_areas",
+        "share_token",
+    )
+    readonly_fields = (
+        "id",
+        "share_token",
+        "share_created_at",
+        "share_expires_at",
+        "created_at",
+        "updated_at",
+    )
     inlines = (ScoutStageLogInline,)
 
 

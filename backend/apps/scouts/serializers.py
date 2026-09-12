@@ -130,3 +130,65 @@ class AdminBriefPatchSerializer(serializers.Serializer):
         min_value=0, required=False, allow_null=True
     )
     commission_paid = serializers.BooleanField(required=False)
+
+
+class PublicShareStageNoteSerializer(serializers.Serializer):
+    stage = serializers.CharField()
+    notes = serializers.CharField()
+    created_at = serializers.DateTimeField()
+
+
+class PublicBriefShareSerializer(serializers.Serializer):
+    """Read-only parent/guardian payload — no IDs, emails, or payment internals."""
+
+    current_stage = serializers.CharField()
+    budget_min_ksh = serializers.IntegerField()
+    budget_max_ksh = serializers.IntegerField()
+    preferred_areas = serializers.CharField()
+    must_haves = serializers.JSONField()
+    move_in_date = serializers.DateField(allow_null=True)
+    scout = serializers.DictField()
+    stage_notes = PublicShareStageNoteSerializer(many=True)
+    expires_at = serializers.DateTimeField(allow_null=True)
+
+    @staticmethod
+    def from_brief(brief: ScoutBrief) -> dict:
+        scout_payload = {"display_name": None, "photo_url": None}
+        if brief.assigned_scout_id and brief.assigned_scout:
+            email = brief.assigned_scout.email or ""
+            local = email.split("@", 1)[0].strip() if email else ""
+            scout_payload["display_name"] = local or "Assigned scout"
+
+        stage_notes = []
+        for log in brief.stage_logs.all():
+            text = (log.notes or "").strip()
+            if not text:
+                continue
+            # Hide assignment lines that embed scout email.
+            if text.startswith("Scout assigned:"):
+                continue
+            stage_notes.append(
+                {
+                    "stage": log.stage,
+                    "notes": text,
+                    "created_at": log.created_at,
+                }
+            )
+
+        return {
+            "current_stage": brief.current_stage,
+            "budget_min_ksh": brief.budget_min_ksh,
+            "budget_max_ksh": brief.budget_max_ksh,
+            "preferred_areas": brief.preferred_areas,
+            "must_haves": brief.must_haves or {},
+            "move_in_date": brief.move_in_date,
+            "scout": scout_payload,
+            "stage_notes": stage_notes,
+            "expires_at": brief.share_expires_at,
+        }
+
+
+class BriefShareLinkSerializer(serializers.Serializer):
+    token = serializers.CharField()
+    url = serializers.URLField()
+    expires_at = serializers.DateTimeField()

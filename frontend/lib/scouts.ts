@@ -229,3 +229,60 @@ export async function patchAdminBrief(
   }
   return body as unknown as ScoutBrief;
 }
+
+export type BriefShareLink = {
+  token: string;
+  url: string;
+  expires_at: string;
+};
+
+export type PublicBriefShare = {
+  current_stage: ScoutStage;
+  budget_min_ksh: number;
+  budget_max_ksh: number;
+  preferred_areas: string;
+  must_haves: Record<string, unknown>;
+  move_in_date: string | null;
+  scout: { display_name: string | null; photo_url: string | null };
+  stage_notes: { stage: ScoutStage; notes: string; created_at: string }[];
+  expires_at: string | null;
+};
+
+export async function createOrRotateBriefShare(
+  briefId: string,
+): Promise<BriefShareLink> {
+  const res = await fetch(`${API_BASE}/api/v1/seeker/briefs/${briefId}/share/`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: "{}",
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not create share link."));
+  }
+  return body as unknown as BriefShareLink;
+}
+
+export async function revokeBriefShare(briefId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/v1/seeker/briefs/${briefId}/share/`, {
+    method: "DELETE",
+    headers: authHeaders(false),
+  });
+  if (!res.ok) {
+    const body = await parseJson(res);
+    throw new Error(formatApiError(body, "Could not revoke share link."));
+  }
+}
+
+export async function fetchPublicBriefShare(
+  token: string,
+): Promise<PublicBriefShare> {
+  const res = await fetch(
+    `${API_BASE}/api/v1/public/brief-share/${encodeURIComponent(token)}/`,
+  );
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Share link not found or expired."));
+  }
+  return body as unknown as PublicBriefShare;
+}
