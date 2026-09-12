@@ -57,8 +57,13 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     is_verified_poster = models.BooleanField(default=False)
     is_student_verified = models.BooleanField(default=False)
-    # Stub until universities app (PR-03); nullable UUID, no FK yet
-    university_id = models.UUIDField(blank=True, null=True)
+    university = models.ForeignKey(
+        "universities.University",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="users",
+    )
     phone = models.CharField(max_length=32, blank=True)
     is_staff = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)

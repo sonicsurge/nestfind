@@ -36,6 +36,8 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.accounts",
     "apps.verification",
+    "apps.universities",
+    "apps.listings",
 ]
 
 MIDDLEWARE = [
@@ -98,6 +100,11 @@ USE_TZ = True
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Public listing photos (separate from private ID vault)
+_media_root_env = os.getenv("MEDIA_ROOT", "").strip()
+MEDIA_ROOT = Path(_media_root_env) if _media_root_env else BASE_DIR / "media"
+MEDIA_URL = os.getenv("MEDIA_URL", "/media/")
+
 # Private ID vault — never served via MEDIA_URL / public static (ADR-005)
 _private_media_env = os.getenv("PRIVATE_MEDIA_ROOT", "").strip()
 PRIVATE_MEDIA_ROOT = (
@@ -112,6 +119,9 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = int(
 )
 VERIFICATION_MAX_UPLOAD_BYTES = int(
     os.getenv("VERIFICATION_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))
+)
+LISTING_MAX_UPLOAD_BYTES = int(
+    os.getenv("LISTING_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))
 )
 
 CORS_ALLOWED_ORIGINS = [

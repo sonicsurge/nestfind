@@ -21,7 +21,7 @@ class UserAdmin(DjangoUserAdmin):
                     "role",
                     "poster_type",
                     "phone",
-                    "university_id",
+                    "university",
                     "is_verified_poster",
                     "is_student_verified",
                 )

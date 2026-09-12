@@ -41,8 +41,8 @@ function PosterDashboardBody() {
         Poster dashboard
       </h1>
       <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-        Verify your identity to list housing. Listing tools arrive after verification
-        in a later PR.
+        Verify your identity, then create listing drafts and submit them for
+        admin approval.
       </p>
       {user ? (
         <p className="mt-6 font-[family-name:var(--font-sans)] text-sm">
@@ -65,12 +65,20 @@ function PosterDashboardBody() {
           </span>
         ) : null}
       </div>
-      <Link
-        href="/dashboard/poster/verification"
-        className="mt-8 inline-flex w-fit rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-white"
-      >
-        {user?.is_verified_poster ? "Verification status" : "Start verification"}
-      </Link>
+      <div className="mt-8 flex flex-wrap gap-3">
+        <Link
+          href="/dashboard/poster/verification"
+          className="inline-flex w-fit rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-white"
+        >
+          {user?.is_verified_poster ? "Verification status" : "Start verification"}
+        </Link>
+        <Link
+          href="/dashboard/poster/listings"
+          className="inline-flex w-fit rounded border border-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-[var(--accent)]"
+        >
+          My listings
+        </Link>
+      </div>
     </main>
   );
 }
