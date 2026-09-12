@@ -76,12 +76,17 @@ class Listing(models.Model):
         related_name="listings",
     )
     rent_ksh = models.PositiveIntegerField()
+    deposit_ksh = models.PositiveIntegerField(null=True, blank=True)
+    advance_ksh = models.PositiveIntegerField(null=True, blank=True)
     bedrooms = models.PositiveSmallIntegerField(default=0)
     is_furnished = models.BooleanField(default=False)
     utilities = models.JSONField(default=dict, blank=True)
     location_text = models.CharField(max_length=255)
     lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    caretaker_name = models.CharField(max_length=120, blank=True, default="")
+    caretaker_phone = models.CharField(max_length=32, blank=True, default="")
+    viewing_scheduled_at = models.DateTimeField(null=True, blank=True)
     visibility = models.CharField(
         max_length=20,
         choices=ListingVisibility.choices,
@@ -111,6 +116,14 @@ class Listing(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+    @property
+    def move_in_total(self) -> int:
+        return (
+            int(self.rent_ksh)
+            + int(self.deposit_ksh or 0)
+            + int(self.advance_ksh or 0)
+        )
 
     def __str__(self) -> str:
         return f"{self.title} ({self.status})"

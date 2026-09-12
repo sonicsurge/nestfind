@@ -355,12 +355,21 @@ export function BrowseSearch({ mode, initial }: Props) {
                       {listing.location_text} · {listing.property_type.name}
                     </p>
                     <p className="mt-2 text-base text-[var(--foreground)]">
-                      KSh {listing.rent_ksh.toLocaleString()}
+                      KSh {listing.rent_ksh.toLocaleString()} / month
+                      {listing.move_in_total != null &&
+                      listing.move_in_total !== listing.rent_ksh
+                        ? ` · Move-in KSh ${listing.move_in_total.toLocaleString()}`
+                        : ""}
                       {listing.bedrooms > 0
                         ? ` · ${listing.bedrooms} bed`
                         : " · Bedsitter"}
                       {listing.is_furnished ? " · Furnished" : ""}
                     </p>
+                    {listing.pin_precision === "approximate" ? (
+                      <p className="mt-1 text-xs text-[var(--muted)]">
+                        Approximate location
+                      </p>
+                    ) : null}
                     {badge ? (
                       <p className="mt-1 text-xs uppercase tracking-wide text-[var(--accent)]">
                         {badge}

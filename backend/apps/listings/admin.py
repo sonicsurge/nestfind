@@ -32,19 +32,91 @@ class ListingAdmin(admin.ModelAdmin):
         "poster",
         "status",
         "rent_ksh",
+        "deposit_ksh",
+        "advance_ksh",
         "property_type",
         "location_text",
+        "viewing_scheduled_at",
         "published_at",
         "created_at",
     )
     list_filter = ("status", "visibility", "is_furnished")
-    search_fields = ("title", "location_text", "poster__email")
+    search_fields = ("title", "location_text", "poster__email", "caretaker_name")
     readonly_fields = (
         "id",
         "verification_badge",
         "published_at",
         "created_at",
         "updated_at",
+    )
+    fieldsets = (
+        (
+            None,
+            {
+                "fields": (
+                    "id",
+                    "poster",
+                    "title",
+                    "description",
+                    "property_type",
+                    "status",
+                    "rejection_reason",
+                    "verification_badge",
+                )
+            },
+        ),
+        (
+            "Costs",
+            {
+                "fields": (
+                    "rent_ksh",
+                    "deposit_ksh",
+                    "advance_ksh",
+                )
+            },
+        ),
+        (
+            "Property",
+            {
+                "fields": (
+                    "bedrooms",
+                    "is_furnished",
+                    "utilities",
+                    "visibility",
+                    "university",
+                )
+            },
+        ),
+        (
+            "Location",
+            {
+                "fields": (
+                    "location_text",
+                    "lat",
+                    "lng",
+                    "viewing_scheduled_at",
+                )
+            },
+        ),
+        (
+            "Caretaker",
+            {
+                "fields": (
+                    "caretaker_name",
+                    "caretaker_phone",
+                )
+            },
+        ),
+        (
+            "Timestamps",
+            {
+                "fields": (
+                    "published_at",
+                    "created_at",
+                    "updated_at",
+                )
+            },
+        ),
     )
     inlines = [ListingPhotoInline]
     actions = ("approve_selected", "reject_selected")
