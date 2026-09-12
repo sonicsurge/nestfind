@@ -229,7 +229,14 @@ _PIN_GRID_DEG = Decimal("0.0036")
 
 
 def contact_allowed(user, listing: Listing) -> bool:
-    """ADR-004 gate B: auth + (viewing scheduled | poster | staff)."""
+    """ADR-004 (amended): any authenticated user may load contact."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    return True
+
+
+def exact_pin_allowed(user, listing: Listing) -> bool:
+    """ADR-004: exact public pin when viewing scheduled | poster | staff."""
     if user is None or not getattr(user, "is_authenticated", False):
         return False
     if getattr(user, "is_staff", False):
@@ -262,13 +269,14 @@ def fuzz_coordinates(lat: Decimal, lng: Decimal) -> tuple[Decimal, Decimal]:
 
 def public_pin_payload(listing: Listing, viewer) -> dict:
     """
-    Public map payload. Exact coords only when contact gate B passes.
-    Poster/staff always unlock; unlocked seekers get exact; others get fuzzed.
+    Public map payload. Exact coords only when exact_pin_allowed passes.
+    Poster/staff always unlock; seekers with viewing_scheduled_at get exact;
+    others get fuzzed approximate pins.
     """
     if listing.lat is None or listing.lng is None:
         return {"lat": None, "lng": None, "pin_precision": "none"}
 
-    if contact_allowed(viewer, listing):
+    if exact_pin_allowed(viewer, listing):
         return {
             "lat": listing.lat,
             "lng": listing.lng,

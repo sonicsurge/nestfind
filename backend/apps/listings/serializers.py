@@ -355,7 +355,7 @@ class ListingWriteSerializer(serializers.Serializer):
 
     def update(self, instance: Listing, validated_data):
         editable = instance.status in (ListingStatus.DRAFT, ListingStatus.REJECTED)
-        # Allow unlocking contact/pin on published listings via viewing_scheduled_at.
+        # Allow unlocking exact public pin on published listings via viewing_scheduled_at.
         if not editable:
             if "viewing_scheduled_at" not in self.initial_data:
                 raise serializers.ValidationError(

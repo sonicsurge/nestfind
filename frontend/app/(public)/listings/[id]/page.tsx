@@ -229,8 +229,8 @@ export default function ListingDetailPage() {
         <h2 className="font-[family-name:var(--font-display)] text-xl">Contact</h2>
         <p className="mt-2 text-sm text-[var(--muted)]">
           {loggedIn
-            ? "Contact unlocks after a viewing is scheduled (poster and staff always can view)."
-            : "Log in after a viewing is scheduled to see poster and caretaker contact."}
+            ? "Signed-in users can view poster and caretaker contact."
+            : "Log in to see poster and caretaker contact."}
         </p>
         {contact ? (
           <div className="mt-3 space-y-1 text-[var(--foreground)]">

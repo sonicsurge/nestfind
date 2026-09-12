@@ -137,7 +137,7 @@ function ListingDetailBody() {
       await updateListing(id, {
         viewing_scheduled_at: new Date().toISOString(),
       });
-      setMessage("Viewing marked as scheduled — contact and exact pin unlocked.");
+      setMessage("Viewing marked as scheduled — exact pin unlocked for seekers.");
       await refresh();
     } catch (err) {
       setError(
@@ -445,7 +445,7 @@ function ListingDetailBody() {
                 Viewing unlock:{" "}
                 {listing.viewing_scheduled_at
                   ? `scheduled ${new Date(listing.viewing_scheduled_at).toLocaleString()}`
-                  : "not scheduled (seekers cannot see contact or exact pin)"}
+                  : "not scheduled (seekers see approximate pin only)"}
               </p>
               <div className="flex flex-wrap gap-3">
                 <button

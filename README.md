@@ -83,7 +83,7 @@ Listing submit is gated on Verified Poster (`is_verified_poster`). Poster UI: [/
 | GET | `/api/v1/property-types/` | System + custom types (public) |
 | GET | `/api/v1/listings/` | **Published only** — filters: `mode`, `university_id`, `location`, `budget_*`, `property_type`, `bedrooms`, `furnished`, `utilities`, `verification_badge`, `max_distance_km`, `page` |
 | GET | `/api/v1/listings/{id}/` | Public detail (move-in fields + `pin_precision`; no phones) |
-| GET | `/api/v1/listings/{id}/contact/` | Poster (+ caretaker) — JWT **and** viewing scheduled / poster / staff (ADR-004) |
+| GET | `/api/v1/listings/{id}/contact/` | Poster (+ caretaker) — JWT required (ADR-004 amended; exact pin still viewing-gated) |
 | POST | `/api/v1/listings/{id}/report/` | Report listing — JWT; reasons include `pay_before_viewing` |
 | GET/POST | `/api/v1/poster/listings/` | Poster JWT — list / create draft |
 | PATCH | `/api/v1/poster/listings/{id}/` | Update draft/rejected; published may PATCH `viewing_scheduled_at` only |

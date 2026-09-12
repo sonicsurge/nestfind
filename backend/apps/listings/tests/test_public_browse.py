@@ -251,7 +251,7 @@ class TestContactAndReport:
         )
         assert contact.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_auth_locked_gets_403_contact(
+    def test_auth_seeker_gets_contact_pin_stays_approximate(
         self, api_client, poster, property_type, university, seeker
     ):
         listing = _publish(poster, property_type, university=university)
@@ -260,7 +260,9 @@ class TestContactAndReport:
         contact = api_client.get(
             reverse("public-listings-contact", kwargs={"listing_id": listing.id})
         )
-        assert contact.status_code == status.HTTP_403_FORBIDDEN
+        assert contact.status_code == status.HTTP_200_OK
+        assert contact.data["phone"] == "+254711111111"
+        assert contact.data["email"] == "browse.poster@example.com"
         detail = api_client.get(
             reverse("public-listings-detail", kwargs={"listing_id": listing.id})
         )

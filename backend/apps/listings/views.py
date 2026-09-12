@@ -27,7 +27,6 @@ from apps.listings.serializers import (
 )
 from apps.listings.services import (
     approve_listing,
-    contact_allowed,
     filter_public_listings,
     paginate_queryset,
     reject_listing,
@@ -101,7 +100,7 @@ class PublicListingDetailView(APIView):
 
 
 class PublicListingContactView(APIView):
-    """Contact gate B (ADR-004): auth + viewing scheduled | poster | staff."""
+    """Contact (ADR-004 amended): any authenticated user; anon → 401."""
 
     permission_classes = [IsAuthenticated]
 
@@ -111,15 +110,6 @@ class PublicListingContactView(APIView):
             return Response(
                 {"detail": "Listing not found."},
                 status=status.HTTP_404_NOT_FOUND,
-            )
-        if not contact_allowed(request.user, listing):
-            return Response(
-                {
-                    "detail": (
-                        "Contact unlocks after a viewing is scheduled."
-                    )
-                },
-                status=status.HTTP_403_FORBIDDEN,
             )
         poster = listing.poster
         payload = {

@@ -37,11 +37,11 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 - Consequences: PR-05 and PR-07 carry accepted UX; monetization automation stays post-v1
 
 ### ADR-004 — Contact / pin gate
-- Date: 2026-08 (finalized 2026-09 in PR-05)
-- Status: Accepted
-- Context: UX review flagged approx pin until viewing + stricter contact gate vs login-only v1
-- Decision: **Final (PR-05):** Anonymous list/detail never include poster/caretaker phones. `GET /api/v1/listings/{id}/contact/` requires authentication **and** (`Listing.viewing_scheduled_at` is set **or** requester is the listing poster **or** staff); otherwise **403**. Exact map coords unlock under the same rule for public serializers; until then public payloads return fuzzed lat/lng with `pin_precision: approximate` (or `none` if unset). Poster/admin serializers keep exact coords. Unlock flag is settable by poster/admin in PR-05; scout viewing log (PR-06) may set it later. Contact payload includes optional caretaker when present and gate passed.
-- Consequences: Seekers who only log in no longer get phones until a viewing is scheduled (or they are poster/staff). Public never receives exact pins before unlock.
+- Date: 2026-08 (finalized 2026-09 in PR-05; amended 2026-09 — contact login-only)
+- Status: Accepted (amended)
+- Context: UX review flagged approx pin until viewing + stricter contact gate vs login-only v1. Product later reverted contact to login-only while keeping approximate pin until viewing.
+- Decision: **Amended:** Anonymous list/detail never include poster/caretaker phones. `GET /api/v1/listings/{id}/contact/` requires authentication only (anon → **401**). Exact map coords for public serializers still unlock only when `Listing.viewing_scheduled_at` is set **or** requester is the listing poster **or** staff; until then public payloads return fuzzed lat/lng with `pin_precision: approximate` (or `none` if unset). Poster/admin serializers keep exact coords. Unlock flag remains settable by poster/admin; scout may set it later. Contact payload includes optional caretaker when present.
+- Consequences: Any logged-in user can load contact. Exact public pin remains gated on viewing scheduled (or poster/staff).
 
 ### ADR-005 — Private ID vault + verification rules (PR-02)
 - Date: 2026-08
