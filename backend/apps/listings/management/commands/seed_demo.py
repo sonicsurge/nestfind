@@ -99,6 +99,47 @@ class Command(BaseCommand):
             poster.role = Role.POSTER
             poster.save(update_fields=["is_verified_poster", "role"])
 
+        scout, scout_created = User.objects.get_or_create(
+            email="demo.scout@nestfind.local",
+            defaults={"role": Role.SCOUT, "is_staff": False},
+        )
+        if scout_created:
+            scout.set_password("DemoScout123!")
+            scout.save()
+        else:
+            scout.role = Role.SCOUT
+            scout.save(update_fields=["role"])
+
+        seeker, seeker_created = User.objects.get_or_create(
+            email="demo.seeker@nestfind.local",
+            defaults={"role": Role.SEEKER, "is_staff": False},
+        )
+        if seeker_created:
+            seeker.set_password("DemoSeeker123!")
+            seeker.save()
+        else:
+            seeker.role = Role.SEEKER
+            seeker.save(update_fields=["role"])
+
+        from apps.scouts.models import ScoutBrief, ScoutStage
+        from apps.scouts.services import assign_scout, create_brief
+
+        if not ScoutBrief.objects.filter(client=seeker).exists():
+            brief = create_brief(
+                client=seeker,
+                validated_data={
+                    "budget_min_ksh": 15000,
+                    "budget_max_ksh": 25000,
+                    "preferred_areas": "Kilimani, South B",
+                    "must_haves": {"wifi": True, "furnished": True},
+                    "move_in_date": None,
+                },
+            )
+            assign_scout(brief, scout=scout, assigned_by=poster)
+            # Re-fetch and leave at scouting for demo UI.
+            brief.refresh_from_db()
+            assert brief.current_stage == ScoutStage.SCOUTING
+
         bedsitter = PropertyType.objects.get(slug="bedsitter")
         one_bed = PropertyType.objects.get(slug="1-bedroom")
         uon, ku = unis[0], unis[1]
@@ -190,6 +231,8 @@ class Command(BaseCommand):
                 f"Seed complete: {len(unis)} universities, "
                 f"{PropertyType.objects.filter(is_system=True).count()} system types, "
                 f"{created_count} new published listings "
-                f"(demo poster: {poster.email} / DemoPoster123!)."
+                f"(demo poster: {poster.email} / DemoPoster123!; "
+                f"scout: {scout.email} / DemoScout123!; "
+                f"seeker: {seeker.email} / DemoSeeker123!)."
             )
         )

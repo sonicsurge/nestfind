@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "apps.verification",
     "apps.universities",
     "apps.listings",
+    "apps.scouts",
 ]
 
 MIDDLEWARE = [
