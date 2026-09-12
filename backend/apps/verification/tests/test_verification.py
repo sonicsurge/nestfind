@@ -237,6 +237,19 @@ class TestVerificationApprove:
         assert poster.is_student_verified is True
 
 
+STATUS_ALLOWED_KEYS = {
+    "application_id",
+    "status",
+    "notes",
+    "has_approval_letter",
+    "reviewed_at",
+    "created_at",
+    "is_verified_poster",
+    "is_student_verified",
+    "can_reapply",
+}
+
+
 @pytest.mark.django_db
 class TestPrivateMedia:
     def test_storage_url_empty(self):
@@ -264,3 +277,41 @@ class TestPrivateMedia:
         body = status_res.content.decode()
         assert "private_media" not in body
         assert app.id_front.name not in body
+
+    def test_status_payload_whitelist_no_file_urls(self, api_client, poster):
+        _auth_as(api_client, poster)
+        api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("front.png"),
+                "id_back": _png("back.png"),
+                "selfie": _png("selfie.png"),
+            },
+            format="multipart",
+        )
+        status_res = api_client.get(reverse("verification-status"))
+        assert status_res.status_code == status.HTTP_200_OK
+        assert set(status_res.data.keys()) == STATUS_ALLOWED_KEYS
+        for key in ("id_front", "id_back", "selfie", "url", "path", "file"):
+            assert key not in status_res.data
+
+    def test_seeker_cannot_read_vault_via_public_media(
+        self, api_client, poster, seeker
+    ):
+        _auth_as(api_client, poster)
+        api_client.post(
+            reverse("verification-apply"),
+            {
+                "id_front": _png("front.png"),
+                "id_back": _png("back.png"),
+                "selfie": _png("selfie.png"),
+            },
+            format="multipart",
+        )
+        app = VerificationApplication.objects.get(user=poster)
+        api_client.credentials()
+        _auth_as(api_client, seeker)
+        response = api_client.get(f"/media/{app.id_front.name}")
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        # No public download endpoint for vault files.
+        assert private_media_storage.url(app.id_front.name) == ""
