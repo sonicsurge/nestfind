@@ -1,0 +1,280 @@
+from django.conf import settings
+from rest_framework import serializers
+
+from apps.listings.models import (
+    Listing,
+    ListingPhoto,
+    ListingStatus,
+    ListingVisibility,
+    PropertyType,
+)
+from apps.universities.models import University
+
+
+class PropertyTypeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PropertyType
+        fields = ("id", "name", "slug", "is_system", "created_by", "created_at")
+        read_only_fields = fields
+
+
+class ListingPhotoSerializer(serializers.ModelSerializer):
+    url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ListingPhoto
+        fields = ("id", "url", "sort_order", "uploaded_at")
+        read_only_fields = fields
+
+    def get_url(self, obj: ListingPhoto) -> str:
+        request = self.context.get("request")
+        if not obj.image:
+            return ""
+        url = obj.image.url
+        if request is not None:
+            return request.build_absolute_uri(url)
+        return url
+
+
+class ListingSerializer(serializers.ModelSerializer):
+    photos = ListingPhotoSerializer(many=True, read_only=True)
+    property_type = PropertyTypeSerializer(read_only=True)
+    property_type_id = serializers.UUIDField(read_only=True)
+    university_id = serializers.UUIDField(allow_null=True, read_only=True)
+    poster_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = Listing
+        fields = (
+            "id",
+            "poster_id",
+            "title",
+            "description",
+            "property_type",
+            "property_type_id",
+            "rent_ksh",
+            "bedrooms",
+            "is_furnished",
+            "utilities",
+            "location_text",
+            "lat",
+            "lng",
+            "visibility",
+            "university_id",
+            "verification_badge",
+            "status",
+            "rejection_reason",
+            "photos",
+            "created_at",
+            "updated_at",
+            "published_at",
+        )
+        read_only_fields = fields
+
+
+class ListingWriteSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=200)
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+    property_type_id = serializers.UUIDField(required=False, allow_null=True)
+    custom_property_type_name = serializers.CharField(
+        max_length=100, required=False, allow_blank=True
+    )
+    rent_ksh = serializers.IntegerField(min_value=0)
+    bedrooms = serializers.IntegerField(min_value=0, required=False, default=0)
+    is_furnished = serializers.BooleanField(required=False, default=False)
+    utilities = serializers.JSONField(required=False, default=dict)
+    location_text = serializers.CharField(max_length=255)
+    lat = serializers.DecimalField(
+        max_digits=9, decimal_places=6, required=False, allow_null=True
+    )
+    lng = serializers.DecimalField(
+        max_digits=9, decimal_places=6, required=False, allow_null=True
+    )
+    visibility = serializers.ChoiceField(
+        choices=ListingVisibility.choices,
+        required=False,
+        default=ListingVisibility.GENERAL,
+    )
+    university_id = serializers.UUIDField(required=False, allow_null=True)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.partial:
+            for field in self.fields.values():
+                field.required = False
+
+    def validate_utilities(self, value):
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("utilities must be an object.")
+        return value
+
+    def validate(self, attrs):
+        custom_name = (attrs.get("custom_property_type_name") or "").strip()
+        property_type_id = attrs.get("property_type_id")
+        instance = getattr(self, "instance", None)
+
+        type_keys_present = (
+            "property_type_id" in attrs or "custom_property_type_name" in attrs
+        )
+        if custom_name:
+            attrs["property_type"] = None
+            attrs["custom_property_type_name"] = custom_name
+        elif property_type_id:
+            try:
+                attrs["property_type"] = PropertyType.objects.get(pk=property_type_id)
+            except PropertyType.DoesNotExist as exc:
+                raise serializers.ValidationError(
+                    {"property_type_id": "Unknown property type."}
+                ) from exc
+        elif instance is None:
+            raise serializers.ValidationError(
+                {
+                    "property_type_id": (
+                        "Provide property_type_id or custom_property_type_name."
+                    )
+                }
+            )
+        elif not type_keys_present:
+            attrs["property_type"] = instance.property_type
+
+        if "university_id" in attrs:
+            university_id = attrs.get("university_id")
+            if university_id:
+                try:
+                    attrs["university"] = University.objects.get(pk=university_id)
+                except University.DoesNotExist as exc:
+                    raise serializers.ValidationError(
+                        {"university_id": "Unknown university."}
+                    ) from exc
+            else:
+                attrs["university"] = None
+        elif instance is not None:
+            attrs["university"] = instance.university
+        else:
+            attrs["university"] = None
+
+        visibility = attrs.get(
+            "visibility",
+            instance.visibility if instance else ListingVisibility.GENERAL,
+        )
+        university = attrs.get("university")
+        if visibility in (ListingVisibility.STUDENT, ListingVisibility.BOTH):
+            if not university:
+                raise serializers.ValidationError(
+                    {
+                        "university_id": (
+                            "Student or both visibility requires a university."
+                        )
+                    }
+                )
+        return attrs
+
+    def _resolve_property_type(self, validated_data, user):
+        custom_name = (validated_data.pop("custom_property_type_name", None) or "").strip()
+        property_type = validated_data.pop("property_type", None)
+        validated_data.pop("property_type_id", None)
+        validated_data.pop("university_id", None)
+        if custom_name:
+            return PropertyType.objects.create(
+                name=custom_name,
+                is_system=False,
+                created_by=user,
+            )
+        return property_type
+
+    def create(self, validated_data):
+        user = self.context["request"].user
+        university = validated_data.pop("university", None)
+        property_type = self._resolve_property_type(validated_data, user)
+        return Listing.objects.create(
+            poster=user,
+            property_type=property_type,
+            university=university,
+            status=ListingStatus.DRAFT,
+            **validated_data,
+        )
+
+    def update(self, instance: Listing, validated_data):
+        if instance.status not in (ListingStatus.DRAFT, ListingStatus.REJECTED):
+            raise serializers.ValidationError(
+                "Only draft or rejected listings can be edited."
+            )
+        user = self.context["request"].user
+        instance.university = validated_data.pop("university", instance.university)
+
+        has_type_change = (
+            "property_type_id" in self.initial_data
+            or "custom_property_type_name" in self.initial_data
+        )
+        if has_type_change:
+            instance.property_type = self._resolve_property_type(validated_data, user)
+        else:
+            validated_data.pop("property_type", None)
+            validated_data.pop("property_type_id", None)
+            validated_data.pop("custom_property_type_name", None)
+
+        for field in (
+            "title",
+            "description",
+            "rent_ksh",
+            "bedrooms",
+            "is_furnished",
+            "utilities",
+            "location_text",
+            "lat",
+            "lng",
+            "visibility",
+        ):
+            if field in validated_data:
+                setattr(instance, field, validated_data[field])
+
+        if instance.status == ListingStatus.REJECTED:
+            instance.status = ListingStatus.DRAFT
+            instance.rejection_reason = ""
+        instance.save()
+        return instance
+
+
+class ListingPhotoUploadSerializer(serializers.Serializer):
+    image = serializers.ImageField()
+    sort_order = serializers.IntegerField(min_value=0, required=False)
+
+    def validate_image(self, value):
+        max_bytes = getattr(settings, "LISTING_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+        if value.size > max_bytes:
+            raise serializers.ValidationError(
+                f"Image must be at most {max_bytes // (1024 * 1024)} MB."
+            )
+        content_type = getattr(value, "content_type", "") or ""
+        if content_type and content_type not in (
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+        ):
+            raise serializers.ValidationError("Use JPEG, PNG, or WebP images.")
+        return value
+
+    def validate(self, attrs):
+        listing: Listing = self.context["listing"]
+        if listing.photos.count() >= ListingPhoto.MAX_PHOTOS:
+            raise serializers.ValidationError(
+                f"At most {ListingPhoto.MAX_PHOTOS} photos per listing."
+            )
+        return attrs
+
+    def create(self, validated_data):
+        listing: Listing = self.context["listing"]
+        sort_order = validated_data.get("sort_order")
+        if sort_order is None:
+            sort_order = listing.photos.count()
+        return ListingPhoto.objects.create(
+            listing=listing,
+            image=validated_data["image"],
+            sort_order=sort_order,
+        )
+
+
+class ListingRejectSerializer(serializers.Serializer):
+    reason = serializers.CharField(min_length=3, max_length=2000)

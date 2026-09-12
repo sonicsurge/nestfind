@@ -23,8 +23,11 @@ python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 python manage.py migrate
+python manage.py seed_demo   # Nairobi/Kiambu unis + published demo listings
 python manage.py runserver
 ```
+
+Demo poster from seed: `demo.poster@nestfind.local` / `DemoPoster123!` (already verified).
 
 In another terminal:
 
@@ -64,7 +67,25 @@ curl -s http://127.0.0.1:8000/api/v1/health/
 
 ID documents are stored under `PRIVATE_MEDIA_ROOT` (default `backend/private_media/`) and are **not** publicly URL-reachable. Staff review and approve/reject in Django Admin (`/admin/` → Verification applications). Poster UI: [/dashboard/poster/verification](http://localhost:3000/dashboard/poster/verification).
 
-Listing submit is gated on Verified Poster in **PR-03** (no listing endpoints yet).
+Listing submit is gated on Verified Poster (`is_verified_poster`). Poster UI: [/dashboard/poster/listings](http://localhost:3000/dashboard/poster/listings).
+
+### Universities & listings (PR-03)
+
+| Method | Path | Notes |
+|--------|------|--------|
+| GET | `/api/v1/universities/` | Active universities (public) |
+| POST/PATCH | `/api/v1/admin/universities/` | Staff JWT |
+| GET | `/api/v1/property-types/` | System + custom types (public) |
+| GET | `/api/v1/listings/` | **Published only** (public) |
+| GET/POST | `/api/v1/poster/listings/` | Poster JWT — list / create draft |
+| PATCH | `/api/v1/poster/listings/{id}/` | Update draft/rejected |
+| POST | `/api/v1/poster/listings/{id}/photos/` | Multipart `image` (max 10) |
+| POST | `/api/v1/poster/listings/{id}/submit/` | Requires Verified Poster |
+| GET | `/api/v1/admin/listings/pending/` | Staff moderation queue |
+| POST | `/api/v1/admin/listings/{id}/approve/` | Publish |
+| POST | `/api/v1/admin/listings/{id}/reject/` | Body: `{ "reason": "..." }` |
+
+Listing photos live under `MEDIA_ROOT` (default `backend/media/`) and are served at `MEDIA_URL` in DEBUG. ID documents remain under `PRIVATE_MEDIA_ROOT` and are never public.
 
 Set `NEXT_PUBLIC_API_URL` and `CORS_ORIGINS` in `.env` (see `.env.example`).
 
@@ -81,7 +102,7 @@ If you already ran PR-00 migrations against an empty custom-user DB, a normal `m
 
 | Path | Role |
 |------|------|
-| `backend/` | Django 5 + DRF (`config/`, `apps/core`, `apps/accounts`, `apps/verification`) |
+| `backend/` | Django 5 + DRF (`config/`, `apps/core`, `apps/accounts`, `apps/verification`, `apps/universities`, `apps/listings`) |
 | `frontend/` | Next.js App Router (TypeScript + Tailwind) |
 | `docker-compose.yml` | PostgreSQL 16 |
 | `docs/sdlc/` | SDLC + PR roadmap / tickets |

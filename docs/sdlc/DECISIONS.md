@@ -50,6 +50,13 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 - Decision: Store verification files under `PRIVATE_MEDIA_ROOT` (default `backend/private_media/`) via a custom `FileSystemStorage` that does not expose public URLs. Do not mount the private root on `MEDIA_URL` / Nginx. Staff review documents only through Django Admin (no signed URLs in PR-02). On approve: set `User.is_verified_poster=True`; set `is_student_verified=True` only if an approval letter is on that application. ID-only approval first is allowed; a later application with a letter (when already verified but not student-verified, and no pending app) upgrades the student flag on approve. At most one `pending` application per user; re-apply after `rejected`. Listing-submit gate (“only Verified Poster may submit listings”) is enforced in PR-03 when listing create/submit exists.
 - Consequences: Local isolation + Admin access control now; encrypted volume / Nginx isolation land with deploy (PR-10). PR-03 must check `is_verified_poster` on listing submit.
 
+### ADR-007 — Listing photos public media + deferred trust fields (PR-03)
+- Date: 2026-09
+- Status: Accepted
+- Context: PR-03 adds listing photos and listing CRUD; Trust deposit/advance/caretaker UX is PR-05; ID vault must stay private.
+- Decision: Store listing photos under public `MEDIA_ROOT` / `MEDIA_URL` (default `backend/media/`, `/media/`). Never reuse `PRIVATE_MEDIA_ROOT` or verification storage for listing images. Defer `deposit`, `advance`, and `caretaker_*` listing fields to PR-05. Enforce listing submit only when `User.is_verified_poster` is true. Property types support system defaults (`is_system=True`) and poster-created custom types (`created_by`).
+- Consequences: Local DEBUG serves `/media/`; production must map public media separately from the private vault (PR-10). Public listing list returns `published` only; drafts and pending stay private until admin approve.
+
 ### ADR-006 — JWT via SimpleJWT (PR-01)
 - Date: 2026-08
 - Status: Accepted

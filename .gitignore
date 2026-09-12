@@ -47,3 +47,6 @@ postgres-data/
 
 # Private ID vault (never commit uploads)
 backend/private_media/
+
+# Public listing media (never commit uploads)
+backend/media/

@@ -1,0 +1,283 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { FormEvent, useEffect, useState } from "react";
+
+import { getStoredUser, type AuthUser } from "@/lib/auth";
+import { RequireAuth } from "@/lib/require-auth";
+import {
+  createListing,
+  fetchPropertyTypes,
+  fetchUniversities,
+  uploadListingPhoto,
+  type PropertyType,
+  type University,
+} from "@/lib/listings";
+
+function NewListingBody() {
+  const router = useRouter();
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [types, setTypes] = useState<PropertyType[]>([]);
+  const [universities, setUniversities] = useState<University[]>([]);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [propertyTypeId, setPropertyTypeId] = useState("");
+  const [customType, setCustomType] = useState("");
+  const [rent, setRent] = useState("");
+  const [bedrooms, setBedrooms] = useState("0");
+  const [furnished, setFurnished] = useState(false);
+  const [wifi, setWifi] = useState(false);
+  const [water, setWater] = useState(true);
+  const [location, setLocation] = useState("");
+  const [visibility, setVisibility] = useState<"general" | "student" | "both">(
+    "general",
+  );
+  const [universityId, setUniversityId] = useState("");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    setUser(getStoredUser());
+    void (async () => {
+      try {
+        const [t, u] = await Promise.all([
+          fetchPropertyTypes(),
+          fetchUniversities(),
+        ]);
+        setTypes(t);
+        setUniversities(u);
+        if (t[0]) setPropertyTypeId(t[0].id);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load form data.");
+      }
+    })();
+  }, []);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const rentKsh = Number(rent);
+    if (!title.trim() || !location.trim() || Number.isNaN(rentKsh)) {
+      setError("Title, location, and rent are required.");
+      return;
+    }
+    if (!customType.trim() && !propertyTypeId) {
+      setError("Choose a property type or enter a custom type.");
+      return;
+    }
+    setPending(true);
+    try {
+      const listing = await createListing({
+        title: title.trim(),
+        description: description.trim(),
+        property_type_id: customType.trim() ? null : propertyTypeId,
+        custom_property_type_name: customType.trim() || undefined,
+        rent_ksh: rentKsh,
+        bedrooms: Number(bedrooms) || 0,
+        is_furnished: furnished,
+        utilities: { wifi, water, electricity: true },
+        location_text: location.trim(),
+        visibility,
+        university_id:
+          visibility === "general" ? null : universityId || null,
+      });
+      if (photo) {
+        await uploadListingPhoto(listing.id, photo);
+      }
+      router.push(`/dashboard/poster/listings/${listing.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create listing.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-lg flex-col px-6 py-12">
+      <div className="flex items-center justify-between gap-4">
+        <Link
+          href="/"
+          className="font-[family-name:var(--font-display)] text-2xl text-[var(--foreground)]"
+        >
+          Nestfind
+        </Link>
+        <Link
+          href="/dashboard/poster/listings"
+          className="font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] underline"
+        >
+          My listings
+        </Link>
+      </div>
+      <h1 className="mt-10 font-[family-name:var(--font-display)] text-3xl">
+        New listing
+      </h1>
+      <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+        Save as draft, add a photo, then submit once you are a Verified Poster.
+        {!user?.is_verified_poster
+          ? " You still need verification before submit."
+          : null}
+      </p>
+      <form
+        onSubmit={(e) => void onSubmit(e)}
+        className="mt-8 flex flex-col gap-4 font-[family-name:var(--font-sans)]"
+      >
+        <label className="flex flex-col gap-1 text-sm">
+          Title
+          <input
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Description
+          <textarea
+            className="min-h-24 rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Property type
+          <select
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={propertyTypeId}
+            onChange={(e) => setPropertyTypeId(e.target.value)}
+            disabled={Boolean(customType.trim())}
+          >
+            {types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+                {t.is_system ? "" : " (custom)"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Or custom type name
+          <input
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={customType}
+            onChange={(e) => setCustomType(e.target.value)}
+            placeholder="e.g. Servant quarter"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Rent (KSh / month)
+          <input
+            type="number"
+            min={0}
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={rent}
+            onChange={(e) => setRent(e.target.value)}
+            required
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Bedrooms
+          <input
+            type="number"
+            min={0}
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={bedrooms}
+            onChange={(e) => setBedrooms(e.target.value)}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={furnished}
+            onChange={(e) => setFurnished(e.target.checked)}
+          />
+          Furnished
+        </label>
+        <div className="flex gap-4 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={wifi}
+              onChange={(e) => setWifi(e.target.checked)}
+            />
+            Wifi
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={water}
+              onChange={(e) => setWater(e.target.checked)}
+            />
+            Water
+          </label>
+        </div>
+        <label className="flex flex-col gap-1 text-sm">
+          Location
+          <input
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            required
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Visibility
+          <select
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={visibility}
+            onChange={(e) =>
+              setVisibility(e.target.value as "general" | "student" | "both")
+            }
+          >
+            <option value="general">General</option>
+            <option value="student">Student</option>
+            <option value="both">Both</option>
+          </select>
+        </label>
+        {visibility !== "general" ? (
+          <label className="flex flex-col gap-1 text-sm">
+            University
+            <select
+              className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+              value={universityId}
+              onChange={(e) => setUniversityId(e.target.value)}
+              required
+            >
+              <option value="">Select university</option>
+              {universities.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <label className="flex flex-col gap-1 text-sm">
+          Cover photo (optional)
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
+          />
+        </label>
+        {error ? <p className="text-sm text-red-700">{error}</p> : null}
+        <button
+          type="submit"
+          disabled={pending}
+          className="mt-2 rounded bg-[var(--accent)] px-4 py-2 text-white disabled:opacity-60"
+        >
+          {pending ? "Saving…" : "Save draft"}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+export default function NewListingPage() {
+  return (
+    <RequireAuth allowedRoles={["poster"]}>
+      <NewListingBody />
+    </RequireAuth>
+  );
+}
