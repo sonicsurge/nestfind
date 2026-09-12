@@ -63,3 +63,10 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 - Context: ADR-001 chose JWT; Architecture §5 specifies ~15m access / ~7d refresh; PR-01 needs register/login/refresh/logout
 - Decision: Use `djangorestframework-simplejwt` with token blacklist. Access 15 minutes, refresh 7 days, rotate refresh on use and blacklist after rotation. Frontend stores access + refresh in `localStorage` and sends `Authorization: Bearer`. Logout blacklists the refresh token. Password reset uses Django token generator + console email locally.
 - Consequences: No NextAuth/BFF in v1; XSS can steal tokens — tighten with httpOnly cookies later if needed. Custom `accounts.User` must land before other apps that FK to User.
+
+### ADR-008 — Parent share link expiry (PR-07)
+- Date: 2026-09
+- Status: Accepted
+- Context: Parent/guardian share (ADR-003 / FR-SCT-09) uses an unguessable capability URL; long-lived tokens increase leak risk. Ticket recommended optional 14–30 day expiry.
+- Decision: Each share link expires **30 days** after create/rotate. `ScoutBrief` stores `share_token`, `share_created_at`, `share_expires_at`. `POST /api/v1/seeker/briefs/{id}/share/` creates or rotates (invalidates prior token). `DELETE` clears the token. `GET /api/v1/public/brief-share/{token}/` is AllowAny and returns 404 when missing, revoked, or expired. Public payload omits private IDs, emails, and payment/commission internals; scout label is email local-part when assigned (no photo field in v1).
+- Consequences: Tracker UI documents 30-day expiry; regenerate after revoke or expiry; treat share URLs as secrets.

@@ -1,5 +1,5 @@
 from rest_framework import status
-from rest_framework.permissions import IsAdminUser, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -9,14 +9,20 @@ from apps.scouts.permissions import IsScout, IsSeekerOrStudent
 from apps.scouts.serializers import (
     AdminBriefPatchSerializer,
     AssignScoutSerializer,
+    BriefShareLinkSerializer,
+    PublicBriefShareSerializer,
     ScoutBriefCreateSerializer,
     ScoutBriefSerializer,
     ScoutStageUpdateSerializer,
 )
 from apps.scouts.services import (
     assign_scout,
+    create_or_rotate_share,
+    get_active_brief_by_share_token,
+    revoke_share,
     set_lease_confirmed,
     set_service_fee_paid,
+    share_public_url,
     update_brief_stage,
 )
 
@@ -74,6 +80,60 @@ class SeekerBriefDetailView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(ScoutBriefSerializer(brief).data)
+
+
+class SeekerBriefShareView(APIView):
+    """Create/rotate (POST) or revoke (DELETE) a parent/guardian share link."""
+
+    permission_classes = [IsAuthenticated, IsSeekerOrStudent]
+
+    def _get_owned_brief(self, request, brief_id):
+        try:
+            return ScoutBrief.objects.get(pk=brief_id, client=request.user)
+        except ScoutBrief.DoesNotExist:
+            return None
+
+    def post(self, request, brief_id):
+        brief = self._get_owned_brief(request, brief_id)
+        if brief is None:
+            return Response(
+                {"detail": "Brief not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        brief = create_or_rotate_share(brief)
+        payload = {
+            "token": brief.share_token,
+            "url": share_public_url(brief.share_token),
+            "expires_at": brief.share_expires_at,
+        }
+        return Response(BriefShareLinkSerializer(payload).data)
+
+    def delete(self, request, brief_id):
+        brief = self._get_owned_brief(request, brief_id)
+        if brief is None:
+            return Response(
+                {"detail": "Brief not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        revoke_share(brief)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PublicBriefShareView(APIView):
+    """AllowAny read-only brief summary for parent/guardian share tokens."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, token):
+        brief = get_active_brief_by_share_token(token)
+        if brief is None:
+            return Response(
+                {"detail": "Share link not found or expired."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        payload = PublicBriefShareSerializer.from_brief(brief)
+        return Response(PublicBriefShareSerializer(payload).data)
 
 
 class ScoutBriefListView(APIView):
