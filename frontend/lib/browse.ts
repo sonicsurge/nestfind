@@ -32,6 +32,8 @@ export type BrowseResults = {
 export type ListingContact = {
   phone: string;
   email: string;
+  caretaker_name?: string;
+  caretaker_phone?: string;
 };
 
 export type ReportReason = "pay_before_viewing" | "fake_listing" | "other";

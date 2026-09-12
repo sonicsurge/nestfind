@@ -14,11 +14,13 @@ from apps.listings.serializers import (
     ListingSerializer,
     ListingWriteSerializer,
     PropertyTypeSerializer,
+    PublicListingSerializer,
     ReportCreateSerializer,
     ReportSerializer,
 )
 from apps.listings.services import (
     approve_listing,
+    contact_allowed,
     filter_public_listings,
     paginate_queryset,
     reject_listing,
@@ -28,6 +30,10 @@ from apps.listings.services import (
 
 def serialize_listing(listing: Listing, request) -> dict:
     return ListingSerializer(listing, context={"request": request}).data
+
+
+def serialize_public_listing(listing: Listing, request) -> dict:
+    return PublicListingSerializer(listing, context={"request": request}).data
 
 
 def _get_published_listing(listing_id: str) -> Listing | None:
@@ -66,7 +72,7 @@ class PublicListingListView(APIView):
                 "count": page["count"],
                 "page": page["page"],
                 "page_size": page["page_size"],
-                "results": ListingSerializer(
+                "results": PublicListingSerializer(
                     page["results"], many=True, context={"request": request}
                 ).data,
             }
@@ -83,15 +89,11 @@ class PublicListingDetailView(APIView):
                 {"detail": "Listing not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        data = serialize_listing(listing, request)
-        # Contact is never included on public detail (ADR-004 interim gate).
-        data.pop("phone", None)
-        data.pop("email", None)
-        return Response(data)
+        return Response(serialize_public_listing(listing, request))
 
 
 class PublicListingContactView(APIView):
-    """Interim login-gated contact (ADR-004). PR-05 tightens further."""
+    """Contact gate B (ADR-004): auth + viewing scheduled | poster | staff."""
 
     permission_classes = [IsAuthenticated]
 
@@ -102,12 +104,26 @@ class PublicListingContactView(APIView):
                 {"detail": "Listing not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        if not contact_allowed(request.user, listing):
+            return Response(
+                {
+                    "detail": (
+                        "Contact unlocks after a viewing is scheduled."
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
         poster = listing.poster
-        return Response(
-            ListingContactSerializer(
-                {"phone": poster.phone or "", "email": poster.email}
-            ).data
-        )
+        payload = {
+            "phone": poster.phone or "",
+            "email": poster.email,
+        }
+        if (listing.caretaker_name or "").strip() or (
+            listing.caretaker_phone or ""
+        ).strip():
+            payload["caretaker_name"] = listing.caretaker_name or ""
+            payload["caretaker_phone"] = listing.caretaker_phone or ""
+        return Response(ListingContactSerializer(payload).data)
 
 
 class PublicListingReportView(APIView):

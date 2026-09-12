@@ -36,12 +36,12 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 - Decision: v1 includes caretaker contact, move-in total, parent share link, approx pin + stricter contact gate. Defer matatu routes, smart university defaults, viewing safety, voice notes. Block auto M-Pesa commission until estate-agent registration is resolved.
 - Consequences: PR-05 and PR-07 carry accepted UX; monetization automation stays post-v1
 
-### ADR-004 — Contact / pin gate (detail TBD at implement)
-- Date: 2026-08
-- Status: Accepted (interim in PR-04; final gate in PR-05)
+### ADR-004 — Contact / pin gate
+- Date: 2026-08 (finalized 2026-09 in PR-05)
+- Status: Accepted
 - Context: UX review flagged approx pin until viewing + stricter contact gate vs login-only v1
-- Decision: **PR-04 interim:** any authenticated user may `GET /api/v1/listings/{id}/contact/` (phone + email of poster). Anonymous list/detail never include contact fields. Approx pin and stricter contact gate remain **PR-05**. Document final rule in Trust policy before PR-05 merge.
-- Consequences: Public browse ships with login-gated contact; PR-05 must tighten without breaking the contact endpoint contract for seekers who already expect it.
+- Decision: **Final (PR-05):** Anonymous list/detail never include poster/caretaker phones. `GET /api/v1/listings/{id}/contact/` requires authentication **and** (`Listing.viewing_scheduled_at` is set **or** requester is the listing poster **or** staff); otherwise **403**. Exact map coords unlock under the same rule for public serializers; until then public payloads return fuzzed lat/lng with `pin_precision: approximate` (or `none` if unset). Poster/admin serializers keep exact coords. Unlock flag is settable by poster/admin in PR-05; scout viewing log (PR-06) may set it later. Contact payload includes optional caretaker when present and gate passed.
+- Consequences: Seekers who only log in no longer get phones until a viewing is scheduled (or they are poster/staff). Public never receives exact pins before unlock.
 
 ### ADR-005 — Private ID vault + verification rules (PR-02)
 - Date: 2026-08

@@ -153,6 +153,20 @@ export default function ListingDetailPage() {
       <p className="mt-3 font-[family-name:var(--font-sans)] text-xl text-[var(--foreground)]">
         KSh {listing.rent_ksh.toLocaleString()} / month
       </p>
+      <div className="mt-3 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+        <p>
+          Rent: KSh {listing.rent_ksh.toLocaleString()}
+          {listing.deposit_ksh != null
+            ? ` · Deposit: KSh ${listing.deposit_ksh.toLocaleString()}`
+            : ""}
+          {listing.advance_ksh != null
+            ? ` · Advance: KSh ${listing.advance_ksh.toLocaleString()}`
+            : ""}
+        </p>
+        <p className="mt-1 text-base text-[var(--foreground)]">
+          Total move-in: KSh {listing.move_in_total.toLocaleString()}
+        </p>
+      </div>
       {badge ? (
         <p className="mt-2 font-[family-name:var(--font-sans)] text-xs uppercase tracking-wide text-[var(--accent)]">
           {badge}
@@ -198,6 +212,15 @@ export default function ListingDetailPage() {
       {hasPin ? (
         <section className="mt-8">
           <h2 className="font-[family-name:var(--font-display)] text-xl">Location</h2>
+          {listing.pin_precision === "approximate" ? (
+            <p className="mt-2 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+              Approximate location — exact pin after viewing is scheduled
+            </p>
+          ) : listing.pin_precision === "exact" ? (
+            <p className="mt-2 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+              Exact location
+            </p>
+          ) : null}
           <StaticMap lat={String(listing.lat)} lng={String(listing.lng)} />
         </section>
       ) : null}
@@ -206,13 +229,20 @@ export default function ListingDetailPage() {
         <h2 className="font-[family-name:var(--font-display)] text-xl">Contact</h2>
         <p className="mt-2 text-sm text-[var(--muted)]">
           {loggedIn
-            ? "Reveal the poster’s phone and email."
-            : "Log in to see the poster’s contact details (interim rule until PR-05)."}
+            ? "Contact unlocks after a viewing is scheduled (poster and staff always can view)."
+            : "Log in after a viewing is scheduled to see poster and caretaker contact."}
         </p>
         {contact ? (
           <div className="mt-3 space-y-1 text-[var(--foreground)]">
             <p>Phone: {contact.phone || "—"}</p>
             <p>Email: {contact.email}</p>
+            {contact.caretaker_name || contact.caretaker_phone ? (
+              <div className="mt-3 border-t border-[color-mix(in_srgb,var(--accent)_20%,transparent)] pt-3">
+                <p className="text-sm text-[var(--muted)]">Caretaker</p>
+                <p>{contact.caretaker_name || "—"}</p>
+                <p>Phone: {contact.caretaker_phone || "—"}</p>
+              </div>
+            ) : null}
           </div>
         ) : (
           <button

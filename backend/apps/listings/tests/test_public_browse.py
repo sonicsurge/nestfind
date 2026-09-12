@@ -243,16 +243,47 @@ class TestContactAndReport:
         assert detail.status_code == status.HTTP_200_OK
         assert "phone" not in detail.data
         assert "email" not in detail.data
+        assert "caretaker_phone" not in detail.data
+        assert detail.data["pin_precision"] == "approximate"
 
         contact = api_client.get(
             reverse("public-listings-contact", kwargs={"listing_id": listing.id})
         )
         assert contact.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_authenticated_can_get_contact(
+    def test_auth_locked_gets_403_contact(
         self, api_client, poster, property_type, university, seeker
     ):
         listing = _publish(poster, property_type, university=university)
+        assert listing.viewing_scheduled_at is None
+        _auth_as(api_client, seeker)
+        contact = api_client.get(
+            reverse("public-listings-contact", kwargs={"listing_id": listing.id})
+        )
+        assert contact.status_code == status.HTTP_403_FORBIDDEN
+        detail = api_client.get(
+            reverse("public-listings-detail", kwargs={"listing_id": listing.id})
+        )
+        assert detail.data["pin_precision"] == "approximate"
+        assert str(detail.data["lat"]) != str(listing.lat)
+
+    def test_unlocked_seeker_gets_contact_and_exact_pin(
+        self, api_client, poster, property_type, university, seeker
+    ):
+        from django.utils import timezone
+
+        listing = _publish(
+            poster,
+            property_type,
+            university=university,
+        )
+        listing.deposit_ksh = 10000
+        listing.advance_ksh = None
+        listing.caretaker_name = "Joseph"
+        listing.caretaker_phone = "+254700999888"
+        listing.viewing_scheduled_at = timezone.now()
+        listing.save()
+
         _auth_as(api_client, seeker)
         contact = api_client.get(
             reverse("public-listings-contact", kwargs={"listing_id": listing.id})
@@ -260,6 +291,61 @@ class TestContactAndReport:
         assert contact.status_code == status.HTTP_200_OK
         assert contact.data["phone"] == "+254711111111"
         assert contact.data["email"] == "browse.poster@example.com"
+        assert contact.data["caretaker_name"] == "Joseph"
+        assert contact.data["caretaker_phone"] == "+254700999888"
+
+        detail = api_client.get(
+            reverse("public-listings-detail", kwargs={"listing_id": listing.id})
+        )
+        assert detail.data["pin_precision"] == "exact"
+        assert float(detail.data["lat"]) == float(listing.lat)
+        assert float(detail.data["lng"]) == float(listing.lng)
+        assert detail.data["move_in_total"] == 22000
+        assert detail.data["deposit_ksh"] == 10000
+        assert detail.data["advance_ksh"] is None
+
+    def test_poster_gets_contact_without_unlock(
+        self, api_client, poster, property_type, university
+    ):
+        listing = _publish(poster, property_type, university=university)
+        _auth_as(api_client, poster)
+        contact = api_client.get(
+            reverse("public-listings-contact", kwargs={"listing_id": listing.id})
+        )
+        assert contact.status_code == status.HTTP_200_OK
+
+    def test_staff_gets_contact_without_unlock(
+        self, api_client, poster, property_type, university
+    ):
+        listing = _publish(poster, property_type, university=university)
+        staff = User.objects.create_user(
+            email="staff@example.com",
+            password="StrongPass123!",
+            role=Role.SEEKER,
+            is_staff=True,
+        )
+        _auth_as(api_client, staff)
+        contact = api_client.get(
+            reverse("public-listings-contact", kwargs={"listing_id": listing.id})
+        )
+        assert contact.status_code == status.HTTP_200_OK
+        detail = api_client.get(
+            reverse("public-listings-detail", kwargs={"listing_id": listing.id})
+        )
+        assert detail.data["pin_precision"] == "exact"
+
+    def test_move_in_total_null_components(
+        self, api_client, poster, property_type, university
+    ):
+        listing = _publish(poster, property_type, university=university)
+        listing.rent_ksh = 15000
+        listing.deposit_ksh = None
+        listing.advance_ksh = 5000
+        listing.save()
+        detail = api_client.get(
+            reverse("public-listings-detail", kwargs={"listing_id": listing.id})
+        )
+        assert detail.data["move_in_total"] == 20000
 
     def test_report_creates_open_row_for_admin(
         self, api_client, poster, property_type, university, seeker

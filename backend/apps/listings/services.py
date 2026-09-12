@@ -1,6 +1,6 @@
 import math
 import uuid
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_FLOOR, Decimal, InvalidOperation
 
 from django.db.models import QuerySet
 from django.utils import timezone
@@ -206,4 +206,63 @@ def paginate_queryset(qs: QuerySet, params, *, default_page_size: int = 20):
         "page": page,
         "page_size": page_size,
         "results": list(qs[start:end]),
+    }
+
+
+# ~400 m latitude step; longitude uses the same grid for deterministic public pins.
+_PIN_GRID_DEG = Decimal("0.0036")
+
+
+def contact_allowed(user, listing: Listing) -> bool:
+    """ADR-004 gate B: auth + (viewing scheduled | poster | staff)."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_staff", False):
+        return True
+    if listing.poster_id == getattr(user, "id", None):
+        return True
+    if listing.viewing_scheduled_at is not None:
+        return True
+    return False
+
+
+def move_in_total(listing: Listing) -> int:
+    return (
+        int(listing.rent_ksh)
+        + int(listing.deposit_ksh or 0)
+        + int(listing.advance_ksh or 0)
+    )
+
+
+def _snap_to_grid(value: Decimal) -> Decimal:
+    step = _PIN_GRID_DEG
+    cells = (value / step).to_integral_value(rounding=ROUND_FLOOR)
+    return (cells * step) + (step / 2)
+
+
+def fuzz_coordinates(lat: Decimal, lng: Decimal) -> tuple[Decimal, Decimal]:
+    """Deterministic ~400 m grid snap for public approximate pins."""
+    return _snap_to_grid(Decimal(lat)), _snap_to_grid(Decimal(lng))
+
+
+def public_pin_payload(listing: Listing, viewer) -> dict:
+    """
+    Public map payload. Exact coords only when contact gate B passes.
+    Poster/staff always unlock; unlocked seekers get exact; others get fuzzed.
+    """
+    if listing.lat is None or listing.lng is None:
+        return {"lat": None, "lng": None, "pin_precision": "none"}
+
+    if contact_allowed(viewer, listing):
+        return {
+            "lat": listing.lat,
+            "lng": listing.lng,
+            "pin_precision": "exact",
+        }
+
+    fuzzed_lat, fuzzed_lng = fuzz_coordinates(listing.lat, listing.lng)
+    return {
+        "lat": fuzzed_lat,
+        "lng": fuzzed_lng,
+        "pin_precision": "approximate",
     }

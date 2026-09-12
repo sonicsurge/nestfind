@@ -10,6 +10,7 @@ from apps.listings.models import (
     Report,
     ReportReason,
 )
+from apps.listings.services import move_in_total, public_pin_payload
 from apps.universities.models import University
 
 
@@ -39,11 +40,15 @@ class ListingPhotoSerializer(serializers.ModelSerializer):
 
 
 class ListingSerializer(serializers.ModelSerializer):
+    """Owner / admin serializer — exact coords and caretaker fields."""
+
     photos = ListingPhotoSerializer(many=True, read_only=True)
     property_type = PropertyTypeSerializer(read_only=True)
     property_type_id = serializers.UUIDField(read_only=True)
     university_id = serializers.UUIDField(allow_null=True, read_only=True)
     poster_id = serializers.UUIDField(read_only=True)
+    move_in_total = serializers.SerializerMethodField()
+    pin_precision = serializers.SerializerMethodField()
 
     class Meta:
         model = Listing
@@ -55,12 +60,19 @@ class ListingSerializer(serializers.ModelSerializer):
             "property_type",
             "property_type_id",
             "rent_ksh",
+            "deposit_ksh",
+            "advance_ksh",
+            "move_in_total",
             "bedrooms",
             "is_furnished",
             "utilities",
             "location_text",
             "lat",
             "lng",
+            "pin_precision",
+            "caretaker_name",
+            "caretaker_phone",
+            "viewing_scheduled_at",
             "visibility",
             "university_id",
             "verification_badge",
@@ -73,10 +85,82 @@ class ListingSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
+    def get_move_in_total(self, obj: Listing) -> int:
+        return move_in_total(obj)
+
+    def get_pin_precision(self, obj: Listing) -> str:
+        if obj.lat is None or obj.lng is None:
+            return "none"
+        return "exact"
+
+
+class PublicListingSerializer(serializers.ModelSerializer):
+    """Public browse — fuzzed pin until unlock; never includes phones."""
+
+    photos = ListingPhotoSerializer(many=True, read_only=True)
+    property_type = PropertyTypeSerializer(read_only=True)
+    property_type_id = serializers.UUIDField(read_only=True)
+    university_id = serializers.UUIDField(allow_null=True, read_only=True)
+    poster_id = serializers.UUIDField(read_only=True)
+    move_in_total = serializers.SerializerMethodField()
+    lat = serializers.SerializerMethodField()
+    lng = serializers.SerializerMethodField()
+    pin_precision = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Listing
+        fields = (
+            "id",
+            "poster_id",
+            "title",
+            "description",
+            "property_type",
+            "property_type_id",
+            "rent_ksh",
+            "deposit_ksh",
+            "advance_ksh",
+            "move_in_total",
+            "bedrooms",
+            "is_furnished",
+            "utilities",
+            "location_text",
+            "lat",
+            "lng",
+            "pin_precision",
+            "visibility",
+            "university_id",
+            "verification_badge",
+            "status",
+            "photos",
+            "created_at",
+            "updated_at",
+            "published_at",
+        )
+        read_only_fields = fields
+
+    def _pin(self, obj: Listing) -> dict:
+        request = self.context.get("request")
+        viewer = getattr(request, "user", None) if request is not None else None
+        return public_pin_payload(obj, viewer)
+
+    def get_move_in_total(self, obj: Listing) -> int:
+        return move_in_total(obj)
+
+    def get_lat(self, obj: Listing):
+        return self._pin(obj)["lat"]
+
+    def get_lng(self, obj: Listing):
+        return self._pin(obj)["lng"]
+
+    def get_pin_precision(self, obj: Listing) -> str:
+        return self._pin(obj)["pin_precision"]
+
 
 class ListingContactSerializer(serializers.Serializer):
     phone = serializers.CharField()
     email = serializers.EmailField()
+    caretaker_name = serializers.CharField(required=False, allow_blank=True)
+    caretaker_phone = serializers.CharField(required=False, allow_blank=True)
 
 
 class ReportCreateSerializer(serializers.Serializer):
@@ -122,6 +206,12 @@ class ListingWriteSerializer(serializers.Serializer):
         max_length=100, required=False, allow_blank=True
     )
     rent_ksh = serializers.IntegerField(min_value=0)
+    deposit_ksh = serializers.IntegerField(
+        min_value=0, required=False, allow_null=True
+    )
+    advance_ksh = serializers.IntegerField(
+        min_value=0, required=False, allow_null=True
+    )
     bedrooms = serializers.IntegerField(min_value=0, required=False, default=0)
     is_furnished = serializers.BooleanField(required=False, default=False)
     utilities = serializers.JSONField(required=False, default=dict)
@@ -131,6 +221,15 @@ class ListingWriteSerializer(serializers.Serializer):
     )
     lng = serializers.DecimalField(
         max_digits=9, decimal_places=6, required=False, allow_null=True
+    )
+    caretaker_name = serializers.CharField(
+        max_length=120, required=False, allow_blank=True, default=""
+    )
+    caretaker_phone = serializers.CharField(
+        max_length=32, required=False, allow_blank=True, default=""
+    )
+    viewing_scheduled_at = serializers.DateTimeField(
+        required=False, allow_null=True
     )
     visibility = serializers.ChoiceField(
         choices=ListingVisibility.choices,
@@ -241,10 +340,28 @@ class ListingWriteSerializer(serializers.Serializer):
         )
 
     def update(self, instance: Listing, validated_data):
-        if instance.status not in (ListingStatus.DRAFT, ListingStatus.REJECTED):
-            raise serializers.ValidationError(
-                "Only draft or rejected listings can be edited."
+        editable = instance.status in (ListingStatus.DRAFT, ListingStatus.REJECTED)
+        # Allow unlocking contact/pin on published listings via viewing_scheduled_at.
+        if not editable:
+            if "viewing_scheduled_at" not in self.initial_data:
+                raise serializers.ValidationError(
+                    "Only draft or rejected listings can be edited."
+                )
+            other_keys = {
+                k
+                for k in self.initial_data.keys()
+                if k not in ("viewing_scheduled_at",)
+            }
+            if other_keys:
+                raise serializers.ValidationError(
+                    "Only viewing_scheduled_at can be updated on published listings."
+                )
+            instance.viewing_scheduled_at = validated_data.get(
+                "viewing_scheduled_at"
             )
+            instance.save(update_fields=["viewing_scheduled_at", "updated_at"])
+            return instance
+
         user = self.context["request"].user
         instance.university = validated_data.pop("university", instance.university)
 
@@ -263,12 +380,17 @@ class ListingWriteSerializer(serializers.Serializer):
             "title",
             "description",
             "rent_ksh",
+            "deposit_ksh",
+            "advance_ksh",
             "bedrooms",
             "is_furnished",
             "utilities",
             "location_text",
             "lat",
             "lng",
+            "caretaker_name",
+            "caretaker_phone",
+            "viewing_scheduled_at",
             "visibility",
         ):
             if field in validated_data:

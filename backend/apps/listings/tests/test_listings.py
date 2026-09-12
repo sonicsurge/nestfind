@@ -252,6 +252,41 @@ class TestListingsFlow:
             row["status"] == ListingStatus.PUBLISHED for row in public.data["results"]
         )
 
+    def test_trust_fields_and_published_unlock(
+        self, api_client, verified_poster, property_type, staff
+    ):
+        from django.utils import timezone
+
+        data = _create_draft(
+            api_client,
+            verified_poster,
+            property_type,
+            deposit_ksh=5000,
+            advance_ksh=2000,
+            caretaker_name="Jane",
+            caretaker_phone="+254700000099",
+            lat="-1.2800",
+            lng="36.8170",
+        )
+        assert data["move_in_total"] == 17000
+        assert data["caretaker_name"] == "Jane"
+        listing_id = data["id"]
+        api_client.post(
+            reverse("poster-listings-submit", kwargs={"listing_id": listing_id})
+        )
+        _auth_as(api_client, staff)
+        api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id})
+        )
+        _auth_as(api_client, verified_poster)
+        unlock = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"viewing_scheduled_at": timezone.now().isoformat()},
+            format="json",
+        )
+        assert unlock.status_code == status.HTTP_200_OK
+        assert unlock.data["viewing_scheduled_at"] is not None
+
 
 @pytest.mark.django_db
 class TestSeedDemo:

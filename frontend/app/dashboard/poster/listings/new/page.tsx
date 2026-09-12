@@ -25,11 +25,15 @@ function NewListingBody() {
   const [propertyTypeId, setPropertyTypeId] = useState("");
   const [customType, setCustomType] = useState("");
   const [rent, setRent] = useState("");
+  const [deposit, setDeposit] = useState("");
+  const [advance, setAdvance] = useState("");
   const [bedrooms, setBedrooms] = useState("0");
   const [furnished, setFurnished] = useState(false);
   const [wifi, setWifi] = useState(false);
   const [water, setWater] = useState(true);
   const [location, setLocation] = useState("");
+  const [caretakerName, setCaretakerName] = useState("");
+  const [caretakerPhone, setCaretakerPhone] = useState("");
   const [visibility, setVisibility] = useState<"general" | "student" | "both">(
     "general",
   );
@@ -69,16 +73,30 @@ function NewListingBody() {
     }
     setPending(true);
     try {
+      const depositVal = deposit.trim() === "" ? null : Number(deposit);
+      const advanceVal = advance.trim() === "" ? null : Number(advance);
+      if (
+        (depositVal != null && Number.isNaN(depositVal)) ||
+        (advanceVal != null && Number.isNaN(advanceVal))
+      ) {
+        setError("Deposit and advance must be numbers when set.");
+        setPending(false);
+        return;
+      }
       const listing = await createListing({
         title: title.trim(),
         description: description.trim(),
         property_type_id: customType.trim() ? null : propertyTypeId,
         custom_property_type_name: customType.trim() || undefined,
         rent_ksh: rentKsh,
+        deposit_ksh: depositVal,
+        advance_ksh: advanceVal,
         bedrooms: Number(bedrooms) || 0,
         is_furnished: furnished,
         utilities: { wifi, water, electricity: true },
         location_text: location.trim(),
+        caretaker_name: caretakerName.trim(),
+        caretaker_phone: caretakerPhone.trim(),
         visibility,
         university_id:
           visibility === "general" ? null : universityId || null,
@@ -177,6 +195,26 @@ function NewListingBody() {
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
+          Deposit (KSh, optional)
+          <input
+            type="number"
+            min={0}
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={deposit}
+            onChange={(e) => setDeposit(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Advance (KSh, optional)
+          <input
+            type="number"
+            min={0}
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={advance}
+            onChange={(e) => setAdvance(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
           Bedrooms
           <input
             type="number"
@@ -219,6 +257,22 @@ function NewListingBody() {
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             required
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Caretaker name (optional)
+          <input
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={caretakerName}
+            onChange={(e) => setCaretakerName(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Caretaker phone (optional)
+          <input
+            className="rounded border border-[var(--muted)]/40 bg-transparent px-3 py-2"
+            value={caretakerPhone}
+            onChange={(e) => setCaretakerPhone(e.target.value)}
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
