@@ -32,9 +32,11 @@ export type AuthModalMode = "overlay" | "page";
 type Props = {
   title: string;
   description?: string;
-  /** Used in page mode when closing (same-site next or `/`). Ignored for overlay close. */
+  /** Used in page mode when closing (same-site next or `/`). Ignored when `onClose` is set. */
   closeTo: string;
   mode?: AuthModalMode;
+  /** When set, Escape / backdrop / × call this instead of router navigation. */
+  onClose?: () => void;
   children: ReactNode;
 };
 
@@ -43,6 +45,7 @@ export function AuthModalShell({
   description,
   closeTo,
   mode = "page",
+  onClose,
   children,
 }: Props) {
   const router = useRouter();
@@ -51,6 +54,10 @@ export function AuthModalShell({
   const descId = useId();
 
   function close() {
+    if (onClose) {
+      onClose();
+      return;
+    }
     if (mode === "overlay") {
       router.back();
       return;
@@ -60,14 +67,17 @@ export function AuthModalShell({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        if (mode === "overlay") {
-          router.back();
-        } else {
-          router.push(closeTo);
-        }
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      if (onClose) {
+        onClose();
+        return;
       }
+      if (mode === "overlay") {
+        router.back();
+        return;
+      }
+      router.push(closeTo);
     }
     document.addEventListener("keydown", onKeyDown);
     lockBodyScroll();
@@ -75,7 +85,7 @@ export function AuthModalShell({
       document.removeEventListener("keydown", onKeyDown);
       unlockBodyScroll();
     };
-  }, [closeTo, mode, router]);
+  }, [closeTo, mode, onClose, router]);
 
   useEffect(() => {
     const root = dialogRef.current;

@@ -61,6 +61,7 @@ export type Listing = {
   verification_badge: string;
   status: ListingStatus;
   rejection_reason: string;
+  can_cancel_edit?: boolean;
   photos: ListingPhoto[];
   created_at: string;
   updated_at: string;
@@ -84,6 +85,7 @@ export type ListingWriteInput = {
   caretaker_name?: string;
   caretaker_phone?: string;
   viewing_scheduled_at?: string | null;
+  status?: "published" | "archived" | "draft";
   visibility?: "general" | "student" | "both";
   university_id?: string | null;
 };
@@ -207,6 +209,18 @@ export async function submitListing(id: string): Promise<Listing> {
   return body as unknown as Listing;
 }
 
+export async function cancelListingEdit(id: string): Promise<Listing> {
+  const res = await fetch(apiUrl(`/api/v1/poster/listings/${id}/cancel-edit/`), {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not cancel edit."));
+  }
+  return body as unknown as Listing;
+}
+
 export async function listPendingListings(): Promise<Listing[]> {
   const res = await fetch(apiUrl(`/api/v1/admin/listings/pending/`), {
     headers: authHeaders(),
@@ -257,7 +271,7 @@ export function statusLabel(status: ListingStatus): string {
     case "rejected":
       return "Rejected";
     case "archived":
-      return "Archived";
+      return "Offline";
     default:
       return status;
   }

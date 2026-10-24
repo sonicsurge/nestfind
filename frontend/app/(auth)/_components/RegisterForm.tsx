@@ -11,11 +11,11 @@ import {
   withNextQuery,
 } from "@/app/(auth)/_components/AuthModalShell";
 import {
-  dashboardPathForRole,
   getAccessToken,
   getStoredUser,
   logout,
   register,
+  resolveAuthNextPath,
   storeAuth,
   type AuthUser,
   type PosterType,
@@ -41,6 +41,7 @@ export function RegisterForm({ mode = "page" }: Props) {
     roleParam === "poster" ||
     nextPath === "/dashboard/poster" ||
     (nextPath?.startsWith("/dashboard/poster/") ?? false);
+  const seekerIntent = roleParam === "seeker";
   const closeTo = nextPath ?? "/";
 
   const [email, setEmail] = useState("");
@@ -50,6 +51,9 @@ export function RegisterForm({ mode = "page" }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [blockingUser, setBlockingUser] = useState<AuthUser | null>(null);
+  const [blockingKind, setBlockingKind] = useState<"poster" | "seeker" | null>(
+    null,
+  );
 
   useEffect(() => {
     if (roleParam) setRole(roleParam);
@@ -58,21 +62,39 @@ export function RegisterForm({ mode = "page" }: Props) {
   useEffect(() => {
     if (!getAccessToken()) {
       setBlockingUser(null);
+      setBlockingKind(null);
       return;
     }
     const user = getStoredUser();
     if (!user) return;
-    // Already a poster (or no poster intent): go to hub / role home.
-    if (user.role === "poster" || !posterIntent) {
-      router.replace(nextPath ?? dashboardPathForRole(user.role));
+
+    if (posterIntent) {
+      if (user.role === "poster") {
+        router.replace(resolveAuthNextPath(user.role, nextPath));
+        return;
+      }
+      setBlockingUser(user);
+      setBlockingKind("poster");
       return;
     }
-    setBlockingUser(user);
-  }, [nextPath, posterIntent, router]);
 
-  async function onLogoutForPosterSignup() {
+    if (seekerIntent) {
+      if (user.role === "seeker" || user.role === "student") {
+        router.replace(resolveAuthNextPath(user.role, nextPath));
+        return;
+      }
+      setBlockingUser(user);
+      setBlockingKind("seeker");
+      return;
+    }
+
+    router.replace(resolveAuthNextPath(user.role, nextPath));
+  }, [nextPath, posterIntent, seekerIntent, router]);
+
+  async function onLogoutForRoleSignup() {
     await logout();
     setBlockingUser(null);
+    setBlockingKind(null);
   }
 
   async function onSubmit(e: FormEvent) {
@@ -87,7 +109,7 @@ export function RegisterForm({ mode = "page" }: Props) {
         ...(role === "poster" ? { poster_type: posterType } : {}),
       });
       storeAuth(payload);
-      router.replace(nextPath ?? dashboardPathForRole(payload.user.role));
+      router.replace(resolveAuthNextPath(payload.user.role, nextPath));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed.");
     } finally {
@@ -95,7 +117,7 @@ export function RegisterForm({ mode = "page" }: Props) {
     }
   }
 
-  if (blockingUser) {
+  if (blockingUser && blockingKind === "poster") {
     return (
       <AuthModalShell
         title="Poster account required"
@@ -109,10 +131,38 @@ export function RegisterForm({ mode = "page" }: Props) {
         </p>
         <button
           type="button"
-          onClick={() => void onLogoutForPosterSignup()}
+          onClick={() => void onLogoutForRoleSignup()}
           className="mt-6 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-[family-name:var(--font-sans)] text-white"
         >
           Log out to sign up as Poster
+        </button>
+        <p className="mt-4 text-center font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+          <Link href="/" className="text-[var(--accent)] underline">
+            Back to Nestfind
+          </Link>
+        </p>
+      </AuthModalShell>
+    );
+  }
+
+  if (blockingUser && blockingKind === "seeker") {
+    return (
+      <AuthModalShell
+        title="Seeker account required"
+        description="Requesting a scout needs a Seeker account. Log out of your current session, then register as a Seeker. Student signup remains available on the register form for campus hunters."
+        closeTo={closeTo}
+        mode={mode}
+      >
+        <p className="font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+          You are signed in as <strong>{blockingUser.email}</strong> (
+          {blockingUser.role}).
+        </p>
+        <button
+          type="button"
+          onClick={() => void onLogoutForRoleSignup()}
+          className="mt-6 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-[family-name:var(--font-sans)] text-white"
+        >
+          Log out to sign up as Seeker
         </button>
         <p className="mt-4 text-center font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
           <Link href="/" className="text-[var(--accent)] underline">
@@ -129,7 +179,9 @@ export function RegisterForm({ mode = "page" }: Props) {
       description={
         posterIntent
           ? "Create a Poster account to list homes. Scout and Admin are invite-only."
-          : "Sign up as Seeker, Student, or Poster. Scout and Admin are invite-only."
+          : seekerIntent
+            ? "Create a Seeker account to request a scout. Student signup is also available below."
+            : "Sign up as Seeker, Student, or Poster. Scout and Admin are invite-only."
       }
       closeTo={closeTo}
       mode={mode}

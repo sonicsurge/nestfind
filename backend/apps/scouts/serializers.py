@@ -2,7 +2,11 @@ from rest_framework import serializers
 
 from apps.accounts.models import Role, User
 from apps.scouts.models import ScoutBrief, ScoutStage, ScoutStageLog
-from apps.scouts.services import create_brief
+from apps.scouts.services import (
+    create_brief,
+    linked_listing_payload,
+    sanitize_public_must_haves,
+)
 
 
 class ScoutStageLogSerializer(serializers.ModelSerializer):
@@ -30,6 +34,7 @@ class ScoutBriefSerializer(serializers.ModelSerializer):
     )
     stage_logs = ScoutStageLogSerializer(many=True, read_only=True)
     payment_allowed = serializers.BooleanField(read_only=True)
+    linked_listing = serializers.SerializerMethodField()
 
     class Meta:
         model = ScoutBrief
@@ -51,6 +56,7 @@ class ScoutBriefSerializer(serializers.ModelSerializer):
             "commission_amount_ksh",
             "commission_paid",
             "payment_allowed",
+            "linked_listing",
             "stage_logs",
             "created_at",
             "updated_at",
@@ -68,9 +74,15 @@ class ScoutBriefSerializer(serializers.ModelSerializer):
             "commission_amount_ksh",
             "commission_paid",
             "payment_allowed",
+            "linked_listing",
             "stage_logs",
             "created_at",
             "updated_at",
+        )
+
+    def get_linked_listing(self, obj: ScoutBrief) -> dict | None:
+        return linked_listing_payload(
+            obj.must_haves or {}, self.context.get("request")
         )
 
 
@@ -147,12 +159,13 @@ class PublicBriefShareSerializer(serializers.Serializer):
     preferred_areas = serializers.CharField()
     must_haves = serializers.JSONField()
     move_in_date = serializers.DateField(allow_null=True)
+    linked_listing = serializers.DictField(allow_null=True)
     scout = serializers.DictField()
     stage_notes = PublicShareStageNoteSerializer(many=True)
     expires_at = serializers.DateTimeField(allow_null=True)
 
     @staticmethod
-    def from_brief(brief: ScoutBrief) -> dict:
+    def from_brief(brief: ScoutBrief, request=None) -> dict:
         scout_payload = {"display_name": None, "photo_url": None}
         if brief.assigned_scout_id and brief.assigned_scout:
             email = brief.assigned_scout.email or ""
@@ -175,13 +188,15 @@ class PublicBriefShareSerializer(serializers.Serializer):
                 }
             )
 
+        raw_must = brief.must_haves or {}
         return {
             "current_stage": brief.current_stage,
             "budget_min_ksh": brief.budget_min_ksh,
             "budget_max_ksh": brief.budget_max_ksh,
             "preferred_areas": brief.preferred_areas,
-            "must_haves": brief.must_haves or {},
+            "must_haves": sanitize_public_must_haves(raw_must),
             "move_in_date": brief.move_in_date,
+            "linked_listing": linked_listing_payload(raw_must, request),
             "scout": scout_payload,
             "stage_notes": stage_notes,
             "expires_at": brief.share_expires_at,

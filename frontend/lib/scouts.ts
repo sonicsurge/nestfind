@@ -34,6 +34,11 @@ export type ScoutStageLog = {
   created_at: string;
 };
 
+export type LinkedListing = {
+  title: string;
+  cover_url: string | null;
+};
+
 export type ScoutBrief = {
   id: string;
   client: string;
@@ -52,6 +57,7 @@ export type ScoutBrief = {
   commission_amount_ksh: number | null;
   commission_paid: boolean;
   payment_allowed: boolean;
+  linked_listing?: LinkedListing | null;
   stage_logs: ScoutStageLog[];
   created_at: string;
   updated_at: string;
@@ -243,6 +249,7 @@ export type PublicBriefShare = {
   preferred_areas: string;
   must_haves: Record<string, unknown>;
   move_in_date: string | null;
+  linked_listing?: LinkedListing | null;
   scout: { display_name: string | null; photo_url: string | null };
   stage_notes: { stage: ScoutStage; notes: string; created_at: string }[];
   expires_at: string | null;

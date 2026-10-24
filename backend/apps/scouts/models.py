@@ -3,6 +3,8 @@ import uuid
 from django.conf import settings
 from django.db import models
 
+from apps.verification.storage import private_media_storage
+
 
 class ScoutStage(models.TextChoices):
     BRIEF = "brief", "Brief"
@@ -98,3 +100,76 @@ class ScoutStageLog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.brief_id} @ {self.stage}"
+
+
+class ChatThread(models.Model):
+    """One private thread per assigned scout brief (ADR-009)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    brief = models.OneToOneField(
+        ScoutBrief,
+        on_delete=models.CASCADE,
+        related_name="chat_thread",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f"Chat for brief {self.brief_id}"
+
+
+class ChatMessageKind(models.TextChoices):
+    TEXT = "text", "Text"
+    IMAGE = "image", "Image"
+    FILE = "file", "File"
+    LOCATION = "location", "Location"
+
+
+def chat_attachment_upload_to(instance: "ChatMessage", filename: str) -> str:
+    return f"chat/{instance.thread.brief_id}/{filename}"
+
+
+class ChatMessage(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    thread = models.ForeignKey(
+        ChatThread,
+        on_delete=models.CASCADE,
+        related_name="messages",
+    )
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="chat_messages",
+    )
+    kind = models.CharField(
+        max_length=16,
+        choices=ChatMessageKind.choices,
+        default=ChatMessageKind.TEXT,
+    )
+    body = models.TextField(blank=True, default="")
+    reply_to = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="replies",
+    )
+    attachment = models.FileField(
+        upload_to=chat_attachment_upload_to,
+        storage=private_media_storage,
+        blank=True,
+        null=True,
+    )
+    lat = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True
+    )
+    lng = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True
+    )
+    location_label = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.kind} by {self.sender_id} @ {self.created_at}"

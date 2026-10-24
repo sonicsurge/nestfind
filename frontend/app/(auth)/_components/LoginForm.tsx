@@ -11,10 +11,10 @@ import {
   withNextQuery,
 } from "@/app/(auth)/_components/AuthModalShell";
 import {
-  dashboardPathForRole,
   getAccessToken,
   getStoredUser,
   login,
+  resolveAuthNextPath,
   storeAuth,
 } from "@/lib/auth";
 
@@ -44,7 +44,7 @@ export function LoginForm({ mode = "page" }: Props) {
     const dest =
       wantsPoster && user.role !== "poster"
         ? `/register?role=poster&next=${encodeURIComponent(nextPath ?? "/dashboard/poster")}`
-        : (nextPath ?? dashboardPathForRole(user.role));
+        : resolveAuthNextPath(user.role, nextPath);
     router.replace(dest);
   }, [nextPath, router]);
 
@@ -56,7 +56,7 @@ export function LoginForm({ mode = "page" }: Props) {
       const payload = await login(email, password);
       storeAuth(payload);
       // replace so hub Close / back does not return to /login (which would re-open the hub)
-      router.replace(nextPath ?? dashboardPathForRole(payload.user.role));
+      router.replace(resolveAuthNextPath(payload.user.role, nextPath));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid email or password.");
     } finally {

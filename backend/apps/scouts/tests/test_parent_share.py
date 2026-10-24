@@ -1,13 +1,30 @@
 from datetime import timedelta
+from io import BytesIO
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, User
+from apps.listings.models import (
+    Listing,
+    ListingPhoto,
+    ListingStatus,
+    ListingVisibility,
+    PropertyType,
+    VerificationBadge,
+)
 from apps.scouts.models import ScoutBrief, ScoutStage
+
+
+def _png(name: str = "cover.png") -> SimpleUploadedFile:
+    buf = BytesIO()
+    Image.new("RGB", (16, 16), color=(20, 120, 80)).save(buf, format="PNG")
+    return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
 
 
 @pytest.fixture
@@ -237,3 +254,74 @@ class TestParentShare:
             format="json",
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_share_includes_linked_listing_cover_without_listing_id(
+        self, api_client, seeker
+    ):
+        poster = User.objects.create_user(
+            email="poster-share@example.com",
+            password="StrongPass123!",
+            role=Role.POSTER,
+            poster_type="landlord",
+            is_verified_poster=True,
+        )
+        property_type = PropertyType.objects.create(
+            name="Studio", slug="studio-share", is_system=True
+        )
+        listing = Listing.objects.create(
+            poster=poster,
+            title="Shared cover loft",
+            description="Has a photo",
+            property_type=property_type,
+            rent_ksh=19500,
+            bedrooms=0,
+            is_furnished=True,
+            utilities={"wifi": True},
+            location_text="Thika, Kiambu",
+            visibility=ListingVisibility.GENERAL,
+            verification_badge=VerificationBadge.VERIFIED_POSTER,
+            status=ListingStatus.PUBLISHED,
+        )
+        ListingPhoto.objects.create(
+            listing=listing, image=_png(), sort_order=0
+        )
+
+        _auth_as(api_client, seeker)
+        created = api_client.post(
+            reverse("seeker-brief-list-create"),
+            _brief_payload(
+                must_haves={
+                    "wifi": True,
+                    "furnished": True,
+                    "parking": False,
+                    "mode": "seeker",
+                    "listing_id": str(listing.id),
+                    "listing_title": "[Seed] Shared cover loft",
+                }
+            ),
+            format="json",
+        )
+        assert created.status_code == status.HTTP_201_CREATED
+        assert created.data["linked_listing"]["title"] == "[Seed] Shared cover loft"
+        assert created.data["linked_listing"]["cover_url"]
+        assert "listing_id" in (created.data["must_haves"] or {})
+
+        brief_id = created.data["id"]
+        share = api_client.post(
+            reverse("seeker-brief-share", kwargs={"brief_id": brief_id}),
+            format="json",
+        )
+        assert share.status_code == status.HTTP_200_OK
+        token = share.data["token"]
+
+        api_client.credentials()
+        public = api_client.get(
+            reverse("public-brief-share", kwargs={"token": token})
+        )
+        assert public.status_code == status.HTTP_200_OK
+        assert public.data["linked_listing"]["title"] == "[Seed] Shared cover loft"
+        assert public.data["linked_listing"]["cover_url"]
+        assert "listing_id" not in public.data["must_haves"]
+        assert "listing_title" not in public.data["must_haves"]
+        assert "mode" not in public.data["must_haves"]
+        assert public.data["must_haves"] == {"wifi": True, "furnished": True}

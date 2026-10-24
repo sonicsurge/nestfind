@@ -2,47 +2,23 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 
-import { ListingPhotoGallery } from "@/app/(public)/listings/[id]/ListingPhotoGallery";
+import { AuthModalShell } from "@/app/(auth)/_components/AuthModalShell";
+import { ListingPublicView } from "@/app/(public)/listings/[id]/ListingPublicView";
 import {
-  fetchListingContact,
   fetchPublicListing,
   reportListing,
-  SELF_SERVE_PROMISE,
-  type ListingContact,
   type ReportReason,
 } from "@/lib/browse";
-import { getAccessToken } from "@/lib/auth";
+import {
+  getAccessToken,
+  getStoredUser,
+  logout,
+  type AuthUser,
+  type Role,
+} from "@/lib/auth";
 import type { Listing } from "@/lib/listings";
-
-const UTILITY_LABELS: Record<string, string> = {
-  wifi: "Wi‑Fi",
-  water: "Water",
-  power: "Power",
-  garbage: "Garbage",
-};
-
-const DESCRIPTION_PREVIEW = 320;
-
-function badgeLabel(badge: string): string {
-  if (badge === "verified_poster") return "Verified poster";
-  if (badge === "student_verified") return "Student verified";
-  return "";
-}
-
-function bedsLabel(bedrooms: number): string {
-  return bedrooms > 0 ? `${bedrooms} bedroom${bedrooms === 1 ? "" : "s"}` : "Bedsitter";
-}
-
-function utilityPills(utilities: Record<string, boolean> | undefined): string[] {
-  if (!utilities) return [];
-  const pills: string[] = [];
-  for (const [key, label] of Object.entries(UTILITY_LABELS)) {
-    if (utilities[key] === true) pills.push(label);
-  }
-  return pills;
-}
 
 function browseBackHref(from: string | null): string {
   if (from === "student") return "/browse/student";
@@ -50,115 +26,12 @@ function browseBackHref(from: string | null): string {
   return "/browse/general";
 }
 
-function StaticMap({ lat, lng }: { lat: string; lng: string }) {
-  const src = `https://www.openstreetmap.org/export/embed.html?bbox=${Number(lng) - 0.01}%2C${Number(lat) - 0.01}%2C${Number(lng) + 0.01}%2C${Number(lat) + 0.01}&layer=mapnik&marker=${lat}%2C${lng}`;
-  return (
-    <iframe
-      title="Listing location map"
-      src={src}
-      className="mt-3 h-56 w-full rounded-xl border-0"
-      loading="lazy"
-      referrerPolicy="no-referrer-when-downgrade"
-    />
-  );
-}
-
-type CostContactPanelProps = {
-  listing: Listing;
-  loggedIn: boolean;
-  contact: ListingContact | null;
-  contactLoading: boolean;
-  contactError: string;
-  reportMsg: string;
-  onRevealContact: () => void;
-  onReportClick: () => void;
-};
-
-function CostContactPanel({
-  listing,
-  loggedIn,
-  contact,
-  contactLoading,
-  contactError,
-  reportMsg,
-  onRevealContact,
-  onReportClick,
-}: CostContactPanelProps) {
-  return (
-    <div className="rounded-2xl border border-[color-mix(in_srgb,var(--accent)_18%,transparent)] bg-[color-mix(in_srgb,var(--background)_88%,white)] p-5 font-[family-name:var(--font-sans)] shadow-sm">
-      <p className="text-sm text-[var(--muted)]">
-        <span className="text-2xl font-semibold text-[var(--foreground)]">
-          KSh {listing.rent_ksh.toLocaleString()}
-        </span>{" "}
-        / month
-      </p>
-      <div className="mt-3 space-y-1 text-sm text-[var(--muted)]">
-        {listing.deposit_ksh != null ? (
-          <p>Deposit: KSh {listing.deposit_ksh.toLocaleString()}</p>
-        ) : null}
-        {listing.advance_ksh != null ? (
-          <p>Advance: KSh {listing.advance_ksh.toLocaleString()}</p>
-        ) : null}
-      </div>
-      <p className="mt-3 text-base font-semibold text-[var(--foreground)]">
-        Total move-in: KSh {listing.move_in_total.toLocaleString()}
-      </p>
-
-      <div className="mt-5 border-t border-[color-mix(in_srgb,var(--accent)_16%,transparent)] pt-4">
-        <h2 className="font-[family-name:var(--font-display)] text-lg text-[var(--foreground)]">
-          Contact
-        </h2>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          {loggedIn
-            ? "Signed-in users can view poster and caretaker contact."
-            : "Log in to see poster and caretaker contact."}
-        </p>
-        {contact ? (
-          <div className="mt-3 space-y-1 text-[var(--foreground)]">
-            <p>Phone: {contact.phone || "—"}</p>
-            <p>Email: {contact.email}</p>
-            {contact.caretaker_name || contact.caretaker_phone ? (
-              <div className="mt-3 border-t border-[color-mix(in_srgb,var(--accent)_16%,transparent)] pt-3">
-                <p className="text-sm text-[var(--muted)]">Caretaker</p>
-                <p>{contact.caretaker_name || "—"}</p>
-                <p>Phone: {contact.caretaker_phone || "—"}</p>
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={onRevealContact}
-            disabled={contactLoading}
-            className="mt-3 w-full rounded bg-[var(--accent)] px-4 py-2.5 text-white disabled:opacity-60"
-          >
-            {contactLoading
-              ? "Loading…"
-              : loggedIn
-                ? "Show contact"
-                : "Log in to contact"}
-          </button>
-        )}
-        {contactError ? (
-          <p className="mt-2 text-sm text-red-700">{contactError}</p>
-        ) : null}
-      </div>
-
-      <p className="mt-5 text-sm leading-relaxed text-[var(--muted)]">
-        {SELF_SERVE_PROMISE}
-      </p>
-      {reportMsg ? (
-        <p className="mt-3 text-sm text-[var(--accent)]">{reportMsg}</p>
-      ) : null}
-      <button
-        type="button"
-        onClick={onReportClick}
-        className="mt-4 w-full rounded border border-[var(--accent)] px-4 py-2 text-[var(--accent)]"
-      >
-        Report listing
-      </button>
-    </div>
-  );
+function listingNextPath(id: string, from: string | null): string {
+  const base = `/listings/${id}`;
+  if (from === "student" || from === "general") {
+    return `${base}?from=${from}`;
+  }
+  return base;
 }
 
 function ListingDetailPage() {
@@ -167,9 +40,6 @@ function ListingDetailPage() {
   const router = useRouter();
   const [listing, setListing] = useState<Listing | null>(null);
   const [error, setError] = useState("");
-  const [contact, setContact] = useState<ListingContact | null>(null);
-  const [contactError, setContactError] = useState("");
-  const [contactLoading, setContactLoading] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [reportReason, setReportReason] =
     useState<ReportReason>("pay_before_viewing");
@@ -177,14 +47,11 @@ function ListingDetailPage() {
   const [reportMsg, setReportMsg] = useState("");
   const [reportError, setReportError] = useState("");
   const [reportBusy, setReportBusy] = useState(false);
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [descExpanded, setDescExpanded] = useState(false);
+  const [seekerGateUser, setSeekerGateUser] = useState<AuthUser | null>(null);
 
-  const backHref = browseBackHref(searchParams.get("from"));
-
-  useEffect(() => {
-    setLoggedIn(!!getAccessToken());
-  }, []);
+  const fromParam = searchParams.get("from");
+  const backHref = browseBackHref(fromParam);
+  const nextPath = listingNextPath(params.id, fromParam);
 
   useEffect(() => {
     let cancelled = false;
@@ -203,26 +70,35 @@ function ListingDetailPage() {
     };
   }, [params.id]);
 
-  async function revealContact() {
+  function onRequestScout() {
     if (!getAccessToken()) {
-      router.push(`/login?next=/listings/${params.id}`);
+      router.push(`/login?next=${encodeURIComponent(nextPath)}`);
       return;
     }
-    setContactLoading(true);
-    setContactError("");
-    try {
-      const data = await fetchListingContact(params.id);
-      setContact(data);
-    } catch (err) {
-      setContactError(err instanceof Error ? err.message : "Could not load contact.");
-    } finally {
-      setContactLoading(false);
+    const user = getStoredUser();
+    const role: Role | undefined = user?.role;
+    if (role === "seeker" || role === "student") {
+      router.push(`/dashboard/${role}/briefs/new?listing=${params.id}`);
+      return;
     }
+    if (user) {
+      setSeekerGateUser(user);
+      return;
+    }
+    router.push(`/login?next=${encodeURIComponent(nextPath)}`);
+  }
+
+  async function onLogoutForSeekerSignup() {
+    await logout();
+    setSeekerGateUser(null);
+    router.push(
+      `/register?role=seeker&next=${encodeURIComponent(nextPath)}`,
+    );
   }
 
   function openReport() {
     if (!getAccessToken()) {
-      router.push(`/login?next=/listings/${params.id}`);
+      router.push(`/login?next=${encodeURIComponent(nextPath)}`);
       return;
     }
     setShowReport(true);
@@ -231,7 +107,7 @@ function ListingDetailPage() {
   async function onReport(event: FormEvent) {
     event.preventDefault();
     if (!getAccessToken()) {
-      router.push(`/login?next=/listings/${params.id}`);
+      router.push(`/login?next=${encodeURIComponent(nextPath)}`);
       return;
     }
     setReportBusy(true);
@@ -251,11 +127,6 @@ function ListingDetailPage() {
       setReportBusy(false);
     }
   }
-
-  const pills = useMemo(
-    () => (listing ? utilityPills(listing.utilities) : []),
-    [listing],
-  );
 
   if (error) {
     return (
@@ -279,177 +150,54 @@ function ListingDetailPage() {
     );
   }
 
-  const badge = badgeLabel(listing.verification_badge);
-  const hasPin = listing.lat != null && listing.lng != null;
-  const description = listing.description?.trim() ?? "";
-  const needsTruncate = description.length > DESCRIPTION_PREVIEW;
-  const shownDescription =
-    !needsTruncate || descExpanded
-      ? description
-      : `${description.slice(0, DESCRIPTION_PREVIEW).trimEnd()}…`;
-
-  const contactCtaLabel = contactLoading
-    ? "Loading…"
-    : contact
-      ? "Contact shown"
-      : loggedIn
-        ? "Show contact"
-        : "Log in to contact";
-
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-28 pt-8 sm:px-6 lg:pb-12 lg:pt-10">
-      <Link
-        href={backHref}
-        className="inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-      >
-        ← Back to browse
-      </Link>
+    <main>
+      <ListingPublicView
+        listing={listing}
+        variant="public"
+        reportMsg={reportMsg}
+        onRequestScout={onRequestScout}
+        onReportClick={openReport}
+        backLink={
+          <Link
+            href={backHref}
+            className="inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+          >
+            ← Back to browse
+          </Link>
+        }
+      />
 
-      <div className="mt-4">
-        <ListingPhotoGallery photos={listing.photos} title={listing.title} />
-      </div>
-
-      <div className="mt-6 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="font-[family-name:var(--font-display)] text-3xl tracking-tight text-[var(--foreground)] sm:text-4xl">
-            {listing.title}
-          </h1>
-          <p className="mt-2 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-            {listing.location_text} · {listing.property_type.name}
+      {seekerGateUser ? (
+        <AuthModalShell
+          title="Seeker account required"
+          description="Requesting a scout needs a Seeker account. Log out of your current session, then register as a Seeker. Student signup remains available on the register form for campus hunters."
+          closeTo={nextPath}
+          mode="overlay"
+          onClose={() => setSeekerGateUser(null)}
+        >
+          <p className="font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+            You are signed in as <strong>{seekerGateUser.email}</strong> (
+            {seekerGateUser.role}).
           </p>
-        </div>
-        {badge ? (
-          <span className="shrink-0 rounded-full bg-[var(--accent)] px-3 py-1 font-[family-name:var(--font-sans)] text-xs font-medium uppercase tracking-wide text-white">
-            {badge}
-          </span>
-        ) : null}
-      </div>
-
-      <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
-        {bedsLabel(listing.bedrooms)}
-        {listing.is_furnished ? " · Furnished" : " · Unfurnished"}
-        {pills.length > 0 ? ` · ${pills.join(" · ")}` : ""}
-      </p>
-
-      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1.4fr)_minmax(17rem,22rem)] lg:items-start">
-        <div className="min-w-0 space-y-10 font-[family-name:var(--font-sans)]">
-          {description ? (
-            <section>
-              <h2 className="font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
-                About this place
-              </h2>
-              <p className="mt-3 whitespace-pre-wrap text-[var(--foreground)]">
-                {shownDescription}
-              </p>
-              {needsTruncate ? (
-                <button
-                  type="button"
-                  onClick={() => setDescExpanded((value) => !value)}
-                  className="mt-2 text-sm font-medium text-[var(--accent)]"
-                >
-                  {descExpanded ? "Show less" : "Show more"}
-                </button>
-              ) : null}
-            </section>
-          ) : null}
-
-          {pills.length > 0 ? (
-            <section>
-              <h2 className="font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
-                What this place offers
-              </h2>
-              <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {pills.map((label) => (
-                  <li
-                    key={label}
-                    className="rounded-lg border border-[color-mix(in_srgb,var(--accent)_14%,transparent)] bg-[color-mix(in_srgb,var(--background)_70%,white)] px-3 py-2 text-sm text-[var(--foreground)]"
-                  >
-                    {label}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
-          {hasPin ? (
-            <section>
-              <h2 className="font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
-                Location
-              </h2>
-              {listing.pin_precision === "approximate" ? (
-                <p className="mt-2 text-sm text-[var(--muted)]">
-                  Approximate location — exact pin after viewing is scheduled
-                </p>
-              ) : listing.pin_precision === "exact" ? (
-                <p className="mt-2 text-sm text-[var(--muted)]">Exact location</p>
-              ) : null}
-              <StaticMap lat={String(listing.lat)} lng={String(listing.lng)} />
-            </section>
-          ) : null}
-
-          {badge ? (
-            <section className="border-t border-[color-mix(in_srgb,var(--accent)_14%,transparent)] pt-8">
-              <h2 className="font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
-                {badge}
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
-                Every listing on Nestfind comes from a verified poster. If anyone
-                asks for money before a viewing, report it.
-              </p>
-            </section>
-          ) : null}
-
-          {/* Mobile inline costs when sticky aside is hidden */}
-          <section className="lg:hidden">
-            <CostContactPanel
-              listing={listing}
-              loggedIn={loggedIn}
-              contact={contact}
-              contactLoading={contactLoading}
-              contactError={contactError}
-              reportMsg={reportMsg}
-              onRevealContact={revealContact}
-              onReportClick={openReport}
-            />
-          </section>
-        </div>
-
-        <aside className="sticky top-6 hidden lg:block">
-          <CostContactPanel
-            listing={listing}
-            loggedIn={loggedIn}
-            contact={contact}
-            contactLoading={contactLoading}
-            contactError={contactError}
-            reportMsg={reportMsg}
-            onRevealContact={revealContact}
-            onReportClick={openReport}
-          />
-        </aside>
-      </div>
-
-      {/* Mobile bottom sticky bar */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[color-mix(in_srgb,var(--accent)_18%,transparent)] bg-[color-mix(in_srgb,var(--background)_94%,white)]/95 px-4 py-3 backdrop-blur-sm lg:hidden">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 font-[family-name:var(--font-sans)]">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-[var(--foreground)]">
-              KSh {listing.rent_ksh.toLocaleString()}
-              <span className="font-normal text-[var(--muted)]"> / mo</span>
-            </p>
-            <p className="truncate text-xs text-[var(--muted)]">
-              Move-in KSh {listing.move_in_total.toLocaleString()}
-            </p>
-          </div>
           <button
             type="button"
-            onClick={revealContact}
-            disabled={contactLoading || !!contact}
-            className="shrink-0 rounded bg-[var(--accent)] px-4 py-2.5 text-sm text-white disabled:opacity-70"
+            onClick={() => void onLogoutForSeekerSignup()}
+            className="mt-6 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-[family-name:var(--font-sans)] text-white"
           >
-            {contactCtaLabel}
+            Log out to sign up as Seeker
           </button>
-        </div>
-      </div>
+          <p className="mt-4 text-center font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+            <button
+              type="button"
+              onClick={() => setSeekerGateUser(null)}
+              className="text-[var(--accent)] underline"
+            >
+              Stay on this listing
+            </button>
+          </p>
+        </AuthModalShell>
+      ) : null}
 
       {showReport ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">

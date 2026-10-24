@@ -182,10 +182,19 @@ function ScoutDashboardBody() {
               {pending ? "Saving…" : "Save update"}
             </button>
           </form>
+          <Link
+            href={`/dashboard/scout/briefs/${selected.id}/chat`}
+            className="mt-4 inline-flex rounded border border-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]"
+          >
+            Chat with client
+          </Link>
           <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
             Notes log
           </h2>
-          <StageLogList brief={selected} />
+          <StageLogList
+            brief={selected}
+            chatHref={`/dashboard/scout/briefs/${selected.id}/chat`}
+          />
         </>
       ) : null}
       <p className="mt-10 font-[family-name:var(--font-sans)] text-sm">

@@ -30,7 +30,12 @@ function utilityPills(utilities: Record<string, boolean> | undefined): string[] 
 
 type Props = {
   listing: Listing;
-  browseFrom: "student" | "general";
+  /** Public browse origin; required when `href` is omitted. */
+  browseFrom?: "student" | "general";
+  /** Override link target (e.g. poster manage). Defaults to public listing. */
+  href?: string;
+  /** Poster workflow status; replaces the approximate-pin footer when set. */
+  statusText?: string;
   highlighted?: boolean;
   onHoverChange?: (listingId: string | null) => void;
   distanceKm?: number | null;
@@ -39,6 +44,8 @@ type Props = {
 export function ListingCard({
   listing,
   browseFrom,
+  href,
+  statusText,
   highlighted,
   onHoverChange,
   distanceKm,
@@ -48,11 +55,16 @@ export function ListingCard({
   const showMoveIn =
     listing.move_in_total != null && listing.move_in_total !== listing.rent_ksh;
   const pills = utilityPills(listing.utilities);
+  const linkHref =
+    href ??
+    (browseFrom
+      ? `/listings/${listing.id}?from=${browseFrom}`
+      : `/listings/${listing.id}`);
 
   return (
     <li data-listing-id={listing.id} className="min-w-0">
       <Link
-        href={`/listings/${listing.id}?from=${browseFrom}`}
+        href={linkHref}
         onMouseEnter={() => onHoverChange?.(listing.id)}
         onMouseLeave={() => onHoverChange?.(null)}
         onFocus={() => onHoverChange?.(listing.id)}
@@ -132,7 +144,11 @@ export function ListingCard({
             </div>
           ) : null}
 
-          {listing.pin_precision === "approximate" ? (
+          {statusText ? (
+            <p className="mt-auto pt-1 text-xs font-medium text-[var(--foreground)]">
+              {statusText}
+            </p>
+          ) : listing.pin_precision === "approximate" ? (
             <p className="mt-auto pt-1 text-xs text-[var(--muted)]">
               Approximate location
             </p>

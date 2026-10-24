@@ -1,15 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
+import { FormEvent, Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
+import { fetchPublicListing } from "@/lib/browse";
 import { RequireAuth } from "@/lib/require-auth";
 import { createSeekerBrief } from "@/lib/scouts";
 
 function BriefFormBody({ role }: { role: "seeker" | "student" }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const listingId = searchParams.get("listing");
+
   const [budgetMin, setBudgetMin] = useState("15000");
   const [budgetMax, setBudgetMax] = useState("25000");
   const [areas, setAreas] = useState("");
@@ -17,8 +21,46 @@ function BriefFormBody({ role }: { role: "seeker" | "student" }) {
   const [wifi, setWifi] = useState(true);
   const [furnished, setFurnished] = useState(false);
   const [parking, setParking] = useState(false);
+  const [listingTitle, setListingTitle] = useState<string | null>(null);
+  const [listingPrefillId, setListingPrefillId] = useState<string | null>(null);
+  const [prefillError, setPrefillError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (!listingId) {
+      setListingTitle(null);
+      setListingPrefillId(null);
+      setPrefillError(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const listing = await fetchPublicListing(listingId);
+        if (cancelled) return;
+        const rent = String(listing.rent_ksh);
+        setBudgetMin(rent);
+        setBudgetMax(rent);
+        setAreas(listing.location_text || "");
+        setWifi(listing.utilities?.wifi === true);
+        setFurnished(listing.is_furnished === true);
+        setListingTitle(listing.title);
+        setListingPrefillId(listing.id);
+        setPrefillError(null);
+      } catch (err) {
+        if (cancelled) return;
+        setListingTitle(null);
+        setListingPrefillId(null);
+        setPrefillError(
+          err instanceof Error ? err.message : "Could not load listing.",
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [listingId]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -35,11 +77,21 @@ function BriefFormBody({ role }: { role: "seeker" | "student" }) {
     }
     setPending(true);
     try {
+      const must_haves: Record<string, unknown> = {
+        wifi,
+        furnished,
+        parking,
+        mode: role,
+      };
+      if (listingPrefillId) {
+        must_haves.listing_id = listingPrefillId;
+        must_haves.listing_title = listingTitle;
+      }
       const brief = await createSeekerBrief({
         budget_min_ksh: min,
         budget_max_ksh: max,
         preferred_areas: areas.trim(),
-        must_haves: { wifi, furnished, parking, mode: role },
+        must_haves,
         move_in_date: moveIn || null,
       });
       router.push(`/dashboard/${role}/briefs/${brief.id}`);
@@ -98,6 +150,16 @@ function BriefFormBody({ role }: { role: "seeker" | "student" }) {
           Tell us your budget and must-haves. A Nestfind scout will be assigned
           after admin review.
         </p>
+        {listingTitle ? (
+          <p className="mt-3 font-[family-name:var(--font-sans)] text-sm text-[var(--foreground)]">
+            Requesting a scout for <strong>{listingTitle}</strong>.
+          </p>
+        ) : null}
+        {prefillError ? (
+          <p className="mt-3 font-[family-name:var(--font-sans)] text-sm text-red-700">
+            {prefillError} You can still submit a general brief below.
+          </p>
+        ) : null}
 
         <form
           id="brief-form"
@@ -224,7 +286,15 @@ function BriefFormBody({ role }: { role: "seeker" | "student" }) {
 export function BriefFormPage({ role }: { role: "seeker" | "student" }) {
   return (
     <RequireAuth allowedRoles={[role]}>
-      <BriefFormBody role={role} />
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center font-[family-name:var(--font-sans)] text-[var(--muted)]">
+            Loading brief form…
+          </div>
+        }
+      >
+        <BriefFormBody role={role} />
+      </Suspense>
     </RequireAuth>
   );
 }

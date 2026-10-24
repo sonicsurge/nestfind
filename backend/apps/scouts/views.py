@@ -27,13 +27,15 @@ from apps.scouts.services import (
 )
 
 
-def _brief_response(brief: ScoutBrief) -> Response:
+def _brief_response(brief: ScoutBrief, request=None) -> Response:
     brief = (
         ScoutBrief.objects.select_related("client", "assigned_scout")
         .prefetch_related("stage_logs__updated_by")
         .get(pk=brief.pk)
     )
-    return Response(ScoutBriefSerializer(brief).data)
+    return Response(
+        ScoutBriefSerializer(brief, context={"request": request}).data
+    )
 
 
 class SeekerBriefListCreateView(APIView):
@@ -45,7 +47,11 @@ class SeekerBriefListCreateView(APIView):
             .select_related("client", "assigned_scout")
             .prefetch_related("stage_logs__updated_by")
         )
-        return Response(ScoutBriefSerializer(qs, many=True).data)
+        return Response(
+            ScoutBriefSerializer(
+                qs, many=True, context={"request": request}
+            ).data
+        )
 
     def post(self, request):
         serializer = ScoutBriefCreateSerializer(
@@ -59,7 +65,7 @@ class SeekerBriefListCreateView(APIView):
             .get(pk=brief.pk)
         )
         return Response(
-            ScoutBriefSerializer(brief).data,
+            ScoutBriefSerializer(brief, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -79,7 +85,9 @@ class SeekerBriefDetailView(APIView):
                 {"detail": "Brief not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        return Response(ScoutBriefSerializer(brief).data)
+        return Response(
+            ScoutBriefSerializer(brief, context={"request": request}).data
+        )
 
 
 class SeekerBriefShareView(APIView):
@@ -132,7 +140,7 @@ class PublicBriefShareView(APIView):
                 {"detail": "Share link not found or expired."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        payload = PublicBriefShareSerializer.from_brief(brief)
+        payload = PublicBriefShareSerializer.from_brief(brief, request=request)
         return Response(PublicBriefShareSerializer(payload).data)
 
 
@@ -148,7 +156,11 @@ class ScoutBriefListView(APIView):
         stage = request.query_params.get("stage")
         if stage:
             qs = qs.filter(current_stage=stage)
-        return Response(ScoutBriefSerializer(qs, many=True).data)
+        return Response(
+            ScoutBriefSerializer(
+                qs, many=True, context={"request": request}
+            ).data
+        )
 
 
 class ScoutBriefStageUpdateView(APIView):
@@ -177,7 +189,7 @@ class ScoutBriefStageUpdateView(APIView):
                 {"detail": str(exc)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        return _brief_response(brief)
+        return _brief_response(brief, request)
 
 
 class AdminUnassignedBriefListView(APIView):
@@ -191,7 +203,11 @@ class AdminUnassignedBriefListView(APIView):
             .select_related("client", "assigned_scout")
             .prefetch_related("stage_logs__updated_by")
         )
-        return Response(ScoutBriefSerializer(qs, many=True).data)
+        return Response(
+            ScoutBriefSerializer(
+                qs, many=True, context={"request": request}
+            ).data
+        )
 
 
 class AdminBriefListView(APIView):
@@ -203,7 +219,11 @@ class AdminBriefListView(APIView):
             .select_related("client", "assigned_scout")
             .prefetch_related("stage_logs__updated_by")
         )
-        return Response(ScoutBriefSerializer(qs, many=True).data)
+        return Response(
+            ScoutBriefSerializer(
+                qs, many=True, context={"request": request}
+            ).data
+        )
 
 
 class AdminAssignScoutView(APIView):
@@ -229,7 +249,7 @@ class AdminAssignScoutView(APIView):
                 {"detail": str(exc)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        return _brief_response(brief)
+        return _brief_response(brief, request)
 
 
 class AdminBriefPatchView(APIView):
@@ -268,7 +288,7 @@ class AdminBriefPatchView(APIView):
         if update_fields:
             update_fields.append("updated_at")
             brief.save(update_fields=update_fields)
-        return _brief_response(brief)
+        return _brief_response(brief, request)
 
 
 class AdminScoutListView(APIView):

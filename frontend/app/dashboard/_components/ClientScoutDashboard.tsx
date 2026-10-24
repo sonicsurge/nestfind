@@ -137,20 +137,40 @@ function ClientDashboardBody({
         </p>
       ) : (
         <ul className="mt-2 space-y-2 font-[family-name:var(--font-sans)] text-sm">
-          {briefs.map((b) => (
-            <li key={b.id}>
-              <Link
-                href={`/dashboard/${role}/briefs/${b.id}`}
-                className="block rounded border border-[var(--muted)]/25 px-3 py-2 hover:border-[var(--accent)]"
-              >
-                <span className="font-medium capitalize">{b.current_stage}</span>
-                <span className="mt-0.5 block text-[var(--muted)]">
-                  KSh {b.budget_min_ksh.toLocaleString()}–
-                  {b.budget_max_ksh.toLocaleString()} · {b.preferred_areas}
-                </span>
-              </Link>
-            </li>
-          ))}
+          {briefs.map((b) => {
+            const listingTitle =
+              typeof b.must_haves?.listing_title === "string"
+                ? b.must_haves.listing_title
+                : null;
+            return (
+              <li key={b.id}>
+                <Link
+                  href={`/dashboard/${role}/briefs/${b.id}`}
+                  className="block rounded border border-[var(--muted)]/25 px-3 py-2 hover:border-[var(--accent)]"
+                >
+                  <span className="font-medium capitalize">{b.current_stage}</span>
+                  {listingTitle ? (
+                    <span className="mt-0.5 block text-[var(--foreground)]">
+                      {listingTitle}
+                    </span>
+                  ) : null}
+                  <span className="mt-0.5 block text-[var(--muted)]">
+                    KSh {b.budget_min_ksh.toLocaleString()}–
+                    {b.budget_max_ksh.toLocaleString()} · {b.preferred_areas}
+                  </span>
+                  {b.assigned_scout_email ? (
+                    <span className="mt-0.5 block text-[var(--muted)]">
+                      Scout: {b.assigned_scout_email}
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 block text-[var(--muted)]">
+                      Scout not assigned yet.
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </DashboardHubShell>

@@ -28,6 +28,9 @@ const USER_KEY = "nestfind_user";
 /** Dispatched on storeAuth / clearAuth so mounted chrome can refresh without a remount. */
 export const AUTH_CHANGE_EVENT = "nestfind-auth-change";
 
+/** Set by RequireAuth before hard-nav to `/`; consumed by OpenLoginOnHome. */
+export const OPEN_LOGIN_STORAGE_KEY = "nestfind.openLogin";
+
 function isBrowser(): boolean {
   return typeof window !== "undefined";
 }
@@ -87,6 +90,32 @@ export function dashboardPathForRole(role: Role): string {
     default:
       return "/dashboard/seeker";
   }
+}
+
+/** Role gated by a `/dashboard/{role}` path prefix, or null if the path is not role-gated. */
+export function roleRequiredForPath(path: string): Role | null {
+  if (path.startsWith("/dashboard/student")) return "student";
+  if (path.startsWith("/dashboard/poster")) return "poster";
+  if (path.startsWith("/dashboard/scout")) return "scout";
+  if (path.startsWith("/dashboard/admin")) return "admin";
+  if (path.startsWith("/dashboard/seeker")) return "seeker";
+  return null;
+}
+
+/**
+ * Resolve post-login / already-signed-in destination.
+ * Never send a signed-in user into another role's dashboard via `next=` (avoids login↔RequireAuth loops).
+ */
+export function resolveAuthNextPath(
+  userRole: Role,
+  nextPath: string | null | undefined,
+): string {
+  if (!nextPath) return dashboardPathForRole(userRole);
+  const required = roleRequiredForPath(nextPath);
+  if (required && required !== userRole) {
+    return dashboardPathForRole(userRole);
+  }
+  return nextPath;
 }
 
 type ApiErrorBody = {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { LinkedListingBlock } from "@/app/dashboard/_components/ScoutUi";
 import {
   PROMISE_BANNER,
   SCOUT_STAGES,
@@ -11,6 +12,12 @@ import {
   type PublicBriefShare,
   type ScoutStage,
 } from "@/lib/scouts";
+
+const HIDDEN_MUST_HAVE_KEYS = new Set([
+  "listing_id",
+  "listing_title",
+  "mode",
+]);
 
 function stageLabel(stage: ScoutStage): string {
   return SCOUT_STAGES.find((s) => s.id === stage)?.label ?? stage;
@@ -69,8 +76,10 @@ export default function PublicBriefSharePage() {
   }
 
   const mustHaveEntries = Object.entries(data.must_haves || {}).filter(
-    ([, v]) => v != null && v !== false && v !== "",
+    ([key, v]) =>
+      !HIDDEN_MUST_HAVE_KEYS.has(key) && v != null && v !== false && v !== "",
   );
+  const linked = data.linked_listing;
 
   return (
     <main className="mx-auto max-w-lg px-4 py-12 font-[family-name:var(--font-sans)]">
@@ -104,6 +113,12 @@ export default function PublicBriefSharePage() {
         <h2 className="font-[family-name:var(--font-display)] text-xl">
           Brief summary
         </h2>
+        {linked ? (
+          <LinkedListingBlock
+            title={linked.title}
+            coverUrl={linked.cover_url}
+          />
+        ) : null}
         <p>
           Budget:{" "}
           <strong>

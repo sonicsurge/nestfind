@@ -29,9 +29,10 @@ export default function PrivacyPage() {
           Sharing
         </h2>
         <p className="mt-3">
-          Contact details on a listing are shown only after login and the contact
-          gate rules are met. Parent/guardian share links expose a narrow
-          read-only brief summary — never IDs, emails, or payment fields.
+          Public listing pages do not show poster or caretaker contact. Seekers
+          request a scout through a housing brief instead. Parent/guardian share
+          links expose a narrow read-only brief summary — never IDs, emails, or
+          payment fields.
         </p>
         <h2 className="mt-8 font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
           Contact

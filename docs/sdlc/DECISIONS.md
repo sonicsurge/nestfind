@@ -37,11 +37,11 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 - Consequences: PR-05 and PR-07 carry accepted UX; monetization automation stays post-v1
 
 ### ADR-004 — Contact / pin gate
-- Date: 2026-08 (finalized 2026-09 in PR-05; amended 2026-09 — contact login-only)
+- Date: 2026-08 (finalized 2026-09 in PR-05; amended 2026-09 — contact login-only; amended 2026-10 — listing primary CTA is Request a scout)
 - Status: Accepted (amended)
-- Context: UX review flagged approx pin until viewing + stricter contact gate vs login-only v1. Product later reverted contact to login-only while keeping approximate pin until viewing.
-- Decision: **Amended:** Anonymous list/detail never include poster/caretaker phones. `GET /api/v1/listings/{id}/contact/` requires authentication only (anon → **401**). Exact map coords for public serializers still unlock only when `Listing.viewing_scheduled_at` is set **or** requester is the listing poster **or** staff; until then public payloads return fuzzed lat/lng with `pin_precision: approximate` (or `none` if unset). Poster/admin serializers keep exact coords. Unlock flag remains settable by poster/admin; scout may set it later. Contact payload includes optional caretaker when present.
-- Consequences: Any logged-in user can load contact. Exact public pin remains gated on viewing scheduled (or poster/staff).
+- Context: UX review flagged approx pin until viewing + stricter contact gate vs login-only v1. Product later reverted contact to login-only while keeping approximate pin until viewing. Listing detail then replaced Show contact with a scout-brief entry (PR-11).
+- Decision: **Amended:** Anonymous list/detail never include poster/caretaker phones. `GET /api/v1/listings/{id}/contact/` requires authentication only (anon → **401**) and remains available for poster/admin tooling; the **public listing detail UI does not call it**. Exact map coords for public serializers still unlock only when `Listing.viewing_scheduled_at` is set **or** requester is the listing poster **or** staff; until then public payloads return fuzzed lat/lng with `pin_precision: approximate` (or `none` if unset). Poster/admin serializers keep exact coords. Unlock flag remains settable by poster/admin (UI label: Public/Private location); scout may set it later. Poster may also PATCH `status` between `published` and `archived` (Take offline / Restore to browse). Contact payload includes optional caretaker when present. **Listing primary CTA (Current):** “Request a scout” — seeker/student open the housing brief form (optional `?listing=` prefill); anonymous → login; poster/scout/admin → Seeker account required modal (mirror Poster account required). No phone/email/caretaker reveal on the listing page.
+- Consequences: Listing page no longer reveals contact. Exact public pin remains gated on `viewing_scheduled_at` (or poster/staff). Archived listings leave public browse until restored. Contact endpoint still login-gated for direct callers.
 
 ### ADR-005 — Private ID vault + verification rules (PR-02)
 - Date: 2026-08
@@ -70,3 +70,10 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 - Context: Parent/guardian share (ADR-003 / FR-SCT-09) uses an unguessable capability URL; long-lived tokens increase leak risk. Ticket recommended optional 14–30 day expiry.
 - Decision: Each share link expires **30 days** after create/rotate. `ScoutBrief` stores `share_token`, `share_created_at`, `share_expires_at`. `POST /api/v1/seeker/briefs/{id}/share/` creates or rotates (invalidates prior token). `DELETE` clears the token. `GET /api/v1/public/brief-share/{token}/` is AllowAny and returns 404 when missing, revoked, or expired. Public payload omits private IDs, emails, and payment/commission internals; scout label is email local-part when assigned (no photo field in v1).
 - Consequences: Tracker UI documents 30-day expiry; regenerate after revoke or expiry; treat share URLs as secrets.
+
+### ADR-009 — Scout-brief chat thread (PR-12)
+- Date: 2026-10
+- Status: Accepted
+- Context: Coordination after scout assignment used email outside the platform (Doc 07). Product wants an in-app thread so the client and assigned scout can reply without WhatsApp. Full messenger (seeker↔poster), voice notes (ADR-003), and voice calls remain deferred. Stack is Django REST + Gunicorn WSGI (no Channels/WebRTC in this ADR).
+- Decision: **One chat thread per `ScoutBrief`**, created on first open after `assigned_scout` is set. Participants are only `brief.client` (seeker or student) and `brief.assigned_scout`. Message kinds: text (Unicode emoji in body), image, file, location (`lat`/`lng`/label), optional `reply_to` on the same thread. Transport: JWT REST — `GET` with `after` cursor for polling, `POST` JSON or multipart. Attachments use `PrivateMediaStorage` under `chat/{brief_id}/` with authenticated download (never public `/media/`). No thread and no POST while scout is unassigned. Guardian share tokens never access chat. Voice notes and live voice calls stay deferred.
+- Consequences: PR-12 ships tracker/scout entry points and a chat page. Broader in-app messaging (agents/owners) stays post-v1. Deploy remains WSGI; add Channels only under a later ADR.

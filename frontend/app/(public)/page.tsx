@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ForPostersCta } from "@/app/(public)/_components/ForPostersCta";
+import { OpenLoginOnHome } from "@/app/(public)/_components/OpenLoginOnHome";
 
 export const metadata: Metadata = {
   title: "Student housing and homes in Nairobi and Kiambu | Nestfind",
@@ -89,6 +90,7 @@ function ShieldIcon() {
 export default function LandingPage() {
   return (
     <main className="relative mx-auto flex min-h-[calc(100vh-8rem)] max-w-5xl flex-col justify-center px-4 py-12 sm:px-6 sm:py-16">
+      <OpenLoginOnHome />
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-8 -z-10 mx-auto h-[55vh] max-w-4xl rounded-[40%] bg-[radial-gradient(ellipse_at_center,#c5d9cf_0%,transparent_70%)] opacity-70"

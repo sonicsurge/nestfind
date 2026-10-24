@@ -110,6 +110,8 @@ class Listing(models.Model):
         default=ListingStatus.DRAFT,
     )
     rejection_reason = models.TextField(blank=True)
+    # Pre-edit snapshot when withdrawing published/archived → draft (Cancel edit).
+    edit_snapshot = models.JSONField(null=True, blank=True, default=None)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     published_at = models.DateTimeField(null=True, blank=True)

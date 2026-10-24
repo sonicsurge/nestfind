@@ -200,7 +200,22 @@ function TrackerBody({
             <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
               Scout notes
             </h2>
-            <StageLogList brief={brief} />
+            <StageLogList
+              brief={brief}
+              chatHref={
+                brief.assigned_scout
+                  ? `/dashboard/${role}/briefs/${brief.id}/chat`
+                  : undefined
+              }
+            />
+            {brief.assigned_scout ? (
+              <Link
+                href={`/dashboard/${role}/briefs/${brief.id}/chat`}
+                className="mt-4 inline-flex rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-white"
+              >
+                Chat with scout
+              </Link>
+            ) : null}
           </>
         ) : !error ? (
           <p className="mt-6 font-[family-name:var(--font-sans)] text-[var(--muted)]">

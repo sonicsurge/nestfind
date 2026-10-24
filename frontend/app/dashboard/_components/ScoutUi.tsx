@@ -58,9 +58,44 @@ export function StageStepper({ current }: { current: ScoutStage }) {
   );
 }
 
+export function LinkedListingBlock({
+  title,
+  coverUrl,
+}: {
+  title: string;
+  coverUrl: string | null;
+}) {
+  return (
+    <div className="mb-4 overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--accent)_16%,transparent)] bg-[color-mix(in_srgb,var(--background)_88%,white)]">
+      {coverUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- remote/media URLs from API
+        <img
+          src={coverUrl}
+          alt={title}
+          className="aspect-[16/10] w-full object-cover"
+        />
+      ) : null}
+      <p className="px-3 py-2.5 font-[family-name:var(--font-sans)] text-sm text-[var(--foreground)]">
+        <span className="text-[var(--muted)]">Listing · </span>
+        <strong>{title}</strong>
+      </p>
+    </div>
+  );
+}
+
 export function BriefSummary({ brief }: { brief: ScoutBrief }) {
+  const linked = brief.linked_listing;
+  const fallbackTitle =
+    typeof brief.must_haves?.listing_title === "string"
+      ? brief.must_haves.listing_title
+      : null;
+  const listingTitle = linked?.title || fallbackTitle;
+  const coverUrl = linked?.cover_url ?? null;
   return (
     <div className="mt-6 font-[family-name:var(--font-sans)] text-sm">
+      {listingTitle ? (
+        <LinkedListingBlock title={listingTitle} coverUrl={coverUrl} />
+      ) : null}
       <p>
         Budget:{" "}
         <strong>
@@ -95,7 +130,15 @@ export function BriefSummary({ brief }: { brief: ScoutBrief }) {
   );
 }
 
-export function StageLogList({ brief }: { brief: ScoutBrief }) {
+export function StageLogList({
+  brief,
+  chatHref,
+}: {
+  brief: ScoutBrief;
+  /** When set and a scout is assigned, show Reply in chat on each note. */
+  chatHref?: string;
+}) {
+  const canChat = Boolean(chatHref && brief.assigned_scout);
   if (!brief.stage_logs.length) {
     return (
       <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
@@ -105,15 +148,30 @@ export function StageLogList({ brief }: { brief: ScoutBrief }) {
   }
   return (
     <ul className="mt-6 space-y-3 font-[family-name:var(--font-sans)] text-sm">
-      {[...brief.stage_logs].reverse().map((log) => (
-        <li key={log.id} className="border-b border-[var(--muted)]/20 pb-3">
-          <p className="text-xs text-[var(--muted)]">
-            {new Date(log.created_at).toLocaleString()} · {log.stage}
-            {log.updated_by_email ? ` · ${log.updated_by_email}` : ""}
-          </p>
-          <p className="mt-1">{log.notes || "—"}</p>
-        </li>
-      ))}
+      {[...brief.stage_logs].reverse().map((log) => {
+        const quote = (log.notes || "").trim();
+        const replyHref =
+          canChat && quote
+            ? `${chatHref}?quote=${encodeURIComponent(quote.slice(0, 400))}`
+            : chatHref;
+        return (
+          <li key={log.id} className="border-b border-[var(--muted)]/20 pb-3">
+            <p className="text-xs text-[var(--muted)]">
+              {new Date(log.created_at).toLocaleString()} · {log.stage}
+              {log.updated_by_email ? ` · ${log.updated_by_email}` : ""}
+            </p>
+            <p className="mt-1">{log.notes || "—"}</p>
+            {canChat && replyHref ? (
+              <Link
+                href={replyHref}
+                className="mt-2 inline-flex text-xs font-medium text-[var(--accent)] underline"
+              >
+                Reply in chat
+              </Link>
+            ) : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }

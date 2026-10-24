@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import {
   fetchMe,
   getAccessToken,
@@ -106,29 +107,23 @@ function VerificationBody() {
   const showForm = !status || status.can_reapply;
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-lg flex-col px-6 py-12">
-      <div className="flex items-center justify-between gap-4">
-        <Link
-          href="/"
-          className="font-[family-name:var(--font-display)] text-2xl text-[var(--foreground)]"
-        >
-          Nestfind
-        </Link>
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader />
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-12 pt-8 sm:px-6">
         <Link
           href="/dashboard/poster"
-          className="font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] underline"
+          className="inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]"
         >
           Poster dashboard
         </Link>
-      </div>
 
-      <h1 className="mt-10 font-[family-name:var(--font-display)] text-3xl">
-        Poster verification
-      </h1>
-      <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-        Upload national ID (front and back) and a live selfie. Optionally add a
-        university approval letter for Student Verified.
-      </p>
+        <h1 className="mt-8 font-[family-name:var(--font-display)] text-3xl tracking-tight text-[var(--foreground)]">
+          Poster verification
+        </h1>
+        <p className="mt-3 max-w-xl font-[family-name:var(--font-sans)] text-[var(--muted)]">
+          Upload national ID (front and back) and a live selfie. Optionally add
+          a university approval letter for Student Verified.
+        </p>
 
       <div className="mt-8 flex flex-wrap gap-2 font-[family-name:var(--font-sans)] text-sm">
         {user?.is_verified_poster || status?.is_verified_poster ? (
@@ -235,7 +230,8 @@ function VerificationBody() {
             : "You are fully verified. Listing tools arrive in a later release."}
         </p>
       )}
-    </main>
+      </main>
+    </div>
   );
 }
 

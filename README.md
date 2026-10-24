@@ -88,7 +88,7 @@ Listing submit is gated on Verified Poster (`is_verified_poster`). Poster UI: [/
 | GET | `/api/v1/listings/{id}/contact/` | Poster (+ caretaker) — JWT required (ADR-004 amended; exact pin still viewing-gated) |
 | POST | `/api/v1/listings/{id}/report/` | Report listing — JWT; reasons include `pay_before_viewing` |
 | GET/POST | `/api/v1/poster/listings/` | Poster JWT — list / create draft |
-| PATCH | `/api/v1/poster/listings/{id}/` | Update draft/rejected; published may PATCH `viewing_scheduled_at` only |
+| PATCH | `/api/v1/poster/listings/{id}/` | Update draft/rejected; published/archived may PATCH `viewing_scheduled_at` and `status` (`published`/`archived`/`draft`) |
 | POST | `/api/v1/poster/listings/{id}/photos/` | Multipart `image` (max 10) |
 | POST | `/api/v1/poster/listings/{id}/submit/` | Requires Verified Poster |
 | GET | `/api/v1/admin/listings/pending/` | Staff moderation queue |
