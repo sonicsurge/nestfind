@@ -52,7 +52,7 @@ export default function PublicBriefSharePage() {
 
   if (error) {
     return (
-      <main className="mx-auto max-w-lg px-4 py-16 font-[family-name:var(--font-sans)]">
+      <main className="mx-auto w-full min-h-full max-w-3xl px-4 py-12 font-[family-name:var(--font-sans)] sm:px-6 lg:py-16">
         <p className="text-red-700">{error}</p>
         <p className="mt-4 text-sm text-[var(--muted)]">
           Ask the Nestfind client for a new share link if you still need access.
@@ -69,7 +69,7 @@ export default function PublicBriefSharePage() {
 
   if (!data) {
     return (
-      <main className="mx-auto max-w-lg px-4 py-16 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+      <main className="mx-auto w-full min-h-full max-w-3xl px-4 py-12 font-[family-name:var(--font-sans)] text-[var(--muted)] sm:px-6 lg:py-16">
         Loading shared brief…
       </main>
     );
@@ -82,11 +82,11 @@ export default function PublicBriefSharePage() {
   const linked = data.linked_listing;
 
   return (
-    <main className="mx-auto max-w-lg px-4 py-12 font-[family-name:var(--font-sans)]">
+    <main className="mx-auto w-full min-h-full max-w-3xl px-4 py-12 font-[family-name:var(--font-sans)] sm:px-6 lg:py-16">
       <p className="text-xs uppercase tracking-wide text-[var(--muted)]">
         Shared housing brief
       </p>
-      <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl text-[var(--foreground)]">
+      <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl tracking-tight text-[var(--foreground)]">
         Parent / guardian view
       </h1>
       <p className="mt-3 text-sm text-[var(--muted)]">
