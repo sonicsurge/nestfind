@@ -14,8 +14,10 @@ import {
   dashboardPathForRole,
   getAccessToken,
   getStoredUser,
+  logout,
   register,
   storeAuth,
+  type AuthUser,
   type PosterType,
 } from "@/lib/auth";
 
@@ -25,26 +27,53 @@ type Props = {
   mode?: AuthModalMode;
 };
 
+function parseSignupRole(raw: string | null): SignupRole | null {
+  if (raw === "seeker" || raw === "student" || raw === "poster") return raw;
+  return null;
+}
+
 export function RegisterForm({ mode = "page" }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = safeNextPath(searchParams.get("next"));
+  const roleParam = parseSignupRole(searchParams.get("role"));
+  const posterIntent =
+    roleParam === "poster" ||
+    nextPath === "/dashboard/poster" ||
+    (nextPath?.startsWith("/dashboard/poster/") ?? false);
   const closeTo = nextPath ?? "/";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<SignupRole>("seeker");
+  const [role, setRole] = useState<SignupRole>(roleParam ?? "seeker");
   const [posterType, setPosterType] = useState<PosterType>("landlord");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [blockingUser, setBlockingUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
-    if (!getAccessToken()) return;
-    const user = getStoredUser();
-    if (user) {
-      router.replace(nextPath ?? dashboardPathForRole(user.role));
+    if (roleParam) setRole(roleParam);
+  }, [roleParam]);
+
+  useEffect(() => {
+    if (!getAccessToken()) {
+      setBlockingUser(null);
+      return;
     }
-  }, [nextPath, router]);
+    const user = getStoredUser();
+    if (!user) return;
+    // Already a poster (or no poster intent): go to hub / role home.
+    if (user.role === "poster" || !posterIntent) {
+      router.replace(nextPath ?? dashboardPathForRole(user.role));
+      return;
+    }
+    setBlockingUser(user);
+  }, [nextPath, posterIntent, router]);
+
+  async function onLogoutForPosterSignup() {
+    await logout();
+    setBlockingUser(null);
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -66,10 +95,42 @@ export function RegisterForm({ mode = "page" }: Props) {
     }
   }
 
+  if (blockingUser) {
+    return (
+      <AuthModalShell
+        title="Poster account required"
+        description="Listing homes needs a Poster account. Log out of your current session, then register as a Poster."
+        closeTo="/"
+        mode={mode}
+      >
+        <p className="font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+          You are signed in as <strong>{blockingUser.email}</strong> (
+          {blockingUser.role}).
+        </p>
+        <button
+          type="button"
+          onClick={() => void onLogoutForPosterSignup()}
+          className="mt-6 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 font-[family-name:var(--font-sans)] text-white"
+        >
+          Log out to sign up as Poster
+        </button>
+        <p className="mt-4 text-center font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+          <Link href="/" className="text-[var(--accent)] underline">
+            Back to Nestfind
+          </Link>
+        </p>
+      </AuthModalShell>
+    );
+  }
+
   return (
     <AuthModalShell
       title="Create account"
-      description="Sign up as Seeker, Student, or Poster. Scout and Admin are invite-only."
+      description={
+        posterIntent
+          ? "Create a Poster account to list homes. Scout and Admin are invite-only."
+          : "Sign up as Seeker, Student, or Poster. Scout and Admin are invite-only."
+      }
       closeTo={closeTo}
       mode={mode}
     >

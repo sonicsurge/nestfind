@@ -36,9 +36,16 @@ export function LoginForm({ mode = "page" }: Props) {
   useEffect(() => {
     if (!getAccessToken()) return;
     const user = getStoredUser();
-    if (user) {
-      router.replace(nextPath ?? dashboardPathForRole(user.role));
-    }
+    if (!user) return;
+    // Non-posters must not be sent into the poster hub via next= (white-page loop).
+    const wantsPoster =
+      nextPath === "/dashboard/poster" ||
+      (nextPath?.startsWith("/dashboard/poster/") ?? false);
+    const dest =
+      wantsPoster && user.role !== "poster"
+        ? `/register?role=poster&next=${encodeURIComponent(nextPath ?? "/dashboard/poster")}`
+        : (nextPath ?? dashboardPathForRole(user.role));
+    router.replace(dest);
   }, [nextPath, router]);
 
   async function onSubmit(e: FormEvent) {

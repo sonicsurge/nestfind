@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { lockBodyScroll, unlockBodyScroll } from "@/lib/body-scroll-lock";
 import type { ListingPhoto } from "@/lib/listings";
 
 type Props = {
@@ -21,11 +22,10 @@ export function ListingPhotoGallery({ photos, title }: Props) {
       if (event.key === "Escape") setShowAll(false);
     }
     document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockBodyScroll();
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      unlockBodyScroll();
     };
   }, [showAll]);
 

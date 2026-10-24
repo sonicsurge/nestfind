@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ForPostersCta } from "@/app/(public)/_components/ForPostersCta";
+
 export const metadata: Metadata = {
   title: "Student housing and homes in Nairobi and Kiambu | Nestfind",
   description:
@@ -93,12 +95,7 @@ export default function LandingPage() {
       />
 
       <div className="mb-8 flex justify-end sm:absolute sm:right-6 sm:top-6 sm:mb-0 sm:z-10">
-        <Link
-          href="/login?next=/dashboard/poster"
-          className="rounded-full border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-        >
-          For posters
-        </Link>
+        <ForPostersCta />
       </div>
 
       <div className="mx-auto flex w-full max-w-3xl flex-col items-center text-center">

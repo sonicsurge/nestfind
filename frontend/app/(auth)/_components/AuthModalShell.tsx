@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
+import { lockBodyScroll, unlockBodyScroll } from "@/lib/body-scroll-lock";
 
 /** Same-site path only; rejects protocol-relative and absolute URLs. */
 export function safeNextPath(next: string | null | undefined): string | null {
@@ -69,11 +70,10 @@ export function AuthModalShell({
       }
     }
     document.addEventListener("keydown", onKeyDown);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockBodyScroll();
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
     };
   }, [closeTo, mode, router]);
 
@@ -107,7 +107,7 @@ export function AuthModalShell({
 
   const dialog = (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[color-mix(in_srgb,var(--foreground)_45%,transparent)] p-4 backdrop-blur-[2px] sm:items-center"
+      className="fixed inset-0 z-[1100] flex items-end justify-center bg-[color-mix(in_srgb,var(--foreground)_45%,transparent)] p-4 backdrop-blur-[2px] sm:items-center"
       onClick={close}
     >
       <div

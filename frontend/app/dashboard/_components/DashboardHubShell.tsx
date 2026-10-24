@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
+import { lockBodyScroll, unlockBodyScroll } from "@/lib/body-scroll-lock";
 
 export type DashboardHubMode = "overlay" | "page";
 
@@ -55,11 +56,10 @@ export function DashboardHubShell({
       }
     }
     document.addEventListener("keydown", onKeyDown);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockBodyScroll();
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
     };
   }, [mode, router]);
 
@@ -93,7 +93,7 @@ export function DashboardHubShell({
 
   const dialog = (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[color-mix(in_srgb,var(--foreground)_45%,transparent)] p-4 backdrop-blur-[2px] sm:items-center"
+      className="fixed inset-0 z-[1100] flex items-end justify-center bg-[color-mix(in_srgb,var(--foreground)_45%,transparent)] p-4 backdrop-blur-[2px] sm:items-center"
       onClick={close}
     >
       <div
@@ -102,14 +102,14 @@ export function DashboardHubShell({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
-        className="relative max-h-[min(90vh,44rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-[color-mix(in_srgb,var(--accent)_18%,transparent)] bg-[color-mix(in_srgb,var(--background)_96%,white)] p-6 shadow-lg sm:p-8"
+        className="relative flex max-h-[min(90vh,40rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-[color-mix(in_srgb,var(--accent)_18%,transparent)] bg-[color-mix(in_srgb,var(--background)_96%,white)] p-5 shadow-lg sm:p-6"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={onDialogKeyDown}
       >
-        <div className="flex items-start justify-between gap-3 pr-10">
+        <div className="flex shrink-0 items-start justify-between gap-3 pr-10">
           <Link
             href="/"
-            className="font-[family-name:var(--font-display)] text-2xl tracking-tight text-[var(--foreground)]"
+            className="font-[family-name:var(--font-display)] text-xl tracking-tight text-[var(--foreground)]"
           >
             Nestfind
           </Link>
@@ -128,20 +128,20 @@ export function DashboardHubShell({
 
         <h1
           id={titleId}
-          className="mt-8 font-[family-name:var(--font-display)] text-2xl text-[var(--foreground)] sm:text-3xl"
+          className="mt-5 shrink-0 font-[family-name:var(--font-display)] text-2xl text-[var(--foreground)]"
         >
           {title}
         </h1>
         {description ? (
           <p
             id={descId}
-            className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]"
+            className="mt-2 shrink-0 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]"
           >
             {description}
           </p>
         ) : null}
 
-        <div className="mt-6">{children}</div>
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto">{children}</div>
       </div>
     </div>
   );
