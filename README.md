@@ -48,6 +48,8 @@ npm run dev
 - Register: [http://localhost:3000/register](http://localhost:3000/register)
 - Login: [http://localhost:3000/login](http://localhost:3000/login)
 
+The browser talks to the Next.js app only. App Router handlers under `/api` and `/media` proxy to Django (`NEXT_PUBLIC_API_URL`, default `http://127.0.0.1:8000`). Keep Django running while you use browse.
+
 ```bash
 curl -s http://127.0.0.1:8000/api/v1/health/
 ```

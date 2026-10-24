@@ -50,7 +50,10 @@ export default function PublicBriefSharePage() {
         <p className="mt-4 text-sm text-[var(--muted)]">
           Ask the Nestfind client for a new share link if you still need access.
         </p>
-        <Link href="/" className="mt-6 inline-block text-[var(--accent)]">
+        <Link
+          href="/"
+          className="mt-6 inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
           Back to Nestfind
         </Link>
       </main>

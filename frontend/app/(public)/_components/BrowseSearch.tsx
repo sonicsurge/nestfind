@@ -1,21 +1,46 @@
 "use client";
 
-import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useState, useTransition } from "react";
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 
+import { ListingCard } from "@/app/(public)/_components/ListingCard";
+import { toUserFacingFetchError } from "@/lib/api";
 import {
   searchListings,
   type BrowseFilters,
   type BrowseMode,
-  type BrowseResults,
 } from "@/lib/browse";
 import {
   fetchPropertyTypes,
   fetchUniversities,
+  type Listing,
   type PropertyType,
   type University,
 } from "@/lib/listings";
+
+const PAGE_SIZE = 12;
+
+const BrowseMap = dynamic(
+  () =>
+    import("@/app/(public)/_components/BrowseMap").then((m) => m.BrowseMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex min-h-[20rem] items-center justify-center rounded-2xl border border-[color-mix(in_srgb,var(--accent)_16%,transparent)] font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+        Loading map…
+      </div>
+    ),
+  },
+);
 
 const UTILITY_OPTIONS = [
   { key: "wifi", label: "Wi‑Fi" },
@@ -52,10 +77,20 @@ function filtersFromForm(mode: BrowseMode, form: FormData): BrowseFilters {
   };
 }
 
-function badgeLabel(badge: string): string {
-  if (badge === "verified_poster") return "Verified poster";
-  if (badge === "student_verified") return "Student verified";
-  return "";
+function haversineKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const r = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * r * Math.asin(Math.sqrt(a));
 }
 
 export function BrowseSearch({ mode, initial }: Props) {
@@ -63,11 +98,27 @@ export function BrowseSearch({ mode, initial }: Props) {
   const [pending, startTransition] = useTransition();
   const [universities, setUniversities] = useState<University[]>([]);
   const [propertyTypes, setPropertyTypes] = useState<PropertyType[]>([]);
-  const [results, setResults] = useState<BrowseResults | null>(null);
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
+  const [retryToken, setRetryToken] = useState(0);
+  const [activeListingId, setActiveListingId] = useState<string | null>(null);
+  const [mobileView, setMobileView] = useState<"list" | "map">("list");
   const [selectedUtilities, setSelectedUtilities] = useState<string[]>(
     initial.utilities ?? [],
   );
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadingMoreRef = useRef(false);
+
+  const filterKey = useMemo(() => JSON.stringify({ ...initial, mode }), [initial, mode]);
+
+  const selectedUniversity = useMemo(() => {
+    if (mode !== "student" || !initial.university_id) return null;
+    return universities.find((u) => u.id === initial.university_id) ?? null;
+  }, [mode, initial.university_id, universities]);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,35 +134,95 @@ export function BrowseSearch({ mode, initial }: Props) {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load filters.");
+          setError(toUserFacingFetchError(err, "Failed to load filters."));
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryToken]);
 
   useEffect(() => {
     let cancelled = false;
+    setListings([]);
+    setTotalCount(0);
+    setPage(1);
+    setHasLoaded(false);
+    setActiveListingId(null);
     startTransition(async () => {
       setError("");
       try {
-        const data = await searchListings({ ...initial, mode });
-        if (!cancelled) setResults(data);
+        const data = await searchListings({
+          ...initial,
+          mode,
+          page: "1",
+          page_size: String(PAGE_SIZE),
+        });
+        if (!cancelled) {
+          setListings(data.results);
+          setTotalCount(data.count);
+          setPage(1);
+          setHasLoaded(true);
+        }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Search failed.");
-          setResults(null);
+          setError(toUserFacingFetchError(err, "Search failed."));
+          setListings([]);
+          setTotalCount(0);
+          setHasLoaded(true);
         }
       }
     });
     return () => {
       cancelled = true;
     };
-    // Re-run when URL-derived filters change.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by serialized filters
-  }, [mode, JSON.stringify(initial)]);
+  }, [filterKey, retryToken]);
+
+  const loadMore = useCallback(async () => {
+    if (loadingMoreRef.current) return;
+    if (!hasLoaded || error) return;
+    if (listings.length >= totalCount) return;
+    const nextPage = page + 1;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const data = await searchListings({
+        ...initial,
+        mode,
+        page: String(nextPage),
+        page_size: String(PAGE_SIZE),
+      });
+      setListings((prev) => {
+        const seen = new Set(prev.map((l) => l.id));
+        const appended = data.results.filter((l) => !seen.has(l.id));
+        return [...prev, ...appended];
+      });
+      setTotalCount(data.count);
+      setPage(nextPage);
+    } catch (err) {
+      setError(toUserFacingFetchError(err, "Could not load more listings."));
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [hasLoaded, error, listings.length, totalCount, page, initial, mode]);
+
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          void loadMore();
+        }
+      },
+      { root: null, rootMargin: "240px", threshold: 0 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [loadMore, listings.length, mobileView]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -134,14 +245,34 @@ export function BrowseSearch({ mode, initial }: Props) {
     router.push(`/browse/${mode}${qs ? `?${qs}` : ""}`);
   }
 
+  function distanceFor(listing: Listing): number | null {
+    if (!selectedUniversity) return null;
+    if (
+      selectedUniversity.campus_lat == null ||
+      selectedUniversity.campus_lng == null ||
+      listing.lat == null ||
+      listing.lng == null
+    ) {
+      return null;
+    }
+    const lat1 = Number(selectedUniversity.campus_lat);
+    const lng1 = Number(selectedUniversity.campus_lng);
+    const lat2 = Number(listing.lat);
+    const lng2 = Number(listing.lng);
+    if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) return null;
+    return haversineKm(lat1, lng1, lat2, lng2);
+  }
+
   const title = mode === "student" ? "Student housing" : "General browse";
   const subtitle =
     mode === "student"
       ? "Pick a university, then filter by distance and budget."
       : "Search by location, then refine with budget and amenities.";
 
+  const reachedEnd = hasLoaded && listings.length > 0 && listings.length >= totalCount;
+
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
       <h1 className="font-[family-name:var(--font-display)] text-3xl tracking-tight text-[var(--foreground)] sm:text-4xl">
         {title}
       </h1>
@@ -301,86 +432,121 @@ export function BrowseSearch({ mode, initial }: Props) {
       </form>
 
       {error ? (
-        <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
-          {error}
-        </p>
+        <div className="mt-6 flex flex-wrap items-center gap-3 font-[family-name:var(--font-sans)]">
+          <p className="text-sm text-red-700">{error}</p>
+          <button
+            type="button"
+            onClick={() => setRetryToken((n) => n + 1)}
+            className="rounded border border-[var(--accent)] px-3 py-1.5 text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]"
+          >
+            Retry
+          </button>
+        </div>
       ) : null}
 
       <section className="mt-10">
-        <h2 className="font-[family-name:var(--font-display)] text-2xl tracking-tight">
-          Results
-          {results ? (
-            <span className="ml-2 font-[family-name:var(--font-sans)] text-base text-[var(--muted)]">
-              ({results.count})
-            </span>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="font-[family-name:var(--font-display)] text-2xl tracking-tight">
+            Results
+            {hasLoaded ? (
+              <span className="ml-2 font-[family-name:var(--font-sans)] text-base text-[var(--muted)]">
+                ({totalCount})
+              </span>
+            ) : null}
+          </h2>
+          {listings.length > 0 ? (
+            <div
+              className="inline-flex rounded-full border border-[color-mix(in_srgb,var(--accent)_25%,transparent)] p-0.5 font-[family-name:var(--font-sans)] text-sm lg:hidden"
+              role="group"
+              aria-label="Results view"
+            >
+              <button
+                type="button"
+                onClick={() => setMobileView("list")}
+                className={[
+                  "rounded-full px-3 py-1.5 transition",
+                  mobileView === "list"
+                    ? "bg-[var(--accent)] text-white"
+                    : "text-[var(--muted)]",
+                ].join(" ")}
+              >
+                List
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileView("map")}
+                className={[
+                  "rounded-full px-3 py-1.5 transition",
+                  mobileView === "map"
+                    ? "bg-[var(--accent)] text-white"
+                    : "text-[var(--muted)]",
+                ].join(" ")}
+              >
+                Map
+              </button>
+            </div>
           ) : null}
-        </h2>
-        {!results && !error ? (
-          <p className="mt-4 text-sm text-[var(--muted)]">Loading listings…</p>
+        </div>
+
+        {!hasLoaded && !error ? (
+          <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+            Loading listings…
+          </p>
         ) : null}
-        {results && results.results.length === 0 ? (
-          <p className="mt-4 text-sm text-[var(--muted)]">
+        {hasLoaded && totalCount === 0 && !error ? (
+          <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
             No published listings match these filters.
           </p>
         ) : null}
-        <ul className="mt-6 divide-y divide-[color-mix(in_srgb,var(--accent)_15%,transparent)]">
-          {results?.results.map((listing) => {
-            const photo = listing.photos[0]?.url;
-            const badge = badgeLabel(listing.verification_badge);
-            return (
-              <li key={listing.id} className="py-5">
-                <Link
-                  href={`/listings/${listing.id}`}
-                  className="group flex flex-col gap-4 sm:flex-row"
-                >
-                  <div className="h-40 w-full shrink-0 overflow-hidden bg-[color-mix(in_srgb,var(--accent)_12%,white)] sm:h-28 sm:w-40">
-                    {photo ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={photo}
-                        alt=""
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                      />
-                    ) : (
-                      <div className="flex h-full items-center justify-center text-xs text-[var(--muted)]">
-                        No photo
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 font-[family-name:var(--font-sans)]">
-                    <p className="truncate text-lg text-[var(--foreground)] group-hover:text-[var(--accent)]">
-                      {listing.title}
-                    </p>
-                    <p className="mt-1 text-sm text-[var(--muted)]">
-                      {listing.location_text} · {listing.property_type.name}
-                    </p>
-                    <p className="mt-2 text-base text-[var(--foreground)]">
-                      KSh {listing.rent_ksh.toLocaleString()} / month
-                      {listing.move_in_total != null &&
-                      listing.move_in_total !== listing.rent_ksh
-                        ? ` · Move-in KSh ${listing.move_in_total.toLocaleString()}`
-                        : ""}
-                      {listing.bedrooms > 0
-                        ? ` · ${listing.bedrooms} bed`
-                        : " · Bedsitter"}
-                      {listing.is_furnished ? " · Furnished" : ""}
-                    </p>
-                    {listing.pin_precision === "approximate" ? (
-                      <p className="mt-1 text-xs text-[var(--muted)]">
-                        Approximate location
-                      </p>
-                    ) : null}
-                    {badge ? (
-                      <p className="mt-1 text-xs uppercase tracking-wide text-[var(--accent)]">
-                        {badge}
-                      </p>
-                    ) : null}
-                  </div>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+
+        {listings.length > 0 ? (
+          <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)] lg:items-start">
+            <div
+              className={
+                mobileView === "map" ? "hidden lg:block" : "block"
+              }
+            >
+              <ul className="grid grid-cols-1 gap-4">
+                {listings.map((listing) => (
+                  <ListingCard
+                    key={listing.id}
+                    listing={listing}
+                    browseFrom={mode}
+                    highlighted={activeListingId === listing.id}
+                    onHoverChange={setActiveListingId}
+                    distanceKm={distanceFor(listing)}
+                  />
+                ))}
+              </ul>
+              <div ref={sentinelRef} className="h-8 w-full" aria-hidden />
+              {loadingMore ? (
+                <p className="mt-2 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+                  Loading more…
+                </p>
+              ) : null}
+              {reachedEnd ? (
+                <p className="mt-2 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+                  End of results
+                </p>
+              ) : null}
+            </div>
+
+            <div
+              className={[
+                "lg:sticky lg:top-20 lg:h-[calc(100vh-7rem)]",
+                mobileView === "list" ? "hidden lg:block" : "block",
+              ].join(" ")}
+            >
+              <BrowseMap
+                listings={listings}
+                activeListingId={activeListingId}
+                onActiveChange={setActiveListingId}
+                layoutKey={mobileView}
+                className="h-full min-h-[24rem] lg:min-h-0"
+              />
+            </div>
+          </div>
+        ) : null}
       </section>
     </main>
   );

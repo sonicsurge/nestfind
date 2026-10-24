@@ -33,11 +33,12 @@ export default function TermsPage() {
           charged a platform commission.
         </p>
       </section>
-      <p className="mt-12 font-[family-name:var(--font-sans)] text-sm">
-        <Link href="/" className="text-[var(--accent)] underline">
-          Back to Nestfind
-        </Link>
-      </p>
+      <Link
+        href="/"
+        className="mt-12 inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+      >
+        Back to Nestfind
+      </Link>
     </main>
   );
 }

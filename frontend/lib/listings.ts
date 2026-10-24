@@ -1,7 +1,5 @@
+import { apiUrl } from "@/lib/api";
 import { formatApiError, getAccessToken } from "@/lib/auth";
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
 
 export type PropertyType = {
   id: string;
@@ -111,7 +109,7 @@ function authHeaders(): HeadersInit {
 }
 
 export async function fetchUniversities(): Promise<University[]> {
-  const res = await fetch(`${API_BASE}/api/v1/universities/`);
+  const res = await fetch(apiUrl(`/api/v1/universities/`));
   const body = await parseJson(res);
   if (!res.ok) {
     throw new Error(formatApiError(body, "Could not load universities."));
@@ -120,7 +118,7 @@ export async function fetchUniversities(): Promise<University[]> {
 }
 
 export async function fetchPropertyTypes(): Promise<PropertyType[]> {
-  const res = await fetch(`${API_BASE}/api/v1/property-types/`);
+  const res = await fetch(apiUrl(`/api/v1/property-types/`));
   const body = await parseJson(res);
   if (!res.ok) {
     throw new Error(formatApiError(body, "Could not load property types."));
@@ -129,7 +127,7 @@ export async function fetchPropertyTypes(): Promise<PropertyType[]> {
 }
 
 export async function fetchMyListings(): Promise<Listing[]> {
-  const res = await fetch(`${API_BASE}/api/v1/poster/listings/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/listings/`), {
     headers: authHeaders(),
   });
   const body = await parseJson(res);
@@ -140,7 +138,7 @@ export async function fetchMyListings(): Promise<Listing[]> {
 }
 
 export async function fetchMyListing(id: string): Promise<Listing> {
-  const res = await fetch(`${API_BASE}/api/v1/poster/listings/${id}/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/listings/${id}/`), {
     headers: authHeaders(),
   });
   const body = await parseJson(res);
@@ -151,7 +149,7 @@ export async function fetchMyListing(id: string): Promise<Listing> {
 }
 
 export async function createListing(input: ListingWriteInput): Promise<Listing> {
-  const res = await fetch(`${API_BASE}/api/v1/poster/listings/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/listings/`), {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -167,7 +165,7 @@ export async function updateListing(
   id: string,
   input: Partial<ListingWriteInput>,
 ): Promise<Listing> {
-  const res = await fetch(`${API_BASE}/api/v1/poster/listings/${id}/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/listings/${id}/`), {
     method: "PATCH",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -185,7 +183,7 @@ export async function uploadListingPhoto(
 ): Promise<ListingPhoto> {
   const fd = new FormData();
   fd.append("image", image);
-  const res = await fetch(`${API_BASE}/api/v1/poster/listings/${id}/photos/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/listings/${id}/photos/`), {
     method: "POST",
     headers: authHeaders(),
     body: fd,
@@ -198,7 +196,7 @@ export async function uploadListingPhoto(
 }
 
 export async function submitListing(id: string): Promise<Listing> {
-  const res = await fetch(`${API_BASE}/api/v1/poster/listings/${id}/submit/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/listings/${id}/submit/`), {
     method: "POST",
     headers: authHeaders(),
   });
@@ -210,7 +208,7 @@ export async function submitListing(id: string): Promise<Listing> {
 }
 
 export async function listPendingListings(): Promise<Listing[]> {
-  const res = await fetch(`${API_BASE}/api/v1/admin/listings/pending/`, {
+  const res = await fetch(apiUrl(`/api/v1/admin/listings/pending/`), {
     headers: authHeaders(),
   });
   const body = await parseJson(res);
@@ -221,7 +219,7 @@ export async function listPendingListings(): Promise<Listing[]> {
 }
 
 export async function approveListing(id: string): Promise<Listing> {
-  const res = await fetch(`${API_BASE}/api/v1/admin/listings/${id}/approve/`, {
+  const res = await fetch(apiUrl(`/api/v1/admin/listings/${id}/approve/`), {
     method: "POST",
     headers: authHeaders(),
   });
@@ -236,7 +234,7 @@ export async function rejectListing(
   id: string,
   reason: string,
 ): Promise<Listing> {
-  const res = await fetch(`${API_BASE}/api/v1/admin/listings/${id}/reject/`, {
+  const res = await fetch(apiUrl(`/api/v1/admin/listings/${id}/reject/`), {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ reason }),

@@ -1,7 +1,5 @@
+import { apiUrl } from "@/lib/api";
 import { formatApiError, getAccessToken } from "@/lib/auth";
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
 
 export type ScoutStage =
   | "brief"
@@ -86,7 +84,7 @@ function authHeaders(json = true): HeadersInit {
 }
 
 export async function listSeekerBriefs(): Promise<ScoutBrief[]> {
-  const res = await fetch(`${API_BASE}/api/v1/seeker/briefs/`, {
+  const res = await fetch(apiUrl(`/api/v1/seeker/briefs/`), {
     headers: authHeaders(false),
   });
   const body = await parseJson(res);
@@ -97,7 +95,7 @@ export async function listSeekerBriefs(): Promise<ScoutBrief[]> {
 }
 
 export async function getSeekerBrief(id: string): Promise<ScoutBrief> {
-  const res = await fetch(`${API_BASE}/api/v1/seeker/briefs/${id}/`, {
+  const res = await fetch(apiUrl(`/api/v1/seeker/briefs/${id}/`), {
     headers: authHeaders(false),
   });
   const body = await parseJson(res);
@@ -114,7 +112,7 @@ export async function createSeekerBrief(input: {
   must_haves?: Record<string, unknown>;
   move_in_date?: string | null;
 }): Promise<ScoutBrief> {
-  const res = await fetch(`${API_BASE}/api/v1/seeker/briefs/`, {
+  const res = await fetch(apiUrl(`/api/v1/seeker/briefs/`), {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify(input),
@@ -128,7 +126,7 @@ export async function createSeekerBrief(input: {
 
 export async function listScoutBriefs(stage?: ScoutStage): Promise<ScoutBrief[]> {
   const qs = stage ? `?stage=${encodeURIComponent(stage)}` : "";
-  const res = await fetch(`${API_BASE}/api/v1/scout/briefs/${qs}`, {
+  const res = await fetch(apiUrl(`/api/v1/scout/briefs/${qs}`), {
     headers: authHeaders(false),
   });
   const body = await parseJson(res);
@@ -146,7 +144,7 @@ export async function updateScoutBriefStage(
     service_fee_paid?: boolean;
   },
 ): Promise<ScoutBrief> {
-  const res = await fetch(`${API_BASE}/api/v1/scout/briefs/${id}/stage/`, {
+  const res = await fetch(apiUrl(`/api/v1/scout/briefs/${id}/stage/`), {
     method: "PATCH",
     headers: authHeaders(),
     body: JSON.stringify(input),
@@ -159,7 +157,7 @@ export async function updateScoutBriefStage(
 }
 
 export async function listAdminBriefs(): Promise<ScoutBrief[]> {
-  const res = await fetch(`${API_BASE}/api/v1/admin/briefs/`, {
+  const res = await fetch(apiUrl(`/api/v1/admin/briefs/`), {
     headers: authHeaders(false),
   });
   const body = await parseJson(res);
@@ -170,7 +168,7 @@ export async function listAdminBriefs(): Promise<ScoutBrief[]> {
 }
 
 export async function listUnassignedBriefs(): Promise<ScoutBrief[]> {
-  const res = await fetch(`${API_BASE}/api/v1/admin/briefs/unassigned/`, {
+  const res = await fetch(apiUrl(`/api/v1/admin/briefs/unassigned/`), {
     headers: authHeaders(false),
   });
   const body = await parseJson(res);
@@ -181,7 +179,7 @@ export async function listUnassignedBriefs(): Promise<ScoutBrief[]> {
 }
 
 export async function listAdminScouts(): Promise<ScoutUser[]> {
-  const res = await fetch(`${API_BASE}/api/v1/admin/briefs/scouts/`, {
+  const res = await fetch(apiUrl(`/api/v1/admin/briefs/scouts/`), {
     headers: authHeaders(false),
   });
   const body = await parseJson(res);
@@ -196,7 +194,7 @@ export async function assignScout(
   scoutId: string,
 ): Promise<ScoutBrief> {
   const res = await fetch(
-    `${API_BASE}/api/v1/admin/briefs/${briefId}/assign-scout/`,
+    apiUrl(`/api/v1/admin/briefs/${briefId}/assign-scout/`),
     {
       method: "POST",
       headers: authHeaders(),
@@ -220,7 +218,7 @@ export async function patchAdminBrief(
     commission_paid?: boolean;
   },
 ): Promise<ScoutBrief> {
-  const res = await fetch(`${API_BASE}/api/v1/admin/briefs/${briefId}/`, {
+  const res = await fetch(apiUrl(`/api/v1/admin/briefs/${briefId}/`), {
     method: "PATCH",
     headers: authHeaders(),
     body: JSON.stringify(input),
@@ -253,7 +251,7 @@ export type PublicBriefShare = {
 export async function createOrRotateBriefShare(
   briefId: string,
 ): Promise<BriefShareLink> {
-  const res = await fetch(`${API_BASE}/api/v1/seeker/briefs/${briefId}/share/`, {
+  const res = await fetch(apiUrl(`/api/v1/seeker/briefs/${briefId}/share/`), {
     method: "POST",
     headers: authHeaders(),
     body: "{}",
@@ -266,7 +264,7 @@ export async function createOrRotateBriefShare(
 }
 
 export async function revokeBriefShare(briefId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/v1/seeker/briefs/${briefId}/share/`, {
+  const res = await fetch(apiUrl(`/api/v1/seeker/briefs/${briefId}/share/`), {
     method: "DELETE",
     headers: authHeaders(false),
   });
@@ -280,7 +278,7 @@ export async function fetchPublicBriefShare(
   token: string,
 ): Promise<PublicBriefShare> {
   const res = await fetch(
-    `${API_BASE}/api/v1/public/brief-share/${encodeURIComponent(token)}/`,
+    apiUrl(`/api/v1/public/brief-share/${encodeURIComponent(token)}/`),
   );
   const body = await parseJson(res);
   if (!res.ok) {

@@ -1,7 +1,5 @@
+import { apiUrl } from "@/lib/api";
 import { formatApiError, getAccessToken } from "@/lib/auth";
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
 
 export type VerificationStatusPayload = {
   application_id: string | null;
@@ -36,7 +34,7 @@ function authHeaders(): HeadersInit {
 }
 
 export async function fetchVerificationStatus(): Promise<VerificationStatusPayload> {
-  const res = await fetch(`${API_BASE}/api/v1/poster/verification/status/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/verification/status/`), {
     headers: authHeaders(),
   });
   const body = await parseJson(res);
@@ -59,7 +57,7 @@ export async function applyVerification(input: {
   if (input.approvalLetter) {
     fd.append("approval_letter", input.approvalLetter);
   }
-  const res = await fetch(`${API_BASE}/api/v1/poster/verification/apply/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/verification/apply/`), {
     method: "POST",
     headers: authHeaders(),
     body: fd,

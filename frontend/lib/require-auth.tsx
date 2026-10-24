@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import {
@@ -18,7 +17,6 @@ type Props = {
 };
 
 export function RequireAuth({ children, allowedRoles }: Props) {
-  const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [ready, setReady] = useState(false);
   const rolesKey = allowedRoles?.join(",") ?? "";
@@ -27,24 +25,38 @@ export function RequireAuth({ children, allowedRoles }: Props) {
     let cancelled = false;
     const roles = rolesKey ? (rolesKey.split(",") as Role[]) : undefined;
 
+    function redirectToLogin(_reason: "no-token" | "wrong-role" | "fetchMe-fail"): void {
+      const pathname = typeof window !== "undefined" ? window.location.pathname : "";
+      const search = typeof window !== "undefined" ? window.location.search : "";
+      const next = `${pathname}${search}`;
+      const loginUrl =
+        next && !next.startsWith("/login")
+          ? `/login?next=${encodeURIComponent(next)}`
+          : "/login";
+      // Hard navigation → page-mode login (avoids intercept overlay over "Checking session…").
+      window.location.replace(loginUrl);
+    }
+
     async function verify() {
       const token = getAccessToken();
       if (!token) {
-        router.replace("/login");
+        redirectToLogin("no-token");
         return;
       }
       try {
         const me = await fetchMe(token);
         if (cancelled) return;
         if (roles && !roles.includes(me.role)) {
-          router.replace("/login");
+          redirectToLogin("wrong-role");
           return;
         }
         setUser(me);
         setReady(true);
       } catch {
         clearAuth();
-        if (!cancelled) router.replace("/login");
+        if (!cancelled) {
+          redirectToLogin("fetchMe-fail");
+        }
       }
     }
 
@@ -58,7 +70,7 @@ export function RequireAuth({ children, allowedRoles }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [rolesKey, router]);
+  }, [rolesKey]);
 
   if (!ready || !user) {
     return (

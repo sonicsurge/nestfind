@@ -1,5 +1,4 @@
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
+import { apiUrl } from "@/lib/api";
 
 export type Role = "seeker" | "student" | "poster" | "scout" | "admin";
 export type PosterType = "landlord" | "agent";
@@ -26,8 +25,16 @@ const ACCESS_KEY = "nestfind_access";
 const REFRESH_KEY = "nestfind_refresh";
 const USER_KEY = "nestfind_user";
 
+/** Dispatched on storeAuth / clearAuth so mounted chrome can refresh without a remount. */
+export const AUTH_CHANGE_EVENT = "nestfind-auth-change";
+
 function isBrowser(): boolean {
   return typeof window !== "undefined";
+}
+
+function notifyAuthChange(): void {
+  if (!isBrowser()) return;
+  window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
 }
 
 export function getAccessToken(): string | null {
@@ -55,12 +62,14 @@ export function storeAuth(payload: AuthTokens): void {
   localStorage.setItem(ACCESS_KEY, payload.access);
   localStorage.setItem(REFRESH_KEY, payload.refresh);
   localStorage.setItem(USER_KEY, JSON.stringify(payload.user));
+  notifyAuthChange();
 }
 
 export function clearAuth(): void {
   localStorage.removeItem(ACCESS_KEY);
   localStorage.removeItem(REFRESH_KEY);
   localStorage.removeItem(USER_KEY);
+  notifyAuthChange();
 }
 
 export function dashboardPathForRole(role: Role): string {
@@ -114,7 +123,7 @@ export async function register(input: {
   poster_type?: PosterType;
   phone?: string;
 }): Promise<AuthTokens> {
-  const res = await fetch(`${API_BASE}/api/v1/auth/register/`, {
+  const res = await fetch(apiUrl(`/api/v1/auth/register/`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -127,7 +136,7 @@ export async function register(input: {
 }
 
 export async function login(email: string, password: string): Promise<AuthTokens> {
-  const res = await fetch(`${API_BASE}/api/v1/auth/login/`, {
+  const res = await fetch(apiUrl(`/api/v1/auth/login/`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
@@ -140,7 +149,7 @@ export async function login(email: string, password: string): Promise<AuthTokens
 }
 
 export async function fetchMe(accessToken: string): Promise<AuthUser> {
-  const res = await fetch(`${API_BASE}/api/v1/auth/me/`, {
+  const res = await fetch(apiUrl(`/api/v1/auth/me/`), {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   const body = await parseJson(res);
@@ -155,7 +164,7 @@ export async function logout(): Promise<void> {
   const refresh = getRefreshToken();
   if (access && refresh) {
     try {
-      await fetch(`${API_BASE}/api/v1/auth/logout/`, {
+      await fetch(apiUrl(`/api/v1/auth/logout/`), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -171,7 +180,7 @@ export async function logout(): Promise<void> {
 }
 
 export async function requestPasswordReset(email: string): Promise<string> {
-  const res = await fetch(`${API_BASE}/api/v1/auth/password-reset/`, {
+  const res = await fetch(apiUrl(`/api/v1/auth/password-reset/`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email }),
@@ -190,7 +199,7 @@ export async function confirmPasswordReset(input: {
   token: string;
   password: string;
 }): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/v1/auth/password-reset/confirm/`, {
+  const res = await fetch(apiUrl(`/api/v1/auth/password-reset/confirm/`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),

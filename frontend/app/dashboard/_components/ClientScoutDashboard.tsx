@@ -4,17 +4,23 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import {
+  DashboardHubShell,
+  type DashboardHubMode,
+} from "@/app/dashboard/_components/DashboardHubShell";
 import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
 import { listSeekerBriefs, type ScoutBrief } from "@/lib/scouts";
-import { DashboardChrome, PromiseBanner } from "../_components/ScoutUi";
+import { PromiseBanner } from "../_components/ScoutUi";
 
 function ClientDashboardBody({
   title,
   role,
+  mode = "page",
 }: {
   title: string;
   role: "seeker" | "student";
+  mode?: DashboardHubMode;
 }) {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -41,12 +47,22 @@ function ClientDashboardBody({
   }
 
   return (
-    <DashboardChrome title={title} onLogout={() => void onLogout()}>
-      <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-        Submit a housing brief and track your scout-assisted search.
-      </p>
+    <DashboardHubShell
+      title={title}
+      description="Submit a housing brief and track your scout-assisted search."
+      mode={mode}
+      headerAction={
+        <button
+          type="button"
+          onClick={() => void onLogout()}
+          className="font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] underline"
+        >
+          Log out
+        </button>
+      }
+    >
       {user ? (
-        <p className="mt-4 font-[family-name:var(--font-sans)] text-sm">
+        <p className="font-[family-name:var(--font-sans)] text-sm">
           Signed in as <strong>{user.email}</strong>
         </p>
       ) : null}
@@ -89,20 +105,22 @@ function ClientDashboardBody({
           ))}
         </ul>
       )}
-    </DashboardChrome>
+    </DashboardHubShell>
   );
 }
 
 export function ClientScoutDashboard({
   title,
   role,
+  mode = "page",
 }: {
   title: string;
   role: "seeker" | "student";
+  mode?: DashboardHubMode;
 }) {
   return (
     <RequireAuth allowedRoles={[role]}>
-      <ClientDashboardBody title={title} role={role} />
+      <ClientDashboardBody title={title} role={role} mode={mode} />
     </RequireAuth>
   );
 }

@@ -1,8 +1,6 @@
+import { apiUrl } from "@/lib/api";
 import { formatApiError, getAccessToken } from "@/lib/auth";
 import type { Listing } from "@/lib/listings";
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
 
 export type BrowseMode = "student" | "general";
 
@@ -65,11 +63,6 @@ async function parseJson(res: Response): Promise<ApiErrorBody | null> {
   }
 }
 
-function optionalAuthHeaders(): HeadersInit {
-  const token = getAccessToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
 function authHeaders(): HeadersInit {
   const token = getAccessToken();
   if (!token) throw new Error("Not authenticated.");
@@ -96,8 +89,7 @@ export async function searchListings(
   filters: BrowseFilters,
 ): Promise<BrowseResults> {
   const res = await fetch(
-    `${API_BASE}/api/v1/listings/${buildBrowseQuery(filters)}`,
-    { headers: optionalAuthHeaders() },
+    apiUrl(`/api/v1/listings/${buildBrowseQuery(filters)}`),
   );
   const body = await parseJson(res);
   if (!res.ok) {
@@ -107,9 +99,7 @@ export async function searchListings(
 }
 
 export async function fetchPublicListing(id: string): Promise<Listing> {
-  const res = await fetch(`${API_BASE}/api/v1/listings/${id}/`, {
-    headers: optionalAuthHeaders(),
-  });
+  const res = await fetch(apiUrl(`/api/v1/listings/${id}/`));
   const body = await parseJson(res);
   if (!res.ok) {
     throw new Error(formatApiError(body, "Could not load listing."));
@@ -118,7 +108,7 @@ export async function fetchPublicListing(id: string): Promise<Listing> {
 }
 
 export async function fetchListingContact(id: string): Promise<ListingContact> {
-  const res = await fetch(`${API_BASE}/api/v1/listings/${id}/contact/`, {
+  const res = await fetch(apiUrl(`/api/v1/listings/${id}/contact/`), {
     headers: authHeaders(),
   });
   const body = await parseJson(res);
@@ -132,7 +122,7 @@ export async function reportListing(
   id: string,
   input: { reason: ReportReason; details?: string },
 ): Promise<ListingReport> {
-  const res = await fetch(`${API_BASE}/api/v1/listings/${id}/report/`, {
+  const res = await fetch(apiUrl(`/api/v1/listings/${id}/report/`), {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -148,7 +138,7 @@ export async function listAdminReports(
   status?: "open" | "resolved" | "dismissed",
 ): Promise<ListingReport[]> {
   const qs = status ? `?status=${encodeURIComponent(status)}` : "";
-  const res = await fetch(`${API_BASE}/api/v1/admin/reports/${qs}`, {
+  const res = await fetch(apiUrl(`/api/v1/admin/reports/${qs}`), {
     headers: authHeaders(),
   });
   const body = await parseJson(res);
@@ -163,7 +153,7 @@ export async function resolveAdminReport(
   status: "resolved" | "dismissed",
 ): Promise<ListingReport> {
   const res = await fetch(
-    `${API_BASE}/api/v1/admin/reports/${reportId}/resolve/`,
+    apiUrl(`/api/v1/admin/reports/${reportId}/resolve/`),
     {
       method: "POST",
       headers: { ...authHeaders(), "Content-Type": "application/json" },

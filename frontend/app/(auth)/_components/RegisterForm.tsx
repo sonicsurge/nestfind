@@ -1,11 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { FormEvent, useEffect, useState } from "react";
 
 import {
+  AuthModalShell,
+  type AuthModalMode,
+  safeNextPath,
+  withNextQuery,
+} from "@/app/(auth)/_components/AuthModalShell";
+import {
   dashboardPathForRole,
+  getAccessToken,
+  getStoredUser,
   register,
   storeAuth,
   type PosterType,
@@ -13,14 +21,30 @@ import {
 
 type SignupRole = "seeker" | "student" | "poster";
 
-export default function RegisterPage() {
+type Props = {
+  mode?: AuthModalMode;
+};
+
+export function RegisterForm({ mode = "page" }: Props) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = safeNextPath(searchParams.get("next"));
+  const closeTo = nextPath ?? "/";
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<SignupRole>("seeker");
   const [posterType, setPosterType] = useState<PosterType>("landlord");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (!getAccessToken()) return;
+    const user = getStoredUser();
+    if (user) {
+      router.replace(nextPath ?? dashboardPathForRole(user.role));
+    }
+  }, [nextPath, router]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -34,7 +58,7 @@ export default function RegisterPage() {
         ...(role === "poster" ? { poster_type: posterType } : {}),
       });
       storeAuth(payload);
-      router.push(dashboardPathForRole(payload.user.role));
+      router.replace(nextPath ?? dashboardPathForRole(payload.user.role));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed.");
     } finally {
@@ -43,29 +67,22 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-6 py-12">
-      <Link
-        href="/"
-        className="font-[family-name:var(--font-display)] text-3xl text-[var(--foreground)]"
-      >
-        Nestfind
-      </Link>
-      <h1 className="mt-8 font-[family-name:var(--font-display)] text-2xl">
-        Create account
-      </h1>
-      <p className="mt-2 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
-        Sign up as Seeker, Student, or Poster. Scout and Admin are invite-only.
-      </p>
-
-      <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4">
+    <AuthModalShell
+      title="Create account"
+      description="Sign up as Seeker, Student, or Poster. Scout and Admin are invite-only."
+      closeTo={closeTo}
+      mode={mode}
+    >
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
         <label className="flex flex-col gap-1 font-[family-name:var(--font-sans)] text-sm">
           Email
           <input
             type="email"
             required
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="rounded border border-[var(--muted)]/30 bg-white/70 px-3 py-2"
+            className="rounded-xl border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-white/70 px-3 py-2.5"
           />
         </label>
         <label className="flex flex-col gap-1 font-[family-name:var(--font-sans)] text-sm">
@@ -74,9 +91,10 @@ export default function RegisterPage() {
             type="password"
             required
             minLength={8}
+            autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="rounded border border-[var(--muted)]/30 bg-white/70 px-3 py-2"
+            className="rounded-xl border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-white/70 px-3 py-2.5"
           />
         </label>
         <fieldset className="flex flex-col gap-2 font-[family-name:var(--font-sans)] text-sm">
@@ -106,7 +124,7 @@ export default function RegisterPage() {
             <select
               value={posterType}
               onChange={(e) => setPosterType(e.target.value as PosterType)}
-              className="rounded border border-[var(--muted)]/30 bg-white/70 px-3 py-2"
+              className="rounded-xl border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-white/70 px-3 py-2.5"
             >
               <option value="landlord">Landlord</option>
               <option value="agent">Agent</option>
@@ -121,18 +139,22 @@ export default function RegisterPage() {
         <button
           type="submit"
           disabled={pending}
-          className="rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-white disabled:opacity-60"
+          className="rounded-xl bg-[var(--accent)] px-4 py-2.5 font-[family-name:var(--font-sans)] text-white disabled:opacity-60"
         >
           {pending ? "Creating…" : "Register"}
         </button>
       </form>
 
-      <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+      <p className="mt-6 text-center font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
         Already have an account?{" "}
-        <Link href="/login" className="text-[var(--accent)] underline">
+        <Link
+          href={withNextQuery("/login", nextPath)}
+          replace
+          className="text-[var(--accent)] underline"
+        >
           Log in
         </Link>
       </p>
-    </main>
+    </AuthModalShell>
   );
 }
