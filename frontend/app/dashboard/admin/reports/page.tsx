@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
 import {
   listAdminReports,
@@ -11,7 +12,7 @@ import {
   type ListingReport,
 } from "@/lib/browse";
 import { RequireAuth } from "@/lib/require-auth";
-import { DashboardChrome, PromiseBanner } from "../../_components/ScoutUi";
+import { DashboardChrome } from "../../_components/ScoutUi";
 import { AdminNav } from "../_components/AdminNav";
 
 function reasonLabel(reason: string): string {
@@ -66,7 +67,13 @@ function AdminReportsBody() {
   }
 
   return (
-    <DashboardChrome title="Admin — reports inbox" onLogout={() => void onLogout()}>
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader />
+      <DashboardChrome
+        title="Admin — reports inbox"
+        onLogout={() => void onLogout()}
+        showBrandBar={false}
+      >
       <AdminNav />
       <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
         Open listing reports from seekers. Resolve or dismiss after review.
@@ -76,7 +83,6 @@ function AdminReportsBody() {
           Signed in as <strong>{user.email}</strong>
         </p>
       ) : null}
-      <PromiseBanner audience="scout" />
       {error ? (
         <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
           {error}
@@ -138,12 +144,14 @@ function AdminReportsBody() {
           ))}
         </ul>
       )}
-      <p className="mt-10 font-[family-name:var(--font-sans)] text-sm">
-        <Link href="/" className="text-[var(--accent)] underline">
-          Home
-        </Link>
-      </p>
-    </DashboardChrome>
+      <Link
+        href="/"
+        className="mt-10 inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+      >
+        Browse house listings by myself
+      </Link>
+      </DashboardChrome>
+    </div>
   );
 }
 

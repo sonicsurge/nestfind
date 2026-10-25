@@ -2,6 +2,7 @@ from django.urls import path
 
 from apps.listings.views import (
     AdminListingApproveView,
+    AdminListingDetailView,
     AdminListingRejectView,
     AdminPendingListingListView,
 )
@@ -11,6 +12,11 @@ urlpatterns = [
         "pending/",
         AdminPendingListingListView.as_view(),
         name="admin-listings-pending",
+    ),
+    path(
+        "<uuid:listing_id>/",
+        AdminListingDetailView.as_view(),
+        name="admin-listings-detail",
     ),
     path(
         "<uuid:listing_id>/approve/",

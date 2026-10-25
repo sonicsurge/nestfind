@@ -1,0 +1,206 @@
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from apps.accounts.models import Role, User
+from apps.verification.models import VerificationApplication, VerificationStatus
+
+
+@pytest.fixture
+def api_client():
+    return APIClient()
+
+
+def _png(name: str = "doc.png") -> SimpleUploadedFile:
+    return SimpleUploadedFile(
+        name,
+        b"\x89PNG\r\n\x1a\n" + b"\x00" * 64,
+        content_type="image/png",
+    )
+
+
+def _auth_as(api_client, user: User) -> None:
+    login = api_client.post(
+        reverse("auth-login"),
+        {"email": user.email, "password": "StrongPass123!"},
+        format="json",
+    )
+    assert login.status_code == status.HTTP_200_OK
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+
+
+@pytest.fixture
+def poster(db):
+    return User.objects.create_user(
+        email="poster-verify@example.com",
+        password="StrongPass123!",
+        role=Role.POSTER,
+        poster_type="landlord",
+    )
+
+
+@pytest.fixture
+def seeker(db):
+    return User.objects.create_user(
+        email="seeker-verify@example.com",
+        password="StrongPass123!",
+        role=Role.SEEKER,
+    )
+
+
+@pytest.fixture
+def staff(db):
+    return User.objects.create_superuser(
+        email="admin-verify@example.com",
+        password="StrongPass123!",
+    )
+
+
+@pytest.fixture
+def pending_app(poster):
+    return VerificationApplication.objects.create(
+        user=poster,
+        id_front=_png("front.png"),
+        id_back=_png("back.png"),
+        selfie=_png("selfie.png"),
+        status=VerificationStatus.PENDING,
+    )
+
+
+@pytest.mark.django_db
+class TestAdminVerificationPermissions:
+    def test_non_staff_forbidden(self, api_client, poster, seeker, pending_app):
+        for user in (poster, seeker):
+            _auth_as(api_client, user)
+            assert (
+                api_client.get(reverse("admin-verification-pending")).status_code
+                == status.HTTP_403_FORBIDDEN
+            )
+            assert (
+                api_client.get(
+                    reverse(
+                        "admin-verification-detail",
+                        kwargs={"application_id": pending_app.id},
+                    )
+                ).status_code
+                == status.HTTP_403_FORBIDDEN
+            )
+            assert (
+                api_client.get(
+                    reverse(
+                        "admin-verification-file",
+                        kwargs={
+                            "application_id": pending_app.id,
+                            "field": "id_front",
+                        },
+                    )
+                ).status_code
+                == status.HTTP_403_FORBIDDEN
+            )
+
+
+@pytest.mark.django_db
+class TestAdminVerificationOps:
+    def test_pending_list_detail_file_approve(
+        self, api_client, staff, poster, pending_app
+    ):
+        _auth_as(api_client, staff)
+        listed = api_client.get(reverse("admin-verification-pending"))
+        assert listed.status_code == status.HTTP_200_OK
+        assert any(row["id"] == str(pending_app.id) for row in listed.data)
+        row = next(r for r in listed.data if r["id"] == str(pending_app.id))
+        assert row["poster_email"] == poster.email
+        assert row["has_id_front"] is True
+        assert "id_front" not in row or not str(row.get("id_front", "")).startswith(
+            "/"
+        )
+
+        detail = api_client.get(
+            reverse(
+                "admin-verification-detail",
+                kwargs={"application_id": pending_app.id},
+            )
+        )
+        assert detail.status_code == status.HTTP_200_OK
+        assert detail.data["status"] == VerificationStatus.PENDING
+
+        file_res = api_client.get(
+            reverse(
+                "admin-verification-file",
+                kwargs={"application_id": pending_app.id, "field": "selfie"},
+            )
+        )
+        assert file_res.status_code == status.HTTP_200_OK
+        payload = b"".join(file_res.streaming_content)
+        assert payload[:4] == b"\x89PNG"
+
+        unknown = api_client.get(
+            reverse(
+                "admin-verification-file",
+                kwargs={"application_id": pending_app.id, "field": "passport"},
+            )
+        )
+        assert unknown.status_code == status.HTTP_404_NOT_FOUND
+
+        approved = api_client.post(
+            reverse(
+                "admin-verification-approve",
+                kwargs={"application_id": pending_app.id},
+            )
+        )
+        assert approved.status_code == status.HTTP_200_OK
+        assert approved.data["status"] == VerificationStatus.APPROVED
+        poster.refresh_from_db()
+        assert poster.is_verified_poster is True
+        assert poster.is_student_verified is False
+
+    def test_approve_with_letter_sets_student_verified(
+        self, api_client, staff, poster
+    ):
+        app = VerificationApplication.objects.create(
+            user=poster,
+            id_front=_png("front.png"),
+            id_back=_png("back.png"),
+            selfie=_png("selfie.png"),
+            approval_letter=_png("letter.png"),
+            status=VerificationStatus.PENDING,
+        )
+        _auth_as(api_client, staff)
+        approved = api_client.post(
+            reverse(
+                "admin-verification-approve",
+                kwargs={"application_id": app.id},
+            )
+        )
+        assert approved.status_code == status.HTTP_200_OK
+        poster.refresh_from_db()
+        assert poster.is_verified_poster is True
+        assert poster.is_student_verified is True
+
+    def test_reject_requires_notes(self, api_client, staff, pending_app, poster):
+        _auth_as(api_client, staff)
+        short = api_client.post(
+            reverse(
+                "admin-verification-reject",
+                kwargs={"application_id": pending_app.id},
+            ),
+            {"notes": "no"},
+            format="json",
+        )
+        assert short.status_code == status.HTTP_400_BAD_REQUEST
+
+        rejected = api_client.post(
+            reverse(
+                "admin-verification-reject",
+                kwargs={"application_id": pending_app.id},
+            ),
+            {"notes": "Blurry selfie"},
+            format="json",
+        )
+        assert rejected.status_code == status.HTTP_200_OK
+        assert rejected.data["status"] == VerificationStatus.REJECTED
+        assert rejected.data["notes"] == "Blurry selfie"
+        poster.refresh_from_db()
+        assert poster.is_verified_poster is False

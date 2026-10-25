@@ -1,10 +1,20 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
 :root {
   --background: #f3efe6;
   --foreground: #1c2b24;
   --muted: #4a5c52;
   --accent: #2f6f5e;
+}
+
+.nestfind-price-pin {
+  background: transparent !important;
+  border: none !important;
+}
+
+.nestfind-price-pin__label {
+  display: inline-block;
 }
 
 @theme inline {

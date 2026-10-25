@@ -29,9 +29,10 @@ export default function PrivacyPage() {
           Sharing
         </h2>
         <p className="mt-3">
-          Contact details on a listing are shown only after login and the contact
-          gate rules are met. Parent/guardian share links expose a narrow
-          read-only brief summary — never IDs, emails, or payment fields.
+          Public listing pages do not show poster or caretaker contact. Seekers
+          request a scout through a housing brief instead. Parent/guardian share
+          links expose a narrow read-only brief summary — never IDs, emails, or
+          payment fields.
         </p>
         <h2 className="mt-8 font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
           Contact
@@ -41,11 +42,12 @@ export default function PrivacyPage() {
           support through your account contact channels.
         </p>
       </section>
-      <p className="mt-12 font-[family-name:var(--font-sans)] text-sm">
-        <Link href="/" className="text-[var(--accent)] underline">
-          Back to Nestfind
-        </Link>
-      </p>
+      <Link
+        href="/"
+        className="mt-12 inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+      >
+        Back to Nestfind
+      </Link>
     </main>
   );
 }

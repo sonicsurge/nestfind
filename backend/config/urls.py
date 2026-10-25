@@ -13,6 +13,10 @@ urlpatterns = [
         "api/v1/poster/verification/",
         include("apps.verification.urls"),
     ),
+    path(
+        "api/v1/admin/verification/",
+        include("apps.verification.admin_urls"),
+    ),
     path("api/v1/universities/", include("apps.universities.urls")),
     path("api/v1/admin/universities/", include("apps.universities.admin_urls")),
     path("api/v1/property-types/", include("apps.listings.property_type_urls")),
@@ -23,6 +27,7 @@ urlpatterns = [
     path("api/v1/seeker/briefs/", include("apps.scouts.seeker_urls")),
     path("api/v1/scout/briefs/", include("apps.scouts.scout_urls")),
     path("api/v1/admin/briefs/", include("apps.scouts.admin_urls")),
+    path("api/v1/briefs/", include("apps.scouts.chat_urls")),
     path("api/v1/public/", include("apps.scouts.public_urls")),
 ]
 

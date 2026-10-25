@@ -3,7 +3,7 @@ from io import BytesIO
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
 from django.utils import timezone
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from apps.accounts.models import Role, User
 from apps.listings.models import (
@@ -12,16 +12,13 @@ from apps.listings.models import (
     ListingStatus,
     ListingVisibility,
     PropertyType,
+    Report,
+    ReportReason,
+    ReportStatus,
     VerificationBadge,
 )
 from apps.universities.models import University
-
-
-def _demo_png_bytes() -> bytes:
-    buf = BytesIO()
-    Image.new("RGB", (64, 64), color=(34, 139, 87)).save(buf, format="PNG")
-    return buf.getvalue()
-
+from apps.verification.models import VerificationApplication, VerificationStatus
 
 SYSTEM_PROPERTY_TYPES = (
     "Bedsitter",
@@ -37,26 +34,143 @@ UNIVERSITIES = (
         "slug": "university-of-nairobi",
         "campus_lat": "-1.2795",
         "campus_lng": "36.8163",
+        "area": "Nairobi CBD",
+        "offsets": [
+            (-0.004, 0.003),
+            (-0.008, -0.002),
+            (0.006, 0.005),
+            (-0.002, 0.009),
+            (0.010, -0.004),
+            (-0.012, 0.001),
+            (0.003, -0.008),
+        ],
     },
     {
         "name": "Kenyatta University",
         "slug": "kenyatta-university",
         "campus_lat": "-1.1800",
         "campus_lng": "36.9360",
+        "area": "Kahawa Sukari, Kiambu",
+        "offsets": [
+            (-0.005, 0.004),
+            (0.007, -0.003),
+            (-0.009, -0.006),
+            (0.004, 0.008),
+            (-0.002, 0.011),
+            (0.011, 0.002),
+            (-0.006, -0.009),
+        ],
     },
     {
         "name": "Jomo Kenyatta University of Agriculture and Technology",
         "slug": "jkuat",
         "campus_lat": "-1.0910",
         "campus_lng": "37.0140",
+        "area": "Juja, Kiambu",
+        "offsets": [
+            (-0.006, 0.003),
+            (0.005, -0.005),
+            (-0.003, 0.008),
+            (0.009, 0.001),
+            (-0.010, -0.004),
+            (0.002, 0.010),
+            (0.007, -0.008),
+        ],
     },
     {
         "name": "Mount Kenya University",
         "slug": "mount-kenya-university",
         "campus_lat": "-1.0450",
         "campus_lng": "37.0830",
+        "area": "Thika, Kiambu",
+        "offsets": [
+            (-0.004, 0.005),
+            (0.006, -0.002),
+            (-0.008, 0.003),
+            (0.003, 0.009),
+            (-0.001, -0.007),
+            (0.010, 0.004),
+            (-0.007, -0.006),
+        ],
     },
 )
+
+GENERAL_AREAS = (
+    ("Westlands, Nairobi", "-1.2670", "36.8110"),
+    ("Kilimani, Nairobi", "-1.2900", "36.7870"),
+    ("South B, Nairobi", "-1.3120", "36.8370"),
+    ("Ruiru, Kiambu", "-1.1480", "36.9680"),
+    ("Thika Road corridor, Nairobi", "-1.2200", "36.8900"),
+    ("Lavington, Nairobi", "-1.2780", "36.7680"),
+    ("Kasarani, Nairobi", "-1.2205", "36.8960"),
+    ("Ngong Road, Nairobi", "-1.3100", "36.7800"),
+    ("Parklands, Nairobi", "-1.2600", "36.8200"),
+    ("Syokimau, Machakos", "-1.3580", "36.9100"),
+    ("Rongai, Kajiado", "-1.3960", "36.7550"),
+)
+
+PROPERTY_SLUGS = (
+    "bedsitter",
+    "studio",
+    "1-bedroom",
+    "2-bedroom",
+    "shared-room",
+)
+
+BEDROOMS_BY_SLUG = {
+    "bedsitter": 0,
+    "studio": 0,
+    "1-bedroom": 1,
+    "2-bedroom": 2,
+    "shared-room": 1,
+}
+
+UTIL_PATTERNS = (
+    {"wifi": True, "water": True, "power": True, "garbage": False},
+    {"wifi": True, "water": True, "power": True, "garbage": True},
+    {"wifi": False, "water": True, "power": True, "garbage": True},
+    {"wifi": True, "water": True, "power": False, "garbage": False},
+    {"wifi": True, "water": False, "power": True, "garbage": True},
+)
+
+COLORS = (
+    (47, 111, 94),
+    (70, 95, 120),
+    (120, 90, 60),
+    (80, 110, 130),
+    (95, 75, 110),
+    (60, 100, 85),
+    (110, 85, 70),
+    (55, 85, 105),
+)
+
+
+def _demo_png_bytes(title: str, color: tuple[int, int, int]) -> bytes:
+    img = Image.new("RGB", (640, 480), color=color)
+    draw = ImageDraw.Draw(img)
+    # Subtle lighter panel
+    draw.rectangle((24, 24, 616, 456), outline=(255, 255, 255), width=3)
+    try:
+        font = ImageFont.load_default()
+    except OSError:
+        font = None
+    label = title[:42]
+    draw.text((40, 210), label, fill=(255, 255, 255), font=font)
+    draw.text((40, 240), "Nestfind demo listing", fill=(230, 240, 235), font=font)
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _badge_for(index: int, *, student: bool) -> str:
+    cycle = index % 3
+    if cycle == 0:
+        return VerificationBadge.VERIFIED_POSTER
+    if cycle == 1 and student:
+        return VerificationBadge.STUDENT_VERIFIED
+    if cycle == 1:
+        return VerificationBadge.VERIFIED_POSTER
+    return VerificationBadge.NONE
 
 
 class Command(BaseCommand):
@@ -69,6 +183,10 @@ class Command(BaseCommand):
                 defaults={"name": name, "is_system": True},
             )
 
+        types = {
+            slug: PropertyType.objects.get(slug=slug) for slug in PROPERTY_SLUGS
+        }
+
         unis = []
         for row in UNIVERSITIES:
             uni, _ = University.objects.update_or_create(
@@ -80,7 +198,7 @@ class Command(BaseCommand):
                     "is_active": True,
                 },
             )
-            unis.append(uni)
+            unis.append((uni, row))
 
         poster, created = User.objects.get_or_create(
             email="demo.poster@nestfind.local",
@@ -121,6 +239,128 @@ class Command(BaseCommand):
             seeker.role = Role.SEEKER
             seeker.save(update_fields=["role"])
 
+        # Signup cannot create admin. Next.js checks role=admin; DRF IsAdminUser
+        # checks is_staff. Both flags are required to exercise /dashboard/admin.
+        admin_user, admin_created = User.objects.get_or_create(
+            email="demo.admin@nestfind.local",
+            defaults={
+                "role": Role.ADMIN,
+                "is_staff": True,
+                "is_superuser": True,
+            },
+        )
+        if admin_created:
+            admin_user.set_password("DemoAdmin123!")
+            admin_user.save()
+        else:
+            admin_user.role = Role.ADMIN
+            admin_user.is_staff = True
+            admin_user.is_superuser = True
+            admin_user.save(update_fields=["role", "is_staff", "is_superuser"])
+
+        student, student_created = User.objects.get_or_create(
+            email="demo.student@nestfind.local",
+            defaults={
+                "role": Role.STUDENT,
+                "is_staff": False,
+                "university": unis[0][0],
+            },
+        )
+        if student_created:
+            student.set_password("DemoStudent123!")
+            student.save()
+        else:
+            student.role = Role.STUDENT
+            if student.university_id is None:
+                student.university = unis[0][0]
+            student.save(update_fields=["role", "university"])
+
+        # Demo posters for /dashboard/admin/verification — always re-queue pending
+        # apps after approve/reject so the admin queue stays usable across seed runs.
+        pending_posters = (
+            (
+                "demo.poster.pending@nestfind.local",
+                "DemoPending123!",
+                False,
+            ),
+            (
+                "demo.poster.letter@nestfind.local",
+                "DemoLetter123!",
+                True,
+            ),
+        )
+        for email, password, with_letter in pending_posters:
+            pending_poster, created_poster = User.objects.get_or_create(
+                email=email,
+                defaults={
+                    "role": Role.POSTER,
+                    "poster_type": "landlord",
+                    "is_verified_poster": False,
+                    "is_student_verified": False,
+                    "is_staff": False,
+                },
+            )
+            if created_poster:
+                pending_poster.set_password(password)
+                pending_poster.save()
+            else:
+                pending_poster.role = Role.POSTER
+                pending_poster.is_verified_poster = False
+                pending_poster.is_student_verified = False
+                pending_poster.save(
+                    update_fields=[
+                        "role",
+                        "is_verified_poster",
+                        "is_student_verified",
+                    ]
+                )
+
+            app = (
+                VerificationApplication.objects.filter(
+                    user=pending_poster, status=VerificationStatus.PENDING
+                )
+                .order_by("-created_at")
+                .first()
+            )
+            color = COLORS[0] if not with_letter else COLORS[1]
+            if app is None:
+                app = VerificationApplication(user=pending_poster)
+                app.id_front.save(
+                    "front.png",
+                    ContentFile(_demo_png_bytes(f"ID front {email}", color)),
+                    save=False,
+                )
+                app.id_back.save(
+                    "back.png",
+                    ContentFile(_demo_png_bytes(f"ID back {email}", color)),
+                    save=False,
+                )
+                app.selfie.save(
+                    "selfie.png",
+                    ContentFile(_demo_png_bytes(f"Selfie {email}", color)),
+                    save=False,
+                )
+                if with_letter:
+                    app.approval_letter.save(
+                        "letter.png",
+                        ContentFile(
+                            _demo_png_bytes(f"Approval letter {email}", color)
+                        ),
+                        save=False,
+                    )
+                app.status = VerificationStatus.PENDING
+                app.save()
+            elif with_letter and not app.approval_letter:
+                app.approval_letter.save(
+                    "letter.png",
+                    ContentFile(_demo_png_bytes(f"Approval letter {email}", color)),
+                    save=True,
+                )
+            elif not with_letter and app.approval_letter:
+                app.approval_letter.delete(save=False)
+                app.approval_letter = None
+                app.save(update_fields=["approval_letter", "updated_at"])
+
         from apps.scouts.models import ScoutBrief, ScoutStage
         from apps.scouts.services import assign_scout, create_brief
 
@@ -136,103 +376,334 @@ class Command(BaseCommand):
                 },
             )
             assign_scout(brief, scout=scout, assigned_by=poster)
-            # Re-fetch and leave at scouting for demo UI.
             brief.refresh_from_db()
             assert brief.current_stage == ScoutStage.SCOUTING
 
-        bedsitter = PropertyType.objects.get(slug="bedsitter")
-        one_bed = PropertyType.objects.get(slug="1-bedroom")
-        uon, ku = unis[0], unis[1]
+        # Leave this one unassigned so /dashboard/admin has a row to assign.
+        if not ScoutBrief.objects.filter(client=student).exists():
+            create_brief(
+                client=student,
+                validated_data={
+                    "budget_min_ksh": 8000,
+                    "budget_max_ksh": 15000,
+                    "preferred_areas": "Roysambu, Kahawa",
+                    "must_haves": {"water": True},
+                    "move_in_date": None,
+                },
+            )
 
-        demos = [
-            {
-                "title": "Sunny bedsitter near UoN Main Campus",
-                "description": "Self-contained bedsitter with wifi. Walking distance to Gate A.",
-                "property_type": bedsitter,
-                "rent_ksh": 12000,
-                "deposit_ksh": 12000,
-                "advance_ksh": 12000,
-                "bedrooms": 0,
-                "is_furnished": True,
-                "utilities": {"water": True, "wifi": True, "electricity": True},
-                "location_text": "Nairobi CBD / University Way",
-                "lat": "-1.2805",
-                "lng": "36.8170",
-                "visibility": ListingVisibility.BOTH,
-                "university": uon,
-                "caretaker_name": "Joseph Mwangi",
-                "caretaker_phone": "+254700111222",
-                "viewing_scheduled_at": timezone.now(),
-            },
-            {
-                "title": "1BR flat in Kahawa Sukari (KU)",
-                "description": "Quiet 1-bedroom for students near Kenyatta University.",
-                "property_type": one_bed,
-                "rent_ksh": 18000,
-                "deposit_ksh": 18000,
-                "advance_ksh": None,
-                "bedrooms": 1,
-                "is_furnished": False,
-                "utilities": {"water": True, "wifi": False, "electricity": True},
-                "location_text": "Kahawa Sukari, Kiambu",
-                "lat": "-1.1850",
-                "lng": "36.9300",
-                "visibility": ListingVisibility.STUDENT,
-                "university": ku,
-                "caretaker_name": "Ann Wanjiku",
-                "caretaker_phone": "+254700333444",
-                "viewing_scheduled_at": None,
-            },
-            {
-                "title": "General bedsitter in Westlands",
-                "description": "Open to all seekers. Near matatu stage.",
-                "property_type": bedsitter,
-                "rent_ksh": 15000,
-                "deposit_ksh": None,
-                "advance_ksh": 5000,
-                "bedrooms": 0,
-                "is_furnished": True,
-                "utilities": {"water": True, "wifi": True, "electricity": True},
-                "location_text": "Westlands, Nairobi",
-                "lat": "-1.2670",
-                "lng": "36.8110",
-                "visibility": ListingVisibility.GENERAL,
-                "university": None,
-                "caretaker_name": "",
-                "caretaker_phone": "",
-                "viewing_scheduled_at": None,
-            },
-        ]
+        demos: list[dict] = []
+
+        # ~28 student-only listings near campuses (7 per university).
+        student_titles = (
+            "Bedsitter near campus gate",
+            "Quiet studio for students",
+            "1BR flat walking distance",
+            "Shared room with wifi",
+            "Furnished bedsitter",
+            "2BR flatshare near campus",
+            "Budget studio off main road",
+        )
+        idx = 0
+        for uni, meta in unis:
+            base_lat = float(meta["campus_lat"])
+            base_lng = float(meta["campus_lng"])
+            short = {
+                "university-of-nairobi": "UoN",
+                "kenyatta-university": "KU",
+                "jkuat": "JKUAT",
+                "mount-kenya-university": "MKU",
+            }[meta["slug"]]
+            for i, offset in enumerate(meta["offsets"]):
+                slug = PROPERTY_SLUGS[i % len(PROPERTY_SLUGS)]
+                title = f"[Seed] {short} {student_titles[i]} ({i + 1})"
+                rent = 9000 + (i * 1500) + (idx % 4) * 500
+                demos.append(
+                    {
+                        "title": title,
+                        "description": (
+                            f"Student housing near {uni.name}. "
+                            f"Filter-ready demo listing in {meta['area']}."
+                        ),
+                        "property_type": types[slug],
+                        "rent_ksh": rent,
+                        "deposit_ksh": rent if i % 2 == 0 else None,
+                        "advance_ksh": rent // 2 if i % 3 == 0 else None,
+                        "bedrooms": BEDROOMS_BY_SLUG[slug],
+                        "is_furnished": i % 2 == 0,
+                        "utilities": UTIL_PATTERNS[i % len(UTIL_PATTERNS)],
+                        "location_text": meta["area"],
+                        "lat": f"{base_lat + offset[0]:.4f}",
+                        "lng": f"{base_lng + offset[1]:.4f}",
+                        "visibility": ListingVisibility.STUDENT,
+                        "university": uni,
+                        "verification_badge": _badge_for(idx, student=True),
+                        "caretaker_name": "Campus caretaker",
+                        "caretaker_phone": f"+254700{100000 + idx}",
+                        "viewing_scheduled_at": None,
+                        "color": COLORS[idx % len(COLORS)],
+                    }
+                )
+                idx += 1
+
+        # ~22 general-only listings across Nairobi/Kiambu areas.
+        general_titles = (
+            "Open bedsitter near matatu stage",
+            "Bright studio with balcony",
+            "Family 1BR flat",
+            "Spacious 2BR apartment",
+            "Shared room in quiet estate",
+            "Modern bedsitter",
+            "City studio close to shops",
+            "1BR with parking access",
+            "Affordable bedsitter",
+            "Corner 2BR unit",
+            "Compact studio",
+            "Furnished 1BR walk-up",
+            "Estate bedsitter",
+            "Airy shared room",
+            "Ground-floor 1BR",
+            "Upper 2BR with view",
+            "Simple bedsitter",
+            "Renovated studio",
+            "Quiet 1BR annex",
+            "Wide 2BR for sharers",
+            "Westlands-ready bedsitter",
+            "Kilimani studio loft",
+        )
+        for i, title_stub in enumerate(general_titles):
+            area, lat, lng = GENERAL_AREAS[i % len(GENERAL_AREAS)]
+            slug = PROPERTY_SLUGS[i % len(PROPERTY_SLUGS)]
+            rent = 11000 + (i * 1200)
+            demos.append(
+                {
+                    "title": f"[Seed] {title_stub} ({i + 1})",
+                    "description": (
+                        f"General listing in {area}. Open to all seekers."
+                    ),
+                    "property_type": types[slug],
+                    "rent_ksh": rent,
+                    "deposit_ksh": rent if i % 2 else None,
+                    "advance_ksh": 5000 if i % 3 == 0 else None,
+                    "bedrooms": BEDROOMS_BY_SLUG[slug],
+                    "is_furnished": i % 3 != 0,
+                    "utilities": UTIL_PATTERNS[i % len(UTIL_PATTERNS)],
+                    "location_text": area,
+                    "lat": lat,
+                    "lng": lng,
+                    "visibility": ListingVisibility.GENERAL,
+                    "university": None,
+                    "verification_badge": _badge_for(i, student=False),
+                    "caretaker_name": "",
+                    "caretaker_phone": "",
+                    "viewing_scheduled_at": None,
+                    "color": COLORS[(i + 3) % len(COLORS)],
+                }
+            )
+
+        # Retire legacy mixed-visibility demo titles so dashboards stay separated.
+        Listing.objects.filter(
+            poster=poster,
+            title__in=[
+                "Sunny bedsitter near UoN Main Campus",
+                "1BR flat in Kahawa Sukari (KU)",
+                "General bedsitter in Westlands",
+            ],
+        ).update(status=ListingStatus.ARCHIVED)
 
         created_count = 0
+        updated_count = 0
         for demo in demos:
+            color = demo.pop("color")
+            badge = demo.pop("verification_badge")
             listing, was_created = Listing.objects.get_or_create(
                 poster=poster,
                 title=demo["title"],
                 defaults={
                     **demo,
                     "status": ListingStatus.PUBLISHED,
-                    "verification_badge": VerificationBadge.VERIFIED_POSTER,
+                    "verification_badge": badge,
                     "published_at": timezone.now(),
                 },
             )
             if was_created:
                 created_count += 1
-                if not listing.photos.exists():
-                    photo = ListingPhoto(listing=listing, sort_order=0)
-                    photo.image.save(
-                        "demo.png",
-                        ContentFile(_demo_png_bytes()),
-                        save=True,
-                    )
+            else:
+                for key, value in demo.items():
+                    setattr(listing, key, value)
+                listing.status = ListingStatus.PUBLISHED
+                listing.verification_badge = badge
+                if not listing.published_at:
+                    listing.published_at = timezone.now()
+                listing.save()
+                updated_count += 1
+
+            if not listing.photos.exists():
+                photo = ListingPhoto(listing=listing, sort_order=0)
+                photo.image.save(
+                    f"seed-{listing.id.hex[:8]}.png",
+                    ContentFile(_demo_png_bytes(listing.title, color)),
+                    save=True,
+                )
+
+        # Retire the original single pending demo title in favour of the batch below.
+        Listing.objects.filter(
+            poster=poster,
+            title="[Seed] Pending review bedsitter",
+        ).update(status=ListingStatus.ARCHIVED)
+
+        pending_titles = (
+            "Pending bedsitter near campus",
+            "Pending quiet studio",
+            "Pending 1BR for review",
+            "Pending shared room",
+            "Pending furnished bedsitter",
+            "Pending 2BR walk-up",
+            "Pending budget studio",
+            "Pending city bedsitter",
+            "Pending estate annex",
+            "Pending loft studio",
+            "Pending corner 1BR",
+            "Pending bright bedsitter",
+            "Pending student flatshare",
+            "Pending ground-floor studio",
+            "Pending upper 2BR",
+            "Pending simple bedsitter",
+            "Pending renovated studio",
+            "Pending quiet 1BR",
+            "Pending wide shared room",
+            "Pending Westlands bedsitter",
+            "Pending Kilimani studio",
+            "Pending South B 1BR",
+            "Pending Ruiru bedsitter",
+            "Pending Thika Road studio",
+            "Pending Lavington 1BR",
+            "Pending Kasarani bedsitter",
+            "Pending Ngong Road studio",
+            "Pending Parklands 1BR",
+            "Pending Syokimau bedsitter",
+            "Pending Rongai studio",
+        )
+        pending_created_n = 0
+        for i, stub in enumerate(pending_titles):
+            slug = PROPERTY_SLUGS[i % len(PROPERTY_SLUGS)]
+            student_mode = i % 2 == 0
+            if student_mode:
+                uni, meta = unis[i % len(unis)]
+                location_text = meta["area"]
+                lat = uni.campus_lat
+                lng = uni.campus_lng
+                visibility = ListingVisibility.STUDENT
+                university = uni
+            else:
+                area, lat, lng = GENERAL_AREAS[i % len(GENERAL_AREAS)]
+                location_text = area
+                visibility = ListingVisibility.GENERAL
+                university = None
+            rent = 10000 + (i * 700)
+            title = f"[Seed] {stub} ({i + 1})"
+            pending, was_created = Listing.objects.get_or_create(
+                poster=poster,
+                title=title,
+                defaults={
+                    "description": (
+                        f"Waiting in the admin moderation queue. Demo pending "
+                        f"listing {i + 1} of {len(pending_titles)}."
+                    ),
+                    "property_type": types[slug],
+                    "rent_ksh": rent,
+                    "deposit_ksh": rent if i % 2 == 0 else None,
+                    "advance_ksh": 5000 if i % 3 == 0 else None,
+                    "bedrooms": BEDROOMS_BY_SLUG[slug],
+                    "is_furnished": i % 3 != 0,
+                    "utilities": UTIL_PATTERNS[i % len(UTIL_PATTERNS)],
+                    "location_text": location_text,
+                    "lat": lat,
+                    "lng": lng,
+                    "visibility": visibility,
+                    "university": university,
+                    "verification_badge": VerificationBadge.VERIFIED_POSTER,
+                    "status": ListingStatus.PENDING_REVIEW,
+                },
+            )
+            if was_created:
+                created_count += 1
+                pending_created_n += 1
+            else:
+                pending.status = ListingStatus.PENDING_REVIEW
+                pending.property_type = types[slug]
+                pending.rent_ksh = rent
+                pending.deposit_ksh = rent if i % 2 == 0 else None
+                pending.advance_ksh = 5000 if i % 3 == 0 else None
+                pending.bedrooms = BEDROOMS_BY_SLUG[slug]
+                pending.is_furnished = i % 3 != 0
+                pending.utilities = UTIL_PATTERNS[i % len(UTIL_PATTERNS)]
+                pending.location_text = location_text
+                pending.lat = lat
+                pending.lng = lng
+                pending.visibility = visibility
+                pending.university = university
+                pending.verification_badge = VerificationBadge.VERIFIED_POSTER
+                pending.published_at = None
+                pending.save()
+                updated_count += 1
+            if not pending.photos.exists():
+                photo = ListingPhoto(listing=pending, sort_order=0)
+                photo.image.save(
+                    f"seed-pending-{i + 1:02d}.png",
+                    ContentFile(
+                        _demo_png_bytes(pending.title, COLORS[i % len(COLORS)])
+                    ),
+                    save=True,
+                )
+
+        report_listing = (
+            Listing.objects.filter(poster=poster, status=ListingStatus.PUBLISHED)
+            .order_by("created_at")
+            .first()
+        )
+        if report_listing and not Report.objects.filter(
+            listing=report_listing,
+            reporter=seeker,
+            status=ReportStatus.OPEN,
+        ).exists():
+            Report.objects.create(
+                listing=report_listing,
+                reporter=seeker,
+                reason=ReportReason.PAY_BEFORE_VIEWING,
+                details="Demo report: poster asked for rent before a viewing.",
+                status=ReportStatus.OPEN,
+            )
+
+        student_n = Listing.objects.filter(
+            status=ListingStatus.PUBLISHED,
+            visibility=ListingVisibility.STUDENT,
+        ).count()
+        general_n = Listing.objects.filter(
+            status=ListingStatus.PUBLISHED,
+            visibility=ListingVisibility.GENERAL,
+        ).count()
+        pending_n = Listing.objects.filter(
+            status=ListingStatus.PENDING_REVIEW,
+        ).count()
+        pending_verifications = VerificationApplication.objects.filter(
+            status=VerificationStatus.PENDING,
+        ).count()
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seed complete: {len(unis)} universities, "
                 f"{PropertyType.objects.filter(is_system=True).count()} system types, "
-                f"{created_count} new published listings "
-                f"(demo poster: {poster.email} / DemoPoster123!; "
+                f"{created_count} new / {updated_count} updated listings "
+                f"(published student={student_n}, general={general_n}, "
+                f"pending={pending_n}, pending batch new={pending_created_n}, "
+                f"verification pending={pending_verifications}); "
+                f"demo poster: {poster.email} / DemoPoster123!; "
                 f"scout: {scout.email} / DemoScout123!; "
-                f"seeker: {seeker.email} / DemoSeeker123!)."
+                f"seeker: {seeker.email} / DemoSeeker123!; "
+                f"student: {student.email} / DemoStudent123!; "
+                f"admin: {admin_user.email} / DemoAdmin123!; "
+                f"pending posters: demo.poster.pending@nestfind.local / DemoPending123!, "
+                f"demo.poster.letter@nestfind.local / DemoLetter123!)."
             )
         )

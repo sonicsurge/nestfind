@@ -11,7 +11,11 @@ from apps.listings.models import (
     ReportReason,
     ReportStatus,
 )
-from apps.listings.services import move_in_total, public_pin_payload
+from apps.listings.services import (
+    build_edit_snapshot,
+    move_in_total,
+    public_pin_payload,
+)
 from apps.universities.models import University
 
 
@@ -50,6 +54,7 @@ class ListingSerializer(serializers.ModelSerializer):
     poster_id = serializers.UUIDField(read_only=True)
     move_in_total = serializers.SerializerMethodField()
     pin_precision = serializers.SerializerMethodField()
+    can_cancel_edit = serializers.SerializerMethodField()
 
     class Meta:
         model = Listing
@@ -79,6 +84,7 @@ class ListingSerializer(serializers.ModelSerializer):
             "verification_badge",
             "status",
             "rejection_reason",
+            "can_cancel_edit",
             "photos",
             "created_at",
             "updated_at",
@@ -93,6 +99,15 @@ class ListingSerializer(serializers.ModelSerializer):
         if obj.lat is None or obj.lng is None:
             return "none"
         return "exact"
+
+    def get_can_cancel_edit(self, obj: Listing) -> bool:
+        return (
+            obj.status == ListingStatus.DRAFT
+            and bool(obj.edit_snapshot)
+            and isinstance(obj.edit_snapshot, dict)
+            and obj.edit_snapshot.get("from_status")
+            in (ListingStatus.PUBLISHED, ListingStatus.ARCHIVED)
+        )
 
 
 class PublicListingSerializer(serializers.ModelSerializer):
@@ -245,6 +260,14 @@ class ListingWriteSerializer(serializers.Serializer):
     viewing_scheduled_at = serializers.DateTimeField(
         required=False, allow_null=True
     )
+    status = serializers.ChoiceField(
+        choices=[
+            ListingStatus.PUBLISHED,
+            ListingStatus.ARCHIVED,
+            ListingStatus.DRAFT,
+        ],
+        required=False,
+    )
     visibility = serializers.ChoiceField(
         choices=ListingVisibility.choices,
         required=False,
@@ -355,25 +378,82 @@ class ListingWriteSerializer(serializers.Serializer):
 
     def update(self, instance: Listing, validated_data):
         editable = instance.status in (ListingStatus.DRAFT, ListingStatus.REJECTED)
-        # Allow unlocking exact public pin on published listings via viewing_scheduled_at.
+        # Published/archived: pin unlock (viewing_scheduled_at) and offline toggle only.
         if not editable:
-            if "viewing_scheduled_at" not in self.initial_data:
-                raise serializers.ValidationError(
-                    "Only draft or rejected listings can be edited."
-                )
+            allowed = {"viewing_scheduled_at", "status"}
             other_keys = {
-                k
-                for k in self.initial_data.keys()
-                if k not in ("viewing_scheduled_at",)
+                k for k in self.initial_data.keys() if k not in allowed
             }
             if other_keys:
                 raise serializers.ValidationError(
-                    "Only viewing_scheduled_at can be updated on published listings."
+                    "Only viewing_scheduled_at and status "
+                    "(published/archived/draft) can be updated on published "
+                    "or archived listings."
                 )
-            instance.viewing_scheduled_at = validated_data.get(
-                "viewing_scheduled_at"
-            )
-            instance.save(update_fields=["viewing_scheduled_at", "updated_at"])
+            if not (
+                "viewing_scheduled_at" in self.initial_data
+                or "status" in self.initial_data
+            ):
+                raise serializers.ValidationError(
+                    "Only draft or rejected listings can be edited."
+                )
+            if instance.status not in (
+                ListingStatus.PUBLISHED,
+                ListingStatus.ARCHIVED,
+            ):
+                raise serializers.ValidationError(
+                    "Only draft or rejected listings can be edited."
+                )
+
+            update_fields = ["updated_at"]
+            if "viewing_scheduled_at" in self.initial_data:
+                instance.viewing_scheduled_at = validated_data.get(
+                    "viewing_scheduled_at"
+                )
+                update_fields.append("viewing_scheduled_at")
+            if "status" in self.initial_data:
+                next_status = validated_data.get("status")
+                allowed_next = {
+                    ListingStatus.PUBLISHED,
+                    ListingStatus.ARCHIVED,
+                    ListingStatus.DRAFT,
+                }
+                if next_status not in allowed_next:
+                    raise serializers.ValidationError(
+                        {
+                            "status": (
+                                "Published or archived listings may only move "
+                                "between published, archived, and draft."
+                            )
+                        }
+                    )
+                allowed_transitions = {
+                    (ListingStatus.PUBLISHED, ListingStatus.ARCHIVED),
+                    (ListingStatus.ARCHIVED, ListingStatus.PUBLISHED),
+                    (ListingStatus.PUBLISHED, ListingStatus.DRAFT),
+                    (ListingStatus.ARCHIVED, ListingStatus.DRAFT),
+                }
+                if instance.status == next_status:
+                    pass
+                elif (instance.status, next_status) in allowed_transitions:
+                    if (
+                        next_status == ListingStatus.DRAFT
+                        and not instance.edit_snapshot
+                    ):
+                        instance.edit_snapshot = build_edit_snapshot(instance)
+                        update_fields.append("edit_snapshot")
+                    instance.status = next_status
+                    update_fields.append("status")
+                else:
+                    raise serializers.ValidationError(
+                        {
+                            "status": (
+                                "Published or archived listings may only move "
+                                "between published, archived, and draft."
+                            )
+                        }
+                    )
+            instance.save(update_fields=update_fields)
             return instance
 
         user = self.context["request"].user

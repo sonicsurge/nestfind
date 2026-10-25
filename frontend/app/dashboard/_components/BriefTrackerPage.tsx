@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 
-import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
+import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import { RequireAuth } from "@/lib/require-auth";
 import {
   createOrRotateBriefShare,
@@ -15,7 +14,6 @@ import {
 } from "@/lib/scouts";
 import {
   BriefSummary,
-  DashboardChrome,
   PromiseBanner,
   StageLogList,
   StageStepper,
@@ -151,8 +149,6 @@ function TrackerBody({
   role: "seeker" | "student";
   briefId: string;
 }) {
-  const router = useRouter();
-  const [user, setUser] = useState<AuthUser | null>(null);
   const [brief, setBrief] = useState<ScoutBrief | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -166,62 +162,83 @@ function TrackerBody({
   }, [briefId]);
 
   useEffect(() => {
-    setUser(getStoredUser());
     void refresh();
   }, [refresh]);
 
-  async function onLogout() {
-    await logout();
-    router.push("/login");
-  }
+  const title =
+    brief?.preferred_areas?.trim() || "Housing brief";
 
   return (
-    <DashboardChrome title="Brief tracker" onLogout={() => void onLogout()}>
-      <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-        Live progress for your scout-assisted search.
-      </p>
-      {user ? (
-        <p className="mt-4 font-[family-name:var(--font-sans)] text-sm">
-          Signed in as <strong>{user.email}</strong>
-        </p>
-      ) : null}
-      <PromiseBanner />
-      {error ? (
-        <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
-          {error}
-        </p>
-      ) : null}
-      {brief ? (
-        <>
-          <StageStepper current={brief.current_stage} />
-          <BriefSummary brief={brief} />
-          <ParentSharePanel briefId={brief.id} />
-          <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
-            Scout notes
-          </h2>
-          <StageLogList brief={brief} />
-        </>
-      ) : !error ? (
-        <p className="mt-6 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-          Loading…
-        </p>
-      ) : null}
-      <div className="mt-10 flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          className="rounded border border-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]"
-        >
-          Refresh
-        </button>
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader />
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
         <Link
-          href={`/dashboard/${role}`}
-          className="rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-white"
+          href="/"
+          className="inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
-          Back to dashboard
+          Browse house listings by myself
         </Link>
-      </div>
-    </DashboardChrome>
+
+        <h1 className="mt-8 font-[family-name:var(--font-display)] text-3xl tracking-tight text-[var(--foreground)] sm:text-4xl">
+          {title}
+        </h1>
+        <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+          Live progress for your scout-assisted search.
+        </p>
+
+        <PromiseBanner />
+        {error ? (
+          <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
+            {error}
+          </p>
+        ) : null}
+        {brief ? (
+          <>
+            <StageStepper current={brief.current_stage} />
+            <BriefSummary brief={brief} />
+            <ParentSharePanel briefId={brief.id} />
+            <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
+              Scout notes
+            </h2>
+            <StageLogList
+              brief={brief}
+              chatHref={
+                brief.assigned_scout
+                  ? `/dashboard/${role}/briefs/${brief.id}/chat`
+                  : undefined
+              }
+            />
+            {brief.assigned_scout ? (
+              <Link
+                href={`/dashboard/${role}/briefs/${brief.id}/chat`}
+                className="mt-4 inline-flex rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-white"
+              >
+                Chat with scout
+              </Link>
+            ) : null}
+          </>
+        ) : !error ? (
+          <p className="mt-6 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+            Loading…
+          </p>
+        ) : null}
+        <div className="mt-10 flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="rounded border border-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]"
+          >
+            Refresh
+          </button>
+          <Link
+            href={`/dashboard/${role}`}
+            className="rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-white"
+          >
+            Back to dashboard
+          </Link>
+        </div>
+      </main>
+    </div>
   );
 }
 

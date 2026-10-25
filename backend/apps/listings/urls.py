@@ -1,6 +1,7 @@
 from django.urls import path
 
 from apps.listings.views import (
+    PosterListingCancelEditView,
     PosterListingDetailView,
     PosterListingListCreateView,
     PosterListingPhotoView,
@@ -23,5 +24,10 @@ urlpatterns = [
         "<uuid:listing_id>/submit/",
         PosterListingSubmitView.as_view(),
         name="poster-listings-submit",
+    ),
+    path(
+        "<uuid:listing_id>/cancel-edit/",
+        PosterListingCancelEditView.as_view(),
+        name="poster-listings-cancel-edit",
     ),
 ]

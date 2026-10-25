@@ -1,7 +1,5 @@
+import { apiUrl } from "@/lib/api";
 import { formatApiError, getAccessToken } from "@/lib/auth";
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
 
 export type VerificationStatusPayload = {
   application_id: string | null;
@@ -36,7 +34,7 @@ function authHeaders(): HeadersInit {
 }
 
 export async function fetchVerificationStatus(): Promise<VerificationStatusPayload> {
-  const res = await fetch(`${API_BASE}/api/v1/poster/verification/status/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/verification/status/`), {
     headers: authHeaders(),
   });
   const body = await parseJson(res);
@@ -59,7 +57,7 @@ export async function applyVerification(input: {
   if (input.approvalLetter) {
     fd.append("approval_letter", input.approvalLetter);
   }
-  const res = await fetch(`${API_BASE}/api/v1/poster/verification/apply/`, {
+  const res = await fetch(apiUrl(`/api/v1/poster/verification/apply/`), {
     method: "POST",
     headers: authHeaders(),
     body: fd,
@@ -73,4 +71,95 @@ export async function applyVerification(input: {
     status: string;
     has_approval_letter: boolean;
   };
+}
+
+export type AdminVerificationApplication = {
+  id: string;
+  poster_email: string;
+  status: "pending" | "approved" | "rejected";
+  has_approval_letter: boolean;
+  has_id_front: boolean;
+  has_id_back: boolean;
+  has_selfie: boolean;
+  notes?: string;
+  reviewed_by_email?: string | null;
+  reviewed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type VerificationVaultField =
+  | "id_front"
+  | "id_back"
+  | "selfie"
+  | "approval_letter";
+
+export async function listPendingVerifications(): Promise<
+  AdminVerificationApplication[]
+> {
+  const res = await fetch(apiUrl(`/api/v1/admin/verification/pending/`), {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not load verification queue."));
+  }
+  return body as unknown as AdminVerificationApplication[];
+}
+
+export async function getAdminVerification(
+  id: string,
+): Promise<AdminVerificationApplication> {
+  const res = await fetch(apiUrl(`/api/v1/admin/verification/${id}/`), {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not load application."));
+  }
+  return body as unknown as AdminVerificationApplication;
+}
+
+export async function fetchVerificationFileBlob(
+  id: string,
+  field: VerificationVaultField,
+): Promise<Blob> {
+  const res = await fetch(
+    apiUrl(`/api/v1/admin/verification/${id}/files/${field}/`),
+    { headers: authHeaders() },
+  );
+  if (!res.ok) {
+    throw new Error("Could not load document.");
+  }
+  return res.blob();
+}
+
+export async function approveVerification(
+  id: string,
+): Promise<AdminVerificationApplication> {
+  const res = await fetch(apiUrl(`/api/v1/admin/verification/${id}/approve/`), {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not approve application."));
+  }
+  return body as unknown as AdminVerificationApplication;
+}
+
+export async function rejectVerification(
+  id: string,
+  notes: string,
+): Promise<AdminVerificationApplication> {
+  const res = await fetch(apiUrl(`/api/v1/admin/verification/${id}/reject/`), {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ notes }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not reject application."));
+  }
+  return body as unknown as AdminVerificationApplication;
 }

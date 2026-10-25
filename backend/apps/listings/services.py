@@ -4,11 +4,14 @@ from decimal import ROUND_FLOOR, Decimal, InvalidOperation
 
 from django.db.models import QuerySet
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from apps.listings.models import (
     Listing,
+    ListingPhoto,
     ListingStatus,
     ListingVisibility,
+    PropertyType,
     Report,
     ReportStatus,
     VerificationBadge,
@@ -24,12 +27,139 @@ def snapshot_verification_badge(user) -> str:
     return VerificationBadge.NONE
 
 
+def build_edit_snapshot(listing: Listing) -> dict:
+    """Capture fields + photo storage names before withdraw-to-draft."""
+    return {
+        "from_status": listing.status,
+        "fields": {
+            "title": listing.title,
+            "description": listing.description,
+            "property_type_id": str(listing.property_type_id),
+            "rent_ksh": listing.rent_ksh,
+            "deposit_ksh": listing.deposit_ksh,
+            "advance_ksh": listing.advance_ksh,
+            "bedrooms": listing.bedrooms,
+            "is_furnished": listing.is_furnished,
+            "utilities": listing.utilities or {},
+            "location_text": listing.location_text,
+            "lat": str(listing.lat) if listing.lat is not None else None,
+            "lng": str(listing.lng) if listing.lng is not None else None,
+            "caretaker_name": listing.caretaker_name,
+            "caretaker_phone": listing.caretaker_phone,
+            "viewing_scheduled_at": (
+                listing.viewing_scheduled_at.isoformat()
+                if listing.viewing_scheduled_at
+                else None
+            ),
+            "visibility": listing.visibility,
+            "university_id": (
+                str(listing.university_id) if listing.university_id else None
+            ),
+        },
+        "photos": [
+            {"image": photo.image.name, "sort_order": photo.sort_order}
+            for photo in listing.photos.all()
+            if photo.image
+        ],
+    }
+
+
+def _restore_photos_from_snapshot(listing: Listing, photo_snaps: list) -> None:
+    desired = [
+        (entry.get("image") or "", int(entry.get("sort_order") or 0))
+        for entry in (photo_snaps or [])
+        if entry.get("image")
+    ]
+    desired_names = {name for name, _ in desired}
+    for photo in list(listing.photos.all()):
+        name = photo.image.name if photo.image else ""
+        if name not in desired_names:
+            photo.delete()
+    existing = {
+        photo.image.name: photo
+        for photo in listing.photos.all()
+        if photo.image
+    }
+    for name, sort_order in desired:
+        photo = existing.get(name)
+        if photo is not None:
+            if photo.sort_order != sort_order:
+                photo.sort_order = sort_order
+                photo.save(update_fields=["sort_order"])
+            continue
+        restored = ListingPhoto(listing=listing, sort_order=sort_order)
+        restored.image.name = name
+        restored.save()
+
+
+def cancel_listing_edit(listing: Listing) -> Listing:
+    """Restore pre-edit snapshot and prior published/archived status."""
+    if listing.status != ListingStatus.DRAFT:
+        raise ValueError("Only draft listings can cancel an edit.")
+    snapshot = listing.edit_snapshot
+    if not snapshot or not isinstance(snapshot, dict):
+        raise ValueError("This listing has no cancelable edit session.")
+    from_status = snapshot.get("from_status")
+    if from_status not in (ListingStatus.PUBLISHED, ListingStatus.ARCHIVED):
+        raise ValueError("Invalid edit snapshot.")
+    fields = snapshot.get("fields") or {}
+    property_type_id = fields.get("property_type_id")
+    if not property_type_id:
+        raise ValueError("Invalid edit snapshot.")
+    try:
+        property_type = PropertyType.objects.get(pk=property_type_id)
+    except PropertyType.DoesNotExist as exc:
+        raise ValueError("Property type from snapshot no longer exists.") from exc
+
+    university = None
+    university_id = fields.get("university_id")
+    if university_id:
+        try:
+            university = University.objects.get(pk=university_id)
+        except University.DoesNotExist as exc:
+            raise ValueError("University from snapshot no longer exists.") from exc
+
+    viewing_raw = fields.get("viewing_scheduled_at")
+    viewing_scheduled_at = parse_datetime(viewing_raw) if viewing_raw else None
+
+    listing.title = fields.get("title") or listing.title
+    listing.description = fields.get("description") or ""
+    listing.property_type = property_type
+    listing.rent_ksh = int(fields.get("rent_ksh") or listing.rent_ksh)
+    listing.deposit_ksh = fields.get("deposit_ksh")
+    listing.advance_ksh = fields.get("advance_ksh")
+    listing.bedrooms = int(fields.get("bedrooms") or 0)
+    listing.is_furnished = bool(fields.get("is_furnished"))
+    listing.utilities = fields.get("utilities") or {}
+    listing.location_text = fields.get("location_text") or listing.location_text
+    listing.lat = fields.get("lat")
+    listing.lng = fields.get("lng")
+    listing.caretaker_name = fields.get("caretaker_name") or ""
+    listing.caretaker_phone = fields.get("caretaker_phone") or ""
+    listing.viewing_scheduled_at = viewing_scheduled_at
+    listing.visibility = fields.get("visibility") or listing.visibility
+    listing.university = university
+    listing.status = from_status
+    listing.edit_snapshot = None
+    listing.save()
+    _restore_photos_from_snapshot(listing, snapshot.get("photos") or [])
+    return listing
+
+
 def submit_listing(listing: Listing) -> Listing:
     if listing.status not in (ListingStatus.DRAFT, ListingStatus.REJECTED):
         raise ValueError("Only draft or rejected listings can be submitted.")
     listing.status = ListingStatus.PENDING_REVIEW
     listing.rejection_reason = ""
-    listing.save(update_fields=["status", "rejection_reason", "updated_at"])
+    listing.edit_snapshot = None
+    listing.save(
+        update_fields=[
+            "status",
+            "rejection_reason",
+            "edit_snapshot",
+            "updated_at",
+        ]
+    )
     return listing
 
 

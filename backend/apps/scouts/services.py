@@ -1,10 +1,12 @@
 import secrets
+import uuid
 from datetime import timedelta
 
 from django.conf import settings
 from django.utils import timezone
 
 from apps.accounts.models import Role
+from apps.listings.models import Listing, ListingStatus
 from apps.scouts.emails import (
     send_brief_submitted_email,
     send_scout_assigned_email,
@@ -14,6 +16,54 @@ from apps.scouts.models import STAGE_ORDER, ScoutBrief, ScoutStage, ScoutStageLo
 
 # ADR-008: parent/guardian share links expire after 30 days.
 SHARE_EXPIRY_DAYS = 30
+
+# Boolean must-haves safe to show on the public guardian share projection.
+PUBLIC_MUST_HAVE_KEYS = ("wifi", "furnished", "parking")
+
+
+def sanitize_public_must_haves(must_haves) -> dict:
+    """Keep only client-facing boolean flags; drop listing ids and mode."""
+    if not isinstance(must_haves, dict):
+        return {}
+    return {
+        key: True
+        for key in PUBLIC_MUST_HAVE_KEYS
+        if must_haves.get(key) is True
+    }
+
+
+def linked_listing_payload(must_haves, request=None) -> dict | None:
+    """Resolve cover + title from must_haves.listing_id for a published listing."""
+    if not isinstance(must_haves, dict):
+        return None
+    raw_id = must_haves.get("listing_id")
+    if not raw_id:
+        return None
+    try:
+        listing_uuid = uuid.UUID(str(raw_id))
+    except (TypeError, ValueError):
+        return None
+    listing = (
+        Listing.objects.filter(pk=listing_uuid, status=ListingStatus.PUBLISHED)
+        .prefetch_related("photos")
+        .first()
+    )
+    if listing is None:
+        return None
+    title = must_haves.get("listing_title")
+    if not isinstance(title, str) or not title.strip():
+        title = listing.title
+    else:
+        title = title.strip()
+    cover_url = None
+    photo = listing.photos.order_by("sort_order", "uploaded_at").first()
+    if photo is not None and photo.image:
+        url = photo.image.url
+        if request is not None:
+            cover_url = request.build_absolute_uri(url)
+        else:
+            cover_url = url
+    return {"title": title, "cover_url": cover_url}
 
 
 def create_or_rotate_share(brief: ScoutBrief) -> ScoutBrief:

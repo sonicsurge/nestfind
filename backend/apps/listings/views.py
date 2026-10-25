@@ -28,6 +28,7 @@ from apps.listings.serializers import (
 )
 from apps.listings.services import (
     approve_listing,
+    cancel_listing_edit,
     filter_public_listings,
     paginate_queryset,
     reject_listing,
@@ -282,6 +283,36 @@ class PosterListingSubmitView(APIView):
         return Response(serialize_listing(listing, request))
 
 
+class PosterListingCancelEditView(APIView):
+    permission_classes = [IsAuthenticated, IsPoster]
+
+    def post(self, request, listing_id):
+        try:
+            listing = (
+                Listing.objects.select_related("property_type", "university")
+                .prefetch_related("photos")
+                .get(pk=listing_id, poster=request.user)
+            )
+        except Listing.DoesNotExist:
+            return Response(
+                {"detail": "Listing not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        try:
+            listing = cancel_listing_edit(listing)
+        except ValueError as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        listing = (
+            Listing.objects.select_related("property_type", "university")
+            .prefetch_related("photos")
+            .get(pk=listing.pk)
+        )
+        return Response(serialize_listing(listing, request))
+
+
 class AdminPendingListingListView(APIView):
     permission_classes = [IsAdminUser]
 
@@ -294,6 +325,26 @@ class AdminPendingListingListView(APIView):
         return Response(
             ListingSerializer(qs, many=True, context={"request": request}).data
         )
+
+
+class AdminListingDetailView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request, listing_id):
+        try:
+            listing = (
+                Listing.objects.select_related(
+                    "property_type", "university", "poster"
+                )
+                .prefetch_related("photos")
+                .get(pk=listing_id)
+            )
+        except Listing.DoesNotExist:
+            return Response(
+                {"detail": "Listing not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(serialize_listing(listing, request))
 
 
 class AdminListingApproveView(APIView):

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { LinkedListingBlock } from "@/app/dashboard/_components/ScoutUi";
 import {
   PROMISE_BANNER,
   SCOUT_STAGES,
@@ -11,6 +12,12 @@ import {
   type PublicBriefShare,
   type ScoutStage,
 } from "@/lib/scouts";
+
+const HIDDEN_MUST_HAVE_KEYS = new Set([
+  "listing_id",
+  "listing_title",
+  "mode",
+]);
 
 function stageLabel(stage: ScoutStage): string {
   return SCOUT_STAGES.find((s) => s.id === stage)?.label ?? stage;
@@ -45,12 +52,15 @@ export default function PublicBriefSharePage() {
 
   if (error) {
     return (
-      <main className="mx-auto max-w-lg px-4 py-16 font-[family-name:var(--font-sans)]">
+      <main className="mx-auto w-full min-h-full max-w-3xl px-4 py-12 font-[family-name:var(--font-sans)] sm:px-6 lg:py-16">
         <p className="text-red-700">{error}</p>
         <p className="mt-4 text-sm text-[var(--muted)]">
           Ask the Nestfind client for a new share link if you still need access.
         </p>
-        <Link href="/" className="mt-6 inline-block text-[var(--accent)]">
+        <Link
+          href="/"
+          className="mt-6 inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
           Back to Nestfind
         </Link>
       </main>
@@ -59,22 +69,24 @@ export default function PublicBriefSharePage() {
 
   if (!data) {
     return (
-      <main className="mx-auto max-w-lg px-4 py-16 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+      <main className="mx-auto w-full min-h-full max-w-3xl px-4 py-12 font-[family-name:var(--font-sans)] text-[var(--muted)] sm:px-6 lg:py-16">
         Loading shared brief…
       </main>
     );
   }
 
   const mustHaveEntries = Object.entries(data.must_haves || {}).filter(
-    ([, v]) => v != null && v !== false && v !== "",
+    ([key, v]) =>
+      !HIDDEN_MUST_HAVE_KEYS.has(key) && v != null && v !== false && v !== "",
   );
+  const linked = data.linked_listing;
 
   return (
-    <main className="mx-auto max-w-lg px-4 py-12 font-[family-name:var(--font-sans)]">
+    <main className="mx-auto w-full min-h-full max-w-3xl px-4 py-12 font-[family-name:var(--font-sans)] sm:px-6 lg:py-16">
       <p className="text-xs uppercase tracking-wide text-[var(--muted)]">
         Shared housing brief
       </p>
-      <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl text-[var(--foreground)]">
+      <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl tracking-tight text-[var(--foreground)]">
         Parent / guardian view
       </h1>
       <p className="mt-3 text-sm text-[var(--muted)]">
@@ -101,6 +113,12 @@ export default function PublicBriefSharePage() {
         <h2 className="font-[family-name:var(--font-display)] text-xl">
           Brief summary
         </h2>
+        {linked ? (
+          <LinkedListingBlock
+            title={linked.title}
+            coverUrl={linked.cover_url}
+          />
+        ) : null}
         <p>
           Budget:{" "}
           <strong>

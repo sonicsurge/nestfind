@@ -287,6 +287,201 @@ class TestListingsFlow:
         assert unlock.status_code == status.HTTP_200_OK
         assert unlock.data["viewing_scheduled_at"] is not None
 
+        offline = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"status": ListingStatus.ARCHIVED},
+            format="json",
+        )
+        assert offline.status_code == status.HTTP_200_OK
+        assert offline.data["status"] == ListingStatus.ARCHIVED
+        assert offline.data["viewing_scheduled_at"] is not None
+
+        public = api_client.get(reverse("public-listings-list"))
+        assert public.status_code == status.HTTP_200_OK
+        assert all(row["id"] != listing_id for row in public.data["results"])
+
+        restore = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"status": ListingStatus.PUBLISHED},
+            format="json",
+        )
+        assert restore.status_code == status.HTTP_200_OK
+        assert restore.data["status"] == ListingStatus.PUBLISHED
+        assert restore.data["viewing_scheduled_at"] is not None
+
+        public_again = api_client.get(reverse("public-listings-list"))
+        assert any(row["id"] == listing_id for row in public_again.data["results"])
+
+        private_pin = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"viewing_scheduled_at": None},
+            format="json",
+        )
+        assert private_pin.status_code == status.HTTP_200_OK
+        assert private_pin.data["viewing_scheduled_at"] is None
+
+        withdraw = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"status": ListingStatus.DRAFT},
+            format="json",
+        )
+        assert withdraw.status_code == status.HTTP_200_OK
+        assert withdraw.data["status"] == ListingStatus.DRAFT
+        assert withdraw.data["can_cancel_edit"] is True
+        public_after_withdraw = api_client.get(reverse("public-listings-list"))
+        assert all(
+            row["id"] != listing_id
+            for row in public_after_withdraw.data["results"]
+        )
+        retitle = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"title": "Edited after withdraw"},
+            format="json",
+        )
+        assert retitle.status_code == status.HTTP_200_OK
+        assert retitle.data["title"] == "Edited after withdraw"
+
+
+@pytest.mark.django_db
+class TestCancelEdit:
+    def _publish(self, api_client, verified_poster, property_type, staff, **extra):
+        data = _create_draft(
+            api_client, verified_poster, property_type, **extra
+        )
+        listing_id = data["id"]
+        api_client.post(
+            reverse("poster-listings-submit", kwargs={"listing_id": listing_id})
+        )
+        _auth_as(api_client, staff)
+        api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id})
+        )
+        _auth_as(api_client, verified_poster)
+        return listing_id
+
+    def test_cancel_restores_published_title_and_browse(
+        self, api_client, verified_poster, property_type, staff
+    ):
+        data = _create_draft(
+            api_client, verified_poster, property_type, title="Original title"
+        )
+        listing_id = data["id"]
+        upload = api_client.post(
+            reverse("poster-listings-photos", kwargs={"listing_id": listing_id}),
+            {"image": _png("keep.png")},
+            format="multipart",
+        )
+        assert upload.status_code == status.HTTP_201_CREATED
+        original_photo_url = upload.data["url"]
+        api_client.post(
+            reverse("poster-listings-submit", kwargs={"listing_id": listing_id})
+        )
+        _auth_as(api_client, staff)
+        api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id})
+        )
+        _auth_as(api_client, verified_poster)
+
+        withdraw = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"status": ListingStatus.DRAFT},
+            format="json",
+        )
+        assert withdraw.status_code == status.HTTP_200_OK
+        assert withdraw.data["can_cancel_edit"] is True
+
+        retitle = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"title": "Edited after withdraw"},
+            format="json",
+        )
+        assert retitle.data["title"] == "Edited after withdraw"
+
+        new_photo = api_client.post(
+            reverse("poster-listings-photos", kwargs={"listing_id": listing_id}),
+            {"image": _png("new.png")},
+            format="multipart",
+        )
+        assert new_photo.status_code == status.HTTP_201_CREATED
+
+        cancel = api_client.post(
+            reverse(
+                "poster-listings-cancel-edit", kwargs={"listing_id": listing_id}
+            )
+        )
+        assert cancel.status_code == status.HTTP_200_OK, cancel.data
+        assert cancel.data["status"] == ListingStatus.PUBLISHED
+        assert cancel.data["title"] == "Original title"
+        assert cancel.data["can_cancel_edit"] is False
+        assert len(cancel.data["photos"]) == 1
+        assert cancel.data["photos"][0]["url"] == original_photo_url
+
+        public = api_client.get(reverse("public-listings-list"))
+        assert any(row["id"] == listing_id for row in public.data["results"])
+
+    def test_cancel_from_archived_stays_offline(
+        self, api_client, verified_poster, property_type, staff
+    ):
+        listing_id = self._publish(
+            api_client, verified_poster, property_type, staff
+        )
+        api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"status": ListingStatus.ARCHIVED},
+            format="json",
+        )
+        withdraw = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"status": ListingStatus.DRAFT},
+            format="json",
+        )
+        assert withdraw.data["can_cancel_edit"] is True
+        cancel = api_client.post(
+            reverse(
+                "poster-listings-cancel-edit", kwargs={"listing_id": listing_id}
+            )
+        )
+        assert cancel.status_code == status.HTTP_200_OK
+        assert cancel.data["status"] == ListingStatus.ARCHIVED
+        public = api_client.get(reverse("public-listings-list"))
+        assert all(row["id"] != listing_id for row in public.data["results"])
+
+    def test_cancel_without_snapshot_fails(
+        self, api_client, verified_poster, property_type
+    ):
+        data = _create_draft(api_client, verified_poster, property_type)
+        cancel = api_client.post(
+            reverse(
+                "poster-listings-cancel-edit",
+                kwargs={"listing_id": data["id"]},
+            )
+        )
+        assert cancel.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_submit_clears_snapshot_then_cancel_fails(
+        self, api_client, verified_poster, property_type, staff
+    ):
+        listing_id = self._publish(
+            api_client, verified_poster, property_type, staff
+        )
+        api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"status": ListingStatus.DRAFT},
+            format="json",
+        )
+        submit = api_client.post(
+            reverse("poster-listings-submit", kwargs={"listing_id": listing_id})
+        )
+        assert submit.status_code == status.HTTP_200_OK
+        assert submit.data["status"] == ListingStatus.PENDING_REVIEW
+        assert submit.data["can_cancel_edit"] is False
+        cancel = api_client.post(
+            reverse(
+                "poster-listings-cancel-edit", kwargs={"listing_id": listing_id}
+            )
+        )
+        assert cancel.status_code == status.HTTP_400_BAD_REQUEST
+
 
 @pytest.mark.django_db
 class TestSeedDemo:
