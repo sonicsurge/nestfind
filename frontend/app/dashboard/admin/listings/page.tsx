@@ -2,26 +2,22 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 
-import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
+import { ListingCard } from "@/app/(public)/_components/ListingCard";
+import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
+import { getStoredUser, type AuthUser } from "@/lib/auth";
 import {
-  approveListing,
   listPendingListings,
-  rejectListing,
+  statusLabel,
   type Listing,
 } from "@/lib/listings";
 import { RequireAuth } from "@/lib/require-auth";
-import { DashboardChrome, PromiseBanner } from "../../_components/ScoutUi";
 import { AdminNav } from "../_components/AdminNav";
 
 function AdminListingsBody() {
-  const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [pending, setPending] = useState<Listing[]>([]);
-  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setError(null);
@@ -37,128 +33,55 @@ function AdminListingsBody() {
     void refresh();
   }, [refresh]);
 
-  async function onLogout() {
-    await logout();
-    router.push("/login");
-  }
-
-  async function onApprove(id: string) {
-    setError(null);
-    setMessage(null);
-    try {
-      await approveListing(id);
-      setMessage("Listing approved and published.");
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Approve failed.");
-    }
-  }
-
-  async function onReject(id: string) {
-    const reason = (rejectReasons[id] ?? "").trim();
-    if (reason.length < 3) {
-      setError("Rejection reason must be at least 3 characters.");
-      return;
-    }
-    setError(null);
-    setMessage(null);
-    try {
-      await rejectListing(id, reason);
-      setMessage("Listing rejected.");
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Reject failed.");
-    }
-  }
-
   return (
-    <DashboardChrome title="Admin — listing moderation" onLogout={() => void onLogout()}>
-      <AdminNav />
-      <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-        Approve or reject listings waiting for review.
-      </p>
-      {user ? (
-        <p className="mt-4 font-[family-name:var(--font-sans)] text-sm">
-          Signed in as <strong>{user.email}</strong>
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader />
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 pb-12 pt-8 sm:px-6">
+        <h1 className="font-[family-name:var(--font-display)] text-3xl tracking-tight text-[var(--foreground)]">
+          Admin — listing moderation
+        </h1>
+        <AdminNav />
+        <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+          Open a listing to preview how it will look, then approve or reject.
         </p>
-      ) : null}
-      <PromiseBanner audience="scout" />
-      {error ? (
-        <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
-          {error}
-        </p>
-      ) : null}
-      {message ? (
-        <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]">
-          {message}
-        </p>
-      ) : null}
+        {user ? (
+          <p className="mt-4 font-[family-name:var(--font-sans)] text-sm">
+            Signed in as <strong>{user.email}</strong>
+          </p>
+        ) : null}
+        {error ? (
+          <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
+            {error}
+          </p>
+        ) : null}
 
-      <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
-        Pending queue
-      </h2>
-      {pending.length === 0 ? (
-        <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
-          No listings pending review.
-        </p>
-      ) : (
-        <ul className="mt-4 space-y-4 font-[family-name:var(--font-sans)] text-sm">
-          {pending.map((listing) => (
-            <li
-              key={listing.id}
-              className="rounded border border-[var(--muted)]/25 px-4 py-3"
-            >
-              <p>
-                <strong>{listing.title}</strong>
-              </p>
-              <p className="mt-1 text-[var(--muted)]">
-                KSh {listing.rent_ksh.toLocaleString()} · {listing.location_text} ·{" "}
-                {listing.property_type?.name ?? "Type n/a"}
-              </p>
-              <p className="mt-1 text-[var(--muted)]">
-                {listing.photos.length} photo
-                {listing.photos.length === 1 ? "" : "s"}
-              </p>
-              <div className="mt-3 flex flex-wrap items-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => void onApprove(listing.id)}
-                  className="rounded bg-[var(--accent)] px-3 py-1 text-white"
-                >
-                  Approve
-                </button>
-                <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                  <span className="text-xs text-[var(--muted)]">Reject reason</span>
-                  <input
-                    className="rounded border border-[var(--muted)]/30 bg-transparent px-2 py-1"
-                    value={rejectReasons[listing.id] ?? ""}
-                    onChange={(e) =>
-                      setRejectReasons((prev) => ({
-                        ...prev,
-                        [listing.id]: e.target.value,
-                      }))
-                    }
-                    placeholder="Why reject?"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => void onReject(listing.id)}
-                  className="rounded border border-red-700 px-3 py-1 text-red-700"
-                >
-                  Reject
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="mt-10 font-[family-name:var(--font-sans)] text-sm">
-        <Link href="/" className="text-[var(--accent)] underline">
-          Home
+        <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
+          Pending queue
+        </h2>
+        {pending.length === 0 ? (
+          <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+            No listings pending review.
+          </p>
+        ) : (
+          <ul className="mt-8 grid grid-cols-1 gap-4">
+            {pending.map((listing) => (
+              <ListingCard
+                key={listing.id}
+                listing={listing}
+                href={`/dashboard/admin/listings/${listing.id}`}
+                statusText={statusLabel(listing.status)}
+              />
+            ))}
+          </ul>
+        )}
+        <Link
+          href="/"
+          className="mt-10 inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
+          Browse house listings by myself
         </Link>
-      </p>
-    </DashboardChrome>
+      </main>
+    </div>
   );
 }
 

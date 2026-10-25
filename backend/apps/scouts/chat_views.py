@@ -75,6 +75,8 @@ class BriefChatView(APIView):
                     kind=data["kind"],
                     body=data.get("body") or "",
                     reply_to_id=data.get("reply_to"),
+                    quote_body=data.get("quote_body") or "",
+                    quote_from=data.get("quote_from") or "",
                 )
             except ValidationError as exc:
                 return Response(
@@ -99,6 +101,8 @@ class BriefChatView(APIView):
                     lng=data.get("lng"),
                     label=data.get("location_label") or data.get("body") or "",
                     reply_to_id=data.get("reply_to"),
+                    quote_body=data.get("quote_body") or "",
+                    quote_from=data.get("quote_from") or "",
                 )
             else:
                 message = post_text_message(
@@ -106,6 +110,8 @@ class BriefChatView(APIView):
                     sender=request.user,
                     body=data.get("body") or "",
                     reply_to_id=data.get("reply_to"),
+                    quote_body=data.get("quote_body") or "",
+                    quote_from=data.get("quote_from") or "",
                 )
         except ValidationError as exc:
             return Response(

@@ -327,6 +327,26 @@ class AdminPendingListingListView(APIView):
         )
 
 
+class AdminListingDetailView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request, listing_id):
+        try:
+            listing = (
+                Listing.objects.select_related(
+                    "property_type", "university", "poster"
+                )
+                .prefetch_related("photos")
+                .get(pk=listing_id)
+            )
+        except Listing.DoesNotExist:
+            return Response(
+                {"detail": "Listing not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(serialize_listing(listing, request))
+
+
 class AdminListingApproveView(APIView):
     permission_classes = [IsAdminUser]
 

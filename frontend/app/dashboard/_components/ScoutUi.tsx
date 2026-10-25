@@ -150,10 +150,15 @@ export function StageLogList({
     <ul className="mt-6 space-y-3 font-[family-name:var(--font-sans)] text-sm">
       {[...brief.stage_logs].reverse().map((log) => {
         const quote = (log.notes || "").trim();
-        const replyHref =
-          canChat && quote
-            ? `${chatHref}?quote=${encodeURIComponent(quote.slice(0, 400))}`
-            : chatHref;
+        const quoteFrom = (log.updated_by_email || "").trim();
+        let replyHref = chatHref;
+        if (canChat && quote && chatHref) {
+          const params = new URLSearchParams({
+            quote: quote.slice(0, 400),
+          });
+          if (quoteFrom) params.set("quoteFrom", quoteFrom);
+          replyHref = `${chatHref}?${params.toString()}`;
+        }
         return (
           <li key={log.id} className="border-b border-[var(--muted)]/20 pb-3">
             <p className="text-xs text-[var(--muted)]">

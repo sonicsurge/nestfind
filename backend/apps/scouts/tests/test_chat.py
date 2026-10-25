@@ -119,6 +119,19 @@ class TestBriefChat:
         assert reply.status_code == status.HTTP_201_CREATED
         assert reply.data["reply_to"]["id"] == first_id
 
+        stage_note_reply = api_client.post(
+            url,
+            {
+                "body": "About the brief note",
+                "quote_body": "Housing brief submitted.",
+                "quote_from": seeker.email,
+            },
+            format="json",
+        )
+        assert stage_note_reply.status_code == status.HTTP_201_CREATED
+        assert stage_note_reply.data["reply_to"]["body"] == "Housing brief submitted."
+        assert stage_note_reply.data["reply_to"]["sender_email"] == seeker.email
+
         loc = api_client.post(
             url,
             {

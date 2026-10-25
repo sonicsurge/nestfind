@@ -68,6 +68,8 @@ export async function sendChatText(
   input: {
     body: string;
     reply_to?: string | null;
+    quote_body?: string | null;
+    quote_from?: string | null;
     kind?: "text" | "location";
     lat?: string | number | null;
     lng?: string | number | null;
@@ -93,6 +95,8 @@ export async function sendChatAttachment(
     file: File;
     body?: string;
     reply_to?: string | null;
+    quote_body?: string | null;
+    quote_from?: string | null;
   },
 ): Promise<ChatMessage> {
   const token = getAccessToken();
@@ -102,6 +106,8 @@ export async function sendChatAttachment(
   form.append("file", input.file);
   if (input.body) form.append("body", input.body);
   if (input.reply_to) form.append("reply_to", input.reply_to);
+  if (input.quote_body) form.append("quote_body", input.quote_body);
+  if (input.quote_from) form.append("quote_from", input.quote_from);
   const res = await fetch(apiUrl(`/api/v1/briefs/${briefId}/chat/`), {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },

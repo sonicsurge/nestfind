@@ -79,6 +79,8 @@ def post_text_message(
     sender,
     body: str,
     reply_to_id=None,
+    quote_body: str = "",
+    quote_from: str = "",
 ) -> ChatMessage:
     text = (body or "").strip()
     if not text:
@@ -90,6 +92,8 @@ def post_text_message(
         kind=ChatMessageKind.TEXT,
         body=text,
         reply_to=reply,
+        quote_body=(quote_body or "").strip() if reply is None else "",
+        quote_from=(quote_from or "").strip() if reply is None else "",
     )
 
 
@@ -101,6 +105,8 @@ def post_location_message(
     lng,
     label: str = "",
     reply_to_id=None,
+    quote_body: str = "",
+    quote_from: str = "",
 ) -> ChatMessage:
     if lat is None or lng is None:
         raise ValidationError("lat and lng are required for location messages.")
@@ -114,6 +120,8 @@ def post_location_message(
         lat=lat,
         lng=lng,
         reply_to=reply,
+        quote_body=(quote_body or "").strip() if reply is None else "",
+        quote_from=(quote_from or "").strip() if reply is None else "",
     )
 
 
@@ -125,6 +133,8 @@ def post_attachment_message(
     kind: str,
     body: str = "",
     reply_to_id=None,
+    quote_body: str = "",
+    quote_from: str = "",
 ) -> ChatMessage:
     if kind not in (ChatMessageKind.IMAGE, ChatMessageKind.FILE):
         raise ValidationError("Attachment kind must be image or file.")
@@ -146,4 +156,6 @@ def post_attachment_message(
         body=(body or "").strip() or (getattr(upload, "name", "") or "attachment"),
         attachment=upload,
         reply_to=reply,
+        quote_body=(quote_body or "").strip() if reply is None else "",
+        quote_from=(quote_from or "").strip() if reply is None else "",
     )

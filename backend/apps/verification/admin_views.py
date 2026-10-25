@@ -1,0 +1,129 @@
+import mimetypes
+
+from django.http import FileResponse
+from rest_framework import status
+from rest_framework.permissions import IsAdminUser
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.verification.admin_serializers import (
+    AdminVerificationDetailSerializer,
+    AdminVerificationListSerializer,
+    AdminVerificationRejectSerializer,
+)
+from apps.verification.models import VerificationApplication, VerificationStatus
+from apps.verification.services import approve_application, reject_application
+
+VAULT_FIELDS = frozenset({"id_front", "id_back", "selfie", "approval_letter"})
+
+
+def _get_application(application_id) -> VerificationApplication | None:
+    try:
+        return VerificationApplication.objects.select_related(
+            "user", "reviewed_by"
+        ).get(pk=application_id)
+    except VerificationApplication.DoesNotExist:
+        return None
+
+
+class AdminPendingVerificationListView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        qs = (
+            VerificationApplication.objects.filter(status=VerificationStatus.PENDING)
+            .select_related("user")
+            .order_by("created_at")
+        )
+        return Response(
+            AdminVerificationListSerializer(qs, many=True).data
+        )
+
+
+class AdminVerificationDetailView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request, application_id):
+        application = _get_application(application_id)
+        if application is None:
+            return Response(
+                {"detail": "Application not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(AdminVerificationDetailSerializer(application).data)
+
+
+class AdminVerificationFileView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request, application_id, field):
+        if field not in VAULT_FIELDS:
+            return Response(
+                {"detail": "Unknown document field."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        application = _get_application(application_id)
+        if application is None:
+            return Response(
+                {"detail": "Application not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        file_field = getattr(application, field, None)
+        if not file_field:
+            return Response(
+                {"detail": "File not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        content_type, _ = mimetypes.guess_type(file_field.name)
+        return FileResponse(
+            file_field.open("rb"),
+            as_attachment=False,
+            filename=file_field.name.rsplit("/", 1)[-1],
+            content_type=content_type or "application/octet-stream",
+        )
+
+
+class AdminVerificationApproveView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, application_id):
+        application = _get_application(application_id)
+        if application is None:
+            return Response(
+                {"detail": "Application not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if application.status != VerificationStatus.PENDING:
+            return Response(
+                {"detail": "Only pending applications can be approved."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        approve_application(application, reviewer=request.user)
+        application = _get_application(application_id)
+        return Response(AdminVerificationDetailSerializer(application).data)
+
+
+class AdminVerificationRejectView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, application_id):
+        application = _get_application(application_id)
+        if application is None:
+            return Response(
+                {"detail": "Application not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if application.status != VerificationStatus.PENDING:
+            return Response(
+                {"detail": "Only pending applications can be rejected."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = AdminVerificationRejectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reject_application(
+            application,
+            reviewer=request.user,
+            notes=serializer.validated_data["notes"],
+        )
+        application = _get_application(application_id)
+        return Response(AdminVerificationDetailSerializer(application).data)

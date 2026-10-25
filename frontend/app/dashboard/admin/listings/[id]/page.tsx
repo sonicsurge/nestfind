@@ -1,0 +1,166 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+
+import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
+import { ListingPublicView } from "@/app/(public)/listings/[id]/ListingPublicView";
+import {
+  approveListing,
+  getAdminListing,
+  rejectListing,
+  statusLabel,
+  type Listing,
+} from "@/lib/listings";
+import { RequireAuth } from "@/lib/require-auth";
+
+function AdminListingDetailBody() {
+  const router = useRouter();
+  const params = useParams();
+  const id = typeof params.id === "string" ? params.id : "";
+
+  const [listing, setListing] = useState<Listing | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!id) return;
+    setError(null);
+    try {
+      setListing(await getAdminListing(id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load listing.");
+      setListing(null);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  async function onApprove() {
+    if (!id) return;
+    setError(null);
+    setMessage(null);
+    setPending(true);
+    try {
+      await approveListing(id);
+      setMessage("Listing approved and published.");
+      router.push("/dashboard/admin/listings");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Approve failed.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function onReject() {
+    if (!id) return;
+    const reason = rejectReason.trim();
+    if (reason.length < 3) {
+      setError("Rejection reason must be at least 3 characters.");
+      return;
+    }
+    setError(null);
+    setMessage(null);
+    setPending(true);
+    try {
+      await rejectListing(id, reason);
+      setMessage("Listing rejected.");
+      router.push("/dashboard/admin/listings");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reject failed.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader />
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-12 pt-8 sm:px-6 lg:pt-10">
+        <Link
+          href="/dashboard/admin/listings"
+          className="inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]"
+        >
+          Pending queue
+        </Link>
+
+        <div className="mt-6 space-y-2 font-[family-name:var(--font-sans)]">
+          {listing ? (
+            <p className="text-sm text-[var(--muted)]">
+              Status: {statusLabel(listing.status)}
+            </p>
+          ) : (
+            <p className="text-sm text-[var(--muted)]">Loading listing…</p>
+          )}
+          {error ? (
+            <p className="text-sm text-red-700" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {message ? (
+            <p className="text-sm text-[var(--accent)]">{message}</p>
+          ) : null}
+        </div>
+
+        {listing ? (
+          <div className="mt-6">
+            <ListingPublicView listing={listing} variant="poster-preview" />
+          </div>
+        ) : null}
+
+        {listing && listing.status === "pending_review" ? (
+          <section className="mt-12 border-t border-[color-mix(in_srgb,var(--accent)_14%,transparent)] pt-10">
+            <h2 className="font-[family-name:var(--font-display)] text-2xl text-[var(--foreground)]">
+              Moderate listing
+            </h2>
+            <p className="mt-2 max-w-2xl font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+              Check that photos match the description, rent is plausible, and
+              the location matches the area label before you publish.
+            </p>
+            <div className="mt-6 flex max-w-3xl flex-wrap items-end gap-3 font-[family-name:var(--font-sans)] text-sm">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void onApprove()}
+                className="rounded bg-[var(--accent)] px-4 py-2 text-white disabled:opacity-60"
+              >
+                Approve
+              </button>
+              <label className="flex min-w-[14rem] flex-1 flex-col gap-1">
+                <span className="text-xs text-[var(--muted)]">Reject reason</span>
+                <input
+                  className="rounded border border-[var(--muted)]/30 bg-transparent px-3 py-2"
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="Why reject?"
+                  disabled={pending}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void onReject()}
+                className="rounded border border-red-700 px-4 py-2 text-red-700 disabled:opacity-60"
+              >
+                Reject
+              </button>
+            </div>
+          </section>
+        ) : null}
+      </main>
+    </div>
+  );
+}
+
+export default function AdminListingDetailPage() {
+  return (
+    <RequireAuth allowedRoles={["admin"]}>
+      <AdminListingDetailBody />
+    </RequireAuth>
+  );
+}

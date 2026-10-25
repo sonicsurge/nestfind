@@ -45,10 +45,10 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 
 ### ADR-005 — Private ID vault + verification rules (PR-02)
 - Date: 2026-08
-- Status: Accepted
+- Status: Accepted (amended Oct 2026 — staff Next.js review)
 - Context: Trust §8 requires ID front/back, selfie, and approval letter never on public URLs; PR-02 ships VerificationApplication before listings exist.
-- Decision: Store verification files under `PRIVATE_MEDIA_ROOT` (default `backend/private_media/`) via a custom `FileSystemStorage` that does not expose public URLs. Do not mount the private root on `MEDIA_URL` / Nginx. Staff review documents only through Django Admin (no signed URLs in PR-02). On approve: set `User.is_verified_poster=True`; set `is_student_verified=True` only if an approval letter is on that application. ID-only approval first is allowed; a later application with a letter (when already verified but not student-verified, and no pending app) upgrades the student flag on approve. At most one `pending` application per user; re-apply after `rejected`. Listing-submit gate (“only Verified Poster may submit listings”) is enforced in PR-03 when listing create/submit exists.
-- Consequences: Local isolation + Admin access control now; encrypted volume / Nginx isolation land with deploy (PR-10). PR-03 must check `is_verified_poster` on listing submit.
+- Decision: Store verification files under `PRIVATE_MEDIA_ROOT` (default `backend/private_media/`) via a custom `FileSystemStorage` that does not expose public URLs. Do not mount the private root on `MEDIA_URL` / Nginx. **No** long-lived signed public links. Staff review documents through the Next.js **Poster verification** queue (`/dashboard/admin/verification`) via **staff-authenticated** admin API streams (`IsAdminUser` + Bearer `GET …/files/{field}/`). Django Admin remains a backup reviewer UI. On approve: set `User.is_verified_poster=True`; set `is_student_verified=True` only if an approval letter is on that application. ID-only approval first is allowed; a later application with a letter (when already verified but not student-verified, and no pending app) upgrades the student flag on approve. At most one `pending` application per user; re-apply after `rejected`. Listing-submit gate (“only Verified Poster may submit listings”) is enforced in PR-03 when listing create/submit exists.
+- Consequences: Local isolation + staff JWT file streams; encrypted volume / Nginx isolation land with deploy (PR-10). Non-staff callers get 403 on vault file endpoints. PR-03 must check `is_verified_poster` on listing submit.
 
 ### ADR-007 — Listing photos public media + deferred trust fields (PR-03)
 - Date: 2026-09

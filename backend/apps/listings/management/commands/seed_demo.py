@@ -12,9 +12,13 @@ from apps.listings.models import (
     ListingStatus,
     ListingVisibility,
     PropertyType,
+    Report,
+    ReportReason,
+    ReportStatus,
     VerificationBadge,
 )
 from apps.universities.models import University
+from apps.verification.models import VerificationApplication, VerificationStatus
 
 SYSTEM_PROPERTY_TYPES = (
     "Bedsitter",
@@ -235,6 +239,128 @@ class Command(BaseCommand):
             seeker.role = Role.SEEKER
             seeker.save(update_fields=["role"])
 
+        # Signup cannot create admin. Next.js checks role=admin; DRF IsAdminUser
+        # checks is_staff. Both flags are required to exercise /dashboard/admin.
+        admin_user, admin_created = User.objects.get_or_create(
+            email="demo.admin@nestfind.local",
+            defaults={
+                "role": Role.ADMIN,
+                "is_staff": True,
+                "is_superuser": True,
+            },
+        )
+        if admin_created:
+            admin_user.set_password("DemoAdmin123!")
+            admin_user.save()
+        else:
+            admin_user.role = Role.ADMIN
+            admin_user.is_staff = True
+            admin_user.is_superuser = True
+            admin_user.save(update_fields=["role", "is_staff", "is_superuser"])
+
+        student, student_created = User.objects.get_or_create(
+            email="demo.student@nestfind.local",
+            defaults={
+                "role": Role.STUDENT,
+                "is_staff": False,
+                "university": unis[0][0],
+            },
+        )
+        if student_created:
+            student.set_password("DemoStudent123!")
+            student.save()
+        else:
+            student.role = Role.STUDENT
+            if student.university_id is None:
+                student.university = unis[0][0]
+            student.save(update_fields=["role", "university"])
+
+        # Demo posters for /dashboard/admin/verification — always re-queue pending
+        # apps after approve/reject so the admin queue stays usable across seed runs.
+        pending_posters = (
+            (
+                "demo.poster.pending@nestfind.local",
+                "DemoPending123!",
+                False,
+            ),
+            (
+                "demo.poster.letter@nestfind.local",
+                "DemoLetter123!",
+                True,
+            ),
+        )
+        for email, password, with_letter in pending_posters:
+            pending_poster, created_poster = User.objects.get_or_create(
+                email=email,
+                defaults={
+                    "role": Role.POSTER,
+                    "poster_type": "landlord",
+                    "is_verified_poster": False,
+                    "is_student_verified": False,
+                    "is_staff": False,
+                },
+            )
+            if created_poster:
+                pending_poster.set_password(password)
+                pending_poster.save()
+            else:
+                pending_poster.role = Role.POSTER
+                pending_poster.is_verified_poster = False
+                pending_poster.is_student_verified = False
+                pending_poster.save(
+                    update_fields=[
+                        "role",
+                        "is_verified_poster",
+                        "is_student_verified",
+                    ]
+                )
+
+            app = (
+                VerificationApplication.objects.filter(
+                    user=pending_poster, status=VerificationStatus.PENDING
+                )
+                .order_by("-created_at")
+                .first()
+            )
+            color = COLORS[0] if not with_letter else COLORS[1]
+            if app is None:
+                app = VerificationApplication(user=pending_poster)
+                app.id_front.save(
+                    "front.png",
+                    ContentFile(_demo_png_bytes(f"ID front {email}", color)),
+                    save=False,
+                )
+                app.id_back.save(
+                    "back.png",
+                    ContentFile(_demo_png_bytes(f"ID back {email}", color)),
+                    save=False,
+                )
+                app.selfie.save(
+                    "selfie.png",
+                    ContentFile(_demo_png_bytes(f"Selfie {email}", color)),
+                    save=False,
+                )
+                if with_letter:
+                    app.approval_letter.save(
+                        "letter.png",
+                        ContentFile(
+                            _demo_png_bytes(f"Approval letter {email}", color)
+                        ),
+                        save=False,
+                    )
+                app.status = VerificationStatus.PENDING
+                app.save()
+            elif with_letter and not app.approval_letter:
+                app.approval_letter.save(
+                    "letter.png",
+                    ContentFile(_demo_png_bytes(f"Approval letter {email}", color)),
+                    save=True,
+                )
+            elif not with_letter and app.approval_letter:
+                app.approval_letter.delete(save=False)
+                app.approval_letter = None
+                app.save(update_fields=["approval_letter", "updated_at"])
+
         from apps.scouts.models import ScoutBrief, ScoutStage
         from apps.scouts.services import assign_scout, create_brief
 
@@ -252,6 +378,19 @@ class Command(BaseCommand):
             assign_scout(brief, scout=scout, assigned_by=poster)
             brief.refresh_from_db()
             assert brief.current_stage == ScoutStage.SCOUTING
+
+        # Leave this one unassigned so /dashboard/admin has a row to assign.
+        if not ScoutBrief.objects.filter(client=student).exists():
+            create_brief(
+                client=student,
+                validated_data={
+                    "budget_min_ksh": 8000,
+                    "budget_max_ksh": 15000,
+                    "preferred_areas": "Roysambu, Kahawa",
+                    "must_haves": {"water": True},
+                    "move_in_date": None,
+                },
+            )
 
         demos: list[dict] = []
 
@@ -407,6 +546,135 @@ class Command(BaseCommand):
                     save=True,
                 )
 
+        # Retire the original single pending demo title in favour of the batch below.
+        Listing.objects.filter(
+            poster=poster,
+            title="[Seed] Pending review bedsitter",
+        ).update(status=ListingStatus.ARCHIVED)
+
+        pending_titles = (
+            "Pending bedsitter near campus",
+            "Pending quiet studio",
+            "Pending 1BR for review",
+            "Pending shared room",
+            "Pending furnished bedsitter",
+            "Pending 2BR walk-up",
+            "Pending budget studio",
+            "Pending city bedsitter",
+            "Pending estate annex",
+            "Pending loft studio",
+            "Pending corner 1BR",
+            "Pending bright bedsitter",
+            "Pending student flatshare",
+            "Pending ground-floor studio",
+            "Pending upper 2BR",
+            "Pending simple bedsitter",
+            "Pending renovated studio",
+            "Pending quiet 1BR",
+            "Pending wide shared room",
+            "Pending Westlands bedsitter",
+            "Pending Kilimani studio",
+            "Pending South B 1BR",
+            "Pending Ruiru bedsitter",
+            "Pending Thika Road studio",
+            "Pending Lavington 1BR",
+            "Pending Kasarani bedsitter",
+            "Pending Ngong Road studio",
+            "Pending Parklands 1BR",
+            "Pending Syokimau bedsitter",
+            "Pending Rongai studio",
+        )
+        pending_created_n = 0
+        for i, stub in enumerate(pending_titles):
+            slug = PROPERTY_SLUGS[i % len(PROPERTY_SLUGS)]
+            student_mode = i % 2 == 0
+            if student_mode:
+                uni, meta = unis[i % len(unis)]
+                location_text = meta["area"]
+                lat = uni.campus_lat
+                lng = uni.campus_lng
+                visibility = ListingVisibility.STUDENT
+                university = uni
+            else:
+                area, lat, lng = GENERAL_AREAS[i % len(GENERAL_AREAS)]
+                location_text = area
+                visibility = ListingVisibility.GENERAL
+                university = None
+            rent = 10000 + (i * 700)
+            title = f"[Seed] {stub} ({i + 1})"
+            pending, was_created = Listing.objects.get_or_create(
+                poster=poster,
+                title=title,
+                defaults={
+                    "description": (
+                        f"Waiting in the admin moderation queue. Demo pending "
+                        f"listing {i + 1} of {len(pending_titles)}."
+                    ),
+                    "property_type": types[slug],
+                    "rent_ksh": rent,
+                    "deposit_ksh": rent if i % 2 == 0 else None,
+                    "advance_ksh": 5000 if i % 3 == 0 else None,
+                    "bedrooms": BEDROOMS_BY_SLUG[slug],
+                    "is_furnished": i % 3 != 0,
+                    "utilities": UTIL_PATTERNS[i % len(UTIL_PATTERNS)],
+                    "location_text": location_text,
+                    "lat": lat,
+                    "lng": lng,
+                    "visibility": visibility,
+                    "university": university,
+                    "verification_badge": VerificationBadge.VERIFIED_POSTER,
+                    "status": ListingStatus.PENDING_REVIEW,
+                },
+            )
+            if was_created:
+                created_count += 1
+                pending_created_n += 1
+            else:
+                pending.status = ListingStatus.PENDING_REVIEW
+                pending.property_type = types[slug]
+                pending.rent_ksh = rent
+                pending.deposit_ksh = rent if i % 2 == 0 else None
+                pending.advance_ksh = 5000 if i % 3 == 0 else None
+                pending.bedrooms = BEDROOMS_BY_SLUG[slug]
+                pending.is_furnished = i % 3 != 0
+                pending.utilities = UTIL_PATTERNS[i % len(UTIL_PATTERNS)]
+                pending.location_text = location_text
+                pending.lat = lat
+                pending.lng = lng
+                pending.visibility = visibility
+                pending.university = university
+                pending.verification_badge = VerificationBadge.VERIFIED_POSTER
+                pending.published_at = None
+                pending.save()
+                updated_count += 1
+            if not pending.photos.exists():
+                photo = ListingPhoto(listing=pending, sort_order=0)
+                photo.image.save(
+                    f"seed-pending-{i + 1:02d}.png",
+                    ContentFile(
+                        _demo_png_bytes(pending.title, COLORS[i % len(COLORS)])
+                    ),
+                    save=True,
+                )
+
+        report_listing = (
+            Listing.objects.filter(poster=poster, status=ListingStatus.PUBLISHED)
+            .order_by("created_at")
+            .first()
+        )
+        if report_listing and not Report.objects.filter(
+            listing=report_listing,
+            reporter=seeker,
+            status=ReportStatus.OPEN,
+        ).exists():
+            Report.objects.create(
+                listing=report_listing,
+                reporter=seeker,
+                reason=ReportReason.PAY_BEFORE_VIEWING,
+                details="Demo report: poster asked for rent before a viewing.",
+                status=ReportStatus.OPEN,
+            )
+
         student_n = Listing.objects.filter(
             status=ListingStatus.PUBLISHED,
             visibility=ListingVisibility.STUDENT,
@@ -415,15 +683,27 @@ class Command(BaseCommand):
             status=ListingStatus.PUBLISHED,
             visibility=ListingVisibility.GENERAL,
         ).count()
+        pending_n = Listing.objects.filter(
+            status=ListingStatus.PENDING_REVIEW,
+        ).count()
+        pending_verifications = VerificationApplication.objects.filter(
+            status=VerificationStatus.PENDING,
+        ).count()
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seed complete: {len(unis)} universities, "
                 f"{PropertyType.objects.filter(is_system=True).count()} system types, "
                 f"{created_count} new / {updated_count} updated listings "
-                f"(published student={student_n}, general={general_n}); "
+                f"(published student={student_n}, general={general_n}, "
+                f"pending={pending_n}, pending batch new={pending_created_n}, "
+                f"verification pending={pending_verifications}); "
                 f"demo poster: {poster.email} / DemoPoster123!; "
                 f"scout: {scout.email} / DemoScout123!; "
-                f"seeker: {seeker.email} / DemoSeeker123!)."
+                f"seeker: {seeker.email} / DemoSeeker123!; "
+                f"student: {student.email} / DemoStudent123!; "
+                f"admin: {admin_user.email} / DemoAdmin123!; "
+                f"pending posters: demo.poster.pending@nestfind.local / DemoPending123!, "
+                f"demo.poster.letter@nestfind.local / DemoLetter123!)."
             )
         )

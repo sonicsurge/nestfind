@@ -153,6 +153,9 @@ class ChatMessage(models.Model):
         blank=True,
         related_name="replies",
     )
+    # Free-form quote when not replying to a chat message (e.g. stage-log note).
+    quote_body = models.TextField(blank=True, default="")
+    quote_from = models.CharField(max_length=254, blank=True, default="")
     attachment = models.FileField(
         upload_to=chat_attachment_upload_to,
         storage=private_media_storage,

@@ -29,8 +29,12 @@ python manage.py runserver
 
 Demo accounts from seed:
 - Poster: `demo.poster@nestfind.local` / `DemoPoster123!` (verified)
+- Poster (pending ID): `demo.poster.pending@nestfind.local` / `DemoPending123!`
+- Poster (pending + letter): `demo.poster.letter@nestfind.local` / `DemoLetter123!`
 - Scout: `demo.scout@nestfind.local` / `DemoScout123!`
 - Seeker: `demo.seeker@nestfind.local` / `DemoSeeker123!` (sample brief in scouting)
+- Student: `demo.student@nestfind.local` / `DemoStudent123!` (unassigned brief)
+- Admin: `demo.admin@nestfind.local` / `DemoAdmin123!` (staff; Next.js `/dashboard/admin` incl. **Poster verification**, Django `/admin/` backup; ~30 pending listings)
 
 In another terminal:
 

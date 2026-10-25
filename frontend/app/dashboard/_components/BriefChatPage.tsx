@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import { ChatLocationPicker } from "@/app/dashboard/_components/ChatLocationPicker";
@@ -119,22 +119,44 @@ function ChatBody({
   role: "seeker" | "student" | "scout";
   briefId: string;
 }) {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const quote = searchParams.get("quote") || "";
+  const chatPath =
+    role === "scout"
+      ? `/dashboard/scout/briefs/${briefId}/chat`
+      : `/dashboard/${role}/briefs/${briefId}/chat`;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [draft, setDraft] = useState(quote);
+  const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [noteQuote, setNoteQuote] = useState<{
+    from: string;
+    body: string;
+  } | null>(() => {
+    const body = (searchParams.get("quote") || "").trim();
+    if (!body) return null;
+    const from =
+      (searchParams.get("quoteFrom") || "").trim() || "stage note";
+    return { from, body };
+  });
   const [locationOpen, setLocationOpen] = useState(false);
   const listRef = useRef<HTMLUListElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const quoteParamsStripped = useRef(false);
   const me = getStoredUser();
   const backHref =
     role === "scout"
       ? "/dashboard/scout"
       : `/dashboard/${role}/briefs/${briefId}`;
+
+  const replyBanner = replyTo
+    ? {
+        from: replyTo.sender_email,
+        body: replyTo.body || replyTo.kind,
+      }
+    : noteQuote;
 
   const lastId = useMemo(
     () => (messages.length ? messages[messages.length - 1].id : null),
@@ -170,6 +192,13 @@ function ChatBody({
   }, [load]);
 
   useEffect(() => {
+    if (quoteParamsStripped.current) return;
+    if (!searchParams.has("quote") && !searchParams.has("quoteFrom")) return;
+    quoteParamsStripped.current = true;
+    router.replace(chatPath);
+  }, [chatPath, router, searchParams]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => {
       void load(lastId);
     }, 4000);
@@ -183,6 +212,27 @@ function ChatBody({
     });
   }, [messages.length]);
 
+  function clearReplyContext() {
+    setReplyTo(null);
+    setNoteQuote(null);
+  }
+
+  function onReplyToMessage(message: ChatMessage) {
+    setNoteQuote(null);
+    setReplyTo(message);
+  }
+
+  function stageNoteQuoteFields(): {
+    quote_body?: string;
+    quote_from?: string;
+  } {
+    if (replyTo || !noteQuote) return {};
+    return {
+      quote_body: noteQuote.body,
+      quote_from: noteQuote.from,
+    };
+  }
+
   async function onSend(e: FormEvent) {
     e.preventDefault();
     const text = draft.trim();
@@ -193,12 +243,13 @@ function ChatBody({
       const msg = await sendChatText(briefId, {
         body: text,
         reply_to: replyTo?.id ?? null,
+        ...stageNoteQuoteFields(),
       });
       setMessages((prev) =>
         prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
       );
       setDraft("");
-      setReplyTo(null);
+      clearReplyContext();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Send failed.");
     } finally {
@@ -215,11 +266,12 @@ function ChatBody({
         kind,
         file,
         reply_to: replyTo?.id ?? null,
+        ...stageNoteQuoteFields(),
       });
       setMessages((prev) =>
         prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
       );
-      setReplyTo(null);
+      clearReplyContext();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
@@ -243,11 +295,12 @@ function ChatBody({
         location_label: label,
         body: label,
         reply_to: replyTo?.id ?? null,
+        ...stageNoteQuoteFields(),
       });
       setMessages((prev) =>
         prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
       );
-      setReplyTo(null);
+      clearReplyContext();
       setLocationOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send location.");
@@ -299,22 +352,22 @@ function ChatBody({
               message={m}
               mine={!!me && m.sender === me.id}
               briefId={briefId}
-              onReply={setReplyTo}
+              onReply={onReplyToMessage}
             />
           ))}
         </ul>
 
-        {replyTo ? (
+        {replyBanner ? (
           <div className="mt-3 flex items-start justify-between gap-3 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/8 px-3 py-2 font-[family-name:var(--font-sans)] text-sm">
             <div className="min-w-0">
               <p className="text-xs text-[var(--muted)]">
-                Replying to {replyTo.sender_email}
+                Replying to {replyBanner.from}
               </p>
-              <p className="truncate">{replyTo.body || replyTo.kind}</p>
+              <p className="truncate">{replyBanner.body}</p>
             </div>
             <button
               type="button"
-              onClick={() => setReplyTo(null)}
+              onClick={clearReplyContext}
               className="text-[var(--muted)]"
             >
               ✕

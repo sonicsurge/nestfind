@@ -208,6 +208,10 @@ class TestAdminListingPermissions:
             _auth_as(api_client, user)
             pending = api_client.get(reverse("admin-listings-pending"))
             assert pending.status_code == status.HTTP_403_FORBIDDEN
+            detail = api_client.get(
+                reverse("admin-listings-detail", kwargs={"listing_id": listing.id})
+            )
+            assert detail.status_code == status.HTTP_403_FORBIDDEN
             approve = api_client.post(
                 reverse("admin-listings-approve", kwargs={"listing_id": listing.id})
             )
@@ -227,6 +231,13 @@ class TestAdminListingPermissions:
         pending = api_client.get(reverse("admin-listings-pending"))
         assert pending.status_code == status.HTTP_200_OK
         assert any(row["id"] == str(listing.id) for row in pending.data)
+
+        detail = api_client.get(
+            reverse("admin-listings-detail", kwargs={"listing_id": listing.id})
+        )
+        assert detail.status_code == status.HTTP_200_OK
+        assert detail.data["id"] == str(listing.id)
+        assert detail.data["status"] == ListingStatus.PENDING_REVIEW
 
         approved = api_client.post(
             reverse("admin-listings-approve", kwargs={"listing_id": listing.id})

@@ -232,6 +232,17 @@ export async function listPendingListings(): Promise<Listing[]> {
   return body as unknown as Listing[];
 }
 
+export async function getAdminListing(id: string): Promise<Listing> {
+  const res = await fetch(apiUrl(`/api/v1/admin/listings/${id}/`), {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not load listing."));
+  }
+  return body as unknown as Listing;
+}
+
 export async function approveListing(id: string): Promise<Listing> {
   const res = await fetch(apiUrl(`/api/v1/admin/listings/${id}/approve/`), {
     method: "POST",

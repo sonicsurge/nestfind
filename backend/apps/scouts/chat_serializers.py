@@ -30,13 +30,21 @@ class ChatMessageSerializer(serializers.ModelSerializer):
 
     def get_reply_to(self, obj: ChatMessage) -> dict | None:
         parent = obj.reply_to
-        if parent is None:
+        if parent is not None:
+            return {
+                "id": str(parent.id),
+                "body": parent.body,
+                "sender_email": parent.sender.email if parent.sender_id else None,
+                "kind": parent.kind,
+            }
+        quote_body = (obj.quote_body or "").strip()
+        if not quote_body:
             return None
         return {
-            "id": str(parent.id),
-            "body": parent.body,
-            "sender_email": parent.sender.email if parent.sender_id else None,
-            "kind": parent.kind,
+            "id": "",
+            "body": quote_body,
+            "sender_email": (obj.quote_from or "").strip() or None,
+            "kind": ChatMessageKind.TEXT,
         }
 
 
@@ -48,6 +56,10 @@ class ChatTextCreateSerializer(serializers.Serializer):
     )
     body = serializers.CharField(required=False, allow_blank=True, default="")
     reply_to = serializers.UUIDField(required=False, allow_null=True)
+    quote_body = serializers.CharField(required=False, allow_blank=True, default="")
+    quote_from = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=254
+    )
     lat = serializers.DecimalField(
         max_digits=9, decimal_places=6, required=False, allow_null=True
     )
@@ -65,4 +77,8 @@ class ChatAttachmentCreateSerializer(serializers.Serializer):
     )
     body = serializers.CharField(required=False, allow_blank=True, default="")
     reply_to = serializers.UUIDField(required=False, allow_null=True)
+    quote_body = serializers.CharField(required=False, allow_blank=True, default="")
+    quote_from = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=254
+    )
     file = serializers.FileField()
