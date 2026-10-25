@@ -218,7 +218,7 @@ export function ChatLocationPicker({
     }
   }
 
-  async function useCurrentLocation() {
+  async function locateMe() {
     setError(null);
     setGeoPending(true);
     try {
@@ -357,7 +357,7 @@ export function ChatLocationPicker({
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4 font-[family-name:var(--font-sans)]">
           <button
             type="button"
-            onClick={() => void useCurrentLocation()}
+            onClick={() => void locateMe()}
             disabled={busy}
             className="rounded-xl border border-[var(--accent)] px-3.5 py-2.5 text-sm text-[var(--accent)] disabled:opacity-60"
           >
