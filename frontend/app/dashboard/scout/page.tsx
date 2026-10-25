@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
 import {
@@ -16,7 +17,6 @@ import {
 import {
   BriefSummary,
   DashboardChrome,
-  PromiseBanner,
   StageLogList,
   StageStepper,
 } from "../_components/ScoutUi";
@@ -44,10 +44,10 @@ function ScoutDashboardBody() {
     try {
       const list = await listScoutBriefs();
       setBriefs(list);
-      setSelectedId((prev) => {
-        if (prev && list.some((b) => b.id === prev)) return prev;
-        return list[0]?.id ?? null;
-      });
+      // Keep selection only if that brief is still assigned; do not auto-open the first.
+      setSelectedId((prev) =>
+        prev && list.some((b) => b.id === prev) ? prev : null,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load briefs.");
     }
@@ -92,117 +92,198 @@ function ScoutDashboardBody() {
     "mt-1 w-full rounded border border-[var(--muted)]/30 bg-transparent px-3 py-2 font-[family-name:var(--font-sans)] text-sm";
 
   return (
-    <DashboardChrome title="Scout dashboard" onLogout={() => void onLogout()}>
-      <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-        Update assigned briefs with notes and stage advances.
-      </p>
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader />
+      <DashboardChrome
+        title="Scout dashboard"
+        onLogout={() => void onLogout()}
+        showBrandBar={false}
+      >
+      <div className="mt-3 max-w-2xl space-y-3 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+        <p>
+          Open an assigned brief to advance its stage, leave notes the client
+          can see, and chat with them when you need to coordinate.
+        </p>
+        <dl className="space-y-2">
+          <div>
+            <dt className="font-medium text-[var(--foreground)]">
+              Assigned briefs
+            </dt>
+            <dd>
+              Your queue. Tap a row to open that brief’s detail. Nothing opens
+              until you select one.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-[var(--foreground)]">
+              Stage strip
+            </dt>
+            <dd>
+              Progress for the selected brief: Housing brief → Scouting →
+              Viewings → Negotiation → Documentation (then Completed). The filled
+              step is current; earlier steps are done.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-[var(--foreground)]">
+              Update stage
+            </dt>
+            <dd>
+              Move the brief one stage at a time and add notes. Scouting cannot
+              leave without a note. “(next)” marks the legal next stage.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-[var(--foreground)]">
+              Chat with client
+            </dt>
+            <dd>
+              Opens the brief chat to message the seeker or student (including
+              sharing a map pin when needed).
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-[var(--foreground)]">Notes log</dt>
+            <dd>
+              Newest-first history of stage notes you (and others) saved on this
+              brief. Clients and guardians can read these notes.
+            </dd>
+          </div>
+        </dl>
+      </div>
       {user ? (
         <p className="mt-4 font-[family-name:var(--font-sans)] text-sm">
           Signed in as <strong>{user.email}</strong>
         </p>
       ) : null}
-      <PromiseBanner audience="scout" />
       {error ? (
         <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
           {error}
         </p>
       ) : null}
-      <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
-        Assigned briefs
-      </h2>
-      {briefs.length === 0 ? (
-        <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
-          No assigned briefs yet.
-        </p>
-      ) : (
-        <ul className="mt-4 space-y-2 font-[family-name:var(--font-sans)] text-sm">
-          {briefs.map((b) => (
-            <li key={b.id}>
-              <button
-                type="button"
-                onClick={() => setSelectedId(b.id)}
-                className={`w-full rounded border px-3 py-2 text-left ${
-                  selectedId === b.id
-                    ? "border-[var(--accent)] bg-[var(--accent)]/10"
-                    : "border-[var(--muted)]/25"
-                }`}
-              >
-                <span className="capitalize">{b.current_stage}</span>
-                <span className="mt-1 block text-[var(--muted)]">
-                  {b.client_email} · {b.preferred_areas}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {selected ? (
-        <>
-          <StageStepper current={selected.current_stage} />
-          <BriefSummary brief={selected} />
-          <form
-            onSubmit={(e) => void onUpdate(e)}
-            className="mt-8 space-y-4 border-t border-[var(--muted)]/20 pt-8"
-          >
-            <h2 className="font-[family-name:var(--font-display)] text-xl">
-              Update stage
-            </h2>
-            <label className="block font-[family-name:var(--font-sans)] text-sm">
-              Stage
-              <select
-                className={field}
-                value={stage}
-                onChange={(e) => setStage(e.target.value as ScoutStage)}
-              >
-                {SCOUT_STAGES.filter((s) => s.id !== "brief").map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                    {nextStage(selected.current_stage) === s.id
-                      ? " (next)"
-                      : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block font-[family-name:var(--font-sans)] text-sm">
-              Notes
-              <textarea
-                className={field}
-                rows={4}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Scouting notes, viewing log, negotiated terms…"
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={pending}
-              className="rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-white disabled:opacity-60"
-            >
-              {pending ? "Saving…" : "Save update"}
-            </button>
-          </form>
-          <Link
-            href={`/dashboard/scout/briefs/${selected.id}/chat`}
-            className="mt-4 inline-flex rounded border border-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]"
-          >
-            Chat with client
-          </Link>
-          <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
-            Notes log
+
+      <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(14rem,0.9fr)_minmax(0,1.4fr)] lg:items-start lg:gap-8">
+        <section className="min-w-0">
+          <h2 className="font-[family-name:var(--font-display)] text-xl">
+            Assigned briefs
           </h2>
-          <StageLogList
-            brief={selected}
-            chatHref={`/dashboard/scout/briefs/${selected.id}/chat`}
-          />
-        </>
-      ) : null}
-      <p className="mt-10 font-[family-name:var(--font-sans)] text-sm">
-        <Link href="/" className="text-[var(--accent)] underline">
-          Home
-        </Link>
-      </p>
-    </DashboardChrome>
+          {briefs.length === 0 ? (
+            <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+              No assigned briefs yet.
+            </p>
+          ) : (
+            <ol className="mt-4 list-none space-y-2 font-[family-name:var(--font-sans)] text-sm">
+              {briefs.map((b, index) => (
+                <li key={b.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(b.id)}
+                    className={`flex w-full items-start gap-3 rounded border px-3 py-2 text-left ${
+                      selectedId === b.id
+                        ? "border-[var(--accent)] bg-[var(--accent)]/10"
+                        : "border-[var(--muted)]/25"
+                    }`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                        selectedId === b.id
+                          ? "bg-[var(--accent)] text-white"
+                          : "bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-[var(--accent)]"
+                      }`}
+                    >
+                      {index + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block capitalize text-[var(--foreground)]">
+                        {b.current_stage}
+                      </span>
+                      <span className="mt-1 block text-[var(--muted)]">
+                        {b.client_email} · {b.preferred_areas}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        {selected ? (
+          <section className="min-w-0">
+            <StageStepper current={selected.current_stage} />
+            <BriefSummary brief={selected} />
+            <form
+              onSubmit={(e) => void onUpdate(e)}
+              className="mt-8 space-y-4 border-t border-[var(--muted)]/20 pt-8"
+            >
+              <h2 className="font-[family-name:var(--font-display)] text-xl">
+                Update stage
+              </h2>
+              <label className="block font-[family-name:var(--font-sans)] text-sm">
+                Stage
+                <select
+                  className={field}
+                  value={stage}
+                  onChange={(e) => setStage(e.target.value as ScoutStage)}
+                >
+                  {SCOUT_STAGES.filter((s) => s.id !== "brief").map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                      {nextStage(selected.current_stage) === s.id
+                        ? " (next)"
+                        : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block font-[family-name:var(--font-sans)] text-sm">
+                Notes
+                <textarea
+                  className={field}
+                  rows={4}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Scouting notes, viewing log, negotiated terms…"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={pending}
+                className="rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-white disabled:opacity-60"
+              >
+                {pending ? "Saving…" : "Save update"}
+              </button>
+            </form>
+            <Link
+              href={`/dashboard/scout/briefs/${selected.id}/chat`}
+              className="mt-4 inline-flex rounded border border-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]"
+            >
+              Chat with client
+            </Link>
+            <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
+              Notes log
+            </h2>
+            <StageLogList
+              brief={selected}
+              chatHref={`/dashboard/scout/briefs/${selected.id}/chat`}
+            />
+          </section>
+        ) : briefs.length > 0 ? (
+          <p className="min-w-0 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)] lg:pt-10">
+            Select a brief to view progress, update the stage, and open chat.
+          </p>
+        ) : null}
+      </div>
+
+      <Link
+        href="/"
+        className="mt-10 inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+      >
+        Browse house listings by myself
+      </Link>
+      </DashboardChrome>
+    </div>
   );
 }
 

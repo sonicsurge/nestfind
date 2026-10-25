@@ -180,29 +180,42 @@ export function DashboardChrome({
   title,
   children,
   onLogout,
+  showBrandBar = true,
 }: {
   title: string;
   children: ReactNode;
   onLogout: () => void;
+  /** When false, omit Nestfind/Log out (page already has PublicHeader). */
+  showBrandBar?: boolean;
 }) {
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-lg flex-col px-6 py-12">
-      <div className="flex items-center justify-between gap-4">
-        <Link
-          href="/"
-          className="font-[family-name:var(--font-display)] text-2xl text-[var(--foreground)]"
-        >
-          Nestfind
-        </Link>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] underline"
-        >
-          Log out
-        </button>
-      </div>
-      <h1 className="mt-10 font-[family-name:var(--font-display)] text-3xl">
+    <main
+      className={`mx-auto flex w-full max-w-3xl flex-col px-4 py-12 sm:px-6 ${
+        showBrandBar ? "min-h-screen" : "flex-1"
+      }`}
+    >
+      {showBrandBar ? (
+        <div className="flex items-center justify-between gap-4">
+          <Link
+            href="/"
+            className="font-[family-name:var(--font-display)] text-2xl text-[var(--foreground)]"
+          >
+            Nestfind
+          </Link>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] underline"
+          >
+            Log out
+          </button>
+        </div>
+      ) : null}
+      <h1
+        className={`font-[family-name:var(--font-display)] text-3xl tracking-tight ${
+          showBrandBar ? "mt-10" : "mt-0"
+        }`}
+      >
         {title}
       </h1>
       {children}
