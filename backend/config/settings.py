@@ -144,7 +144,8 @@ EMAIL_BACKEND = os.getenv(
     "django.core.mail.backends.console.EmailBackend",
 )
 
-# LocMem is fine for single-process local/CI throttling; PR-10 may switch to Redis.
+# Contact disclosure uses a dedicated cache alias. Deployments must provide Redis so
+# counters are shared across workers; the LocMem fallback is only for local tests.
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -152,17 +153,27 @@ CACHES = {
     }
 }
 SECURITY_CACHE_ALIAS = "security"
-CACHES[SECURITY_CACHE_ALIAS] = {
-    "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-    "LOCATION": "nestfind-security-local",
-}
+SECURITY_CACHE_URL = os.getenv("SECURITY_CACHE_URL", "").strip()
+if not SECURITY_CACHE_URL and not DEBUG and os.getenv("NESTFIND_TESTING") != "1":
+    raise RuntimeError("SECURITY_CACHE_URL is required when DEBUG is false.")
+if SECURITY_CACHE_URL:
+    CACHES[SECURITY_CACHE_ALIAS] = {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": SECURITY_CACHE_URL,
+        "KEY_PREFIX": "nestfind-security",
+    }
+else:
+    CACHES[SECURITY_CACHE_ALIAS] = {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "nestfind-security-local",
+    }
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
     ],
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.authentication.VersionedJWTAuthentication",
     ],
     # Scoped rates on login / register / report (Arch §5; DRF instead of django-ratelimit).
     "DEFAULT_THROTTLE_RATES": {
@@ -171,6 +182,9 @@ REST_FRAMEWORK = {
         "report": "20/min",
         "contact_account": "10/min",
         "contact_ip": "10/min",
+        "password_reset_ip": "5/hour",
+        "password_reset_identifier": "3/hour",
+        "password_reset_confirm_ip": "10/hour",
     },
 }
 

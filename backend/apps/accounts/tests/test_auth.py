@@ -194,6 +194,11 @@ class TestLogout:
         )
         assert reuse.status_code == status.HTTP_401_UNAUTHORIZED
 
+        # Logout remains safe to retry after the current refresh was revoked.
+        assert api_client.post(
+            reverse("auth-logout"), {"refresh": refresh}, format="json"
+        ).status_code == status.HTTP_204_NO_CONTENT
+
 
 @pytest.mark.django_db
 class TestPasswordReset:
@@ -252,6 +257,37 @@ class TestPasswordReset:
             format="json",
         )
         assert login.status_code == status.HTTP_200_OK
+
+    def test_reset_revokes_existing_access_and_refresh(self, api_client):
+        user = User.objects.create_user(
+            email="revoke@example.com",
+            password="StrongPass123!",
+            role=Role.SEEKER,
+        )
+        login = api_client.post(
+            reverse("auth-login"),
+            {"email": user.email, "password": "StrongPass123!"},
+            format="json",
+        )
+        old_access = login.data["access"]
+        old_refresh = login.data["refresh"]
+        reset = api_client.post(
+            reverse("auth-password-reset-confirm"),
+            {
+                "uid": make_password_reset_uid(user),
+                "token": default_token_generator.make_token(user),
+                "password": "NewStrongPass456!",
+            },
+            format="json",
+        )
+        assert reset.status_code == status.HTTP_200_OK
+
+        api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {old_access}")
+        assert api_client.get(reverse("auth-me")).status_code == status.HTTP_401_UNAUTHORIZED
+        api_client.credentials()
+        assert api_client.post(
+            reverse("auth-refresh"), {"refresh": old_refresh}, format="json"
+        ).status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_confirm_rejects_bad_token(self, api_client):
         user = User.objects.create_user(

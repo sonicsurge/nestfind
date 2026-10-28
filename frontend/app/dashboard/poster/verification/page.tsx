@@ -6,10 +6,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import {
   fetchMe,
-  getAccessToken,
   getStoredUser,
   storeAuth,
-  getRefreshToken,
   type AuthUser,
 } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
@@ -48,15 +46,9 @@ function VerificationBody() {
     try {
       const next = await fetchVerificationStatus();
       setStatus(next);
-      const token = getAccessToken();
-      if (token) {
-        const me = await fetchMe(token);
-        setUser(me);
-        const refreshToken = getRefreshToken();
-        if (refreshToken) {
-          storeAuth({ access: token, refresh: refreshToken, user: me });
-        }
-      }
+      const me = await fetchMe();
+      setUser(me);
+      storeAuth({ user: me });
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : "Could not load status.",
