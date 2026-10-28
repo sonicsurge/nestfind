@@ -1,6 +1,10 @@
 from django.contrib import admin, messages
 
-from apps.verification.models import VerificationApplication, VerificationStatus
+from apps.verification.models import (
+    VerificationApplication,
+    VerificationStatus,
+    VerificationVaultAccessEvent,
+)
 from apps.verification.services import approve_application, reject_application
 
 
@@ -90,3 +94,21 @@ class VerificationApplicationAdmin(admin.ModelAdmin):
                 f"Skipped {skipped}: add notes on the application before rejecting.",
                 messages.ERROR,
             )
+
+
+@admin.register(VerificationVaultAccessEvent)
+class VerificationVaultAccessEventAdmin(admin.ModelAdmin):
+    list_display = ("id", "application", "actor", "field", "decision", "created_at")
+    list_filter = ("decision", "field")
+    search_fields = ("application__id", "actor__email", "request_id")
+    readonly_fields = ("id", "application", "actor", "field", "decision", "request_id", "created_at")
+    fields = readonly_fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return request.method in ("GET", "HEAD")
+
+    def has_delete_permission(self, request, obj=None):
+        return False

@@ -1,29 +1,21 @@
-from django.conf import settings
 from rest_framework import serializers
 
+from apps.core.media import (
+    DOCUMENT_TYPES,
+    IMAGE_TYPES,
+    MediaValidationError,
+    validate_upload,
+)
 from apps.verification.models import VerificationApplication, VerificationStatus
 
-ALLOWED_CONTENT_TYPES = frozenset(
-    {
-        "image/jpeg",
-        "image/png",
-        "image/webp",
-        "application/pdf",
-    }
-)
+IDENTITY_TYPES = IMAGE_TYPES | frozenset({"application/pdf"})
 
 
-def _validate_upload(upload) -> None:
-    max_bytes = settings.VERIFICATION_MAX_UPLOAD_BYTES
-    if upload.size > max_bytes:
-        raise serializers.ValidationError(
-            f"File too large (max {max_bytes // (1024 * 1024)} MB)."
-        )
-    content_type = getattr(upload, "content_type", None) or ""
-    if content_type and content_type not in ALLOWED_CONTENT_TYPES:
-        raise serializers.ValidationError(
-            "Unsupported file type. Use JPEG, PNG, WebP, or PDF."
-        )
+def _validate_upload(upload, *, allowed_types) -> None:
+    try:
+        validate_upload(upload, allowed_types=allowed_types)
+    except MediaValidationError as exc:
+        raise serializers.ValidationError(str(exc)) from exc
 
 
 class VerificationApplySerializer(serializers.Serializer):
@@ -33,20 +25,20 @@ class VerificationApplySerializer(serializers.Serializer):
     approval_letter = serializers.FileField(required=False, allow_null=True)
 
     def validate_id_front(self, value):
-        _validate_upload(value)
+        _validate_upload(value, allowed_types=IDENTITY_TYPES)
         return value
 
     def validate_id_back(self, value):
-        _validate_upload(value)
+        _validate_upload(value, allowed_types=IDENTITY_TYPES)
         return value
 
     def validate_selfie(self, value):
-        _validate_upload(value)
+        _validate_upload(value, allowed_types=IMAGE_TYPES)
         return value
 
     def validate_approval_letter(self, value):
         if value is not None:
-            _validate_upload(value)
+            _validate_upload(value, allowed_types=IDENTITY_TYPES | DOCUMENT_TYPES)
         return value
 
     def validate(self, attrs):

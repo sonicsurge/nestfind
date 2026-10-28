@@ -1,18 +1,24 @@
-import mimetypes
-
-from django.http import FileResponse
 from rest_framework import status
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.media import private_file_response
 from apps.verification.admin_serializers import (
     AdminVerificationDetailSerializer,
     AdminVerificationListSerializer,
     AdminVerificationRejectSerializer,
 )
-from apps.verification.models import VerificationApplication, VerificationStatus
-from apps.verification.services import approve_application, reject_application
+from apps.verification.models import (
+    VaultAccessDecision,
+    VerificationApplication,
+    VerificationStatus,
+)
+from apps.verification.services import (
+    approve_application,
+    record_vault_access,
+    reject_application,
+)
 
 VAULT_FIELDS = frozenset({"id_front", "id_back", "selfie", "approval_letter"})
 
@@ -58,29 +64,27 @@ class AdminVerificationFileView(APIView):
 
     def get(self, request, application_id, field):
         if field not in VAULT_FIELDS:
+            record_vault_access(application=None, actor=request.user, field=field, decision=VaultAccessDecision.DENIED, request_id=request.headers.get("X-Request-ID"))
             return Response(
                 {"detail": "Unknown document field."},
                 status=status.HTTP_404_NOT_FOUND,
             )
         application = _get_application(application_id)
         if application is None:
+            record_vault_access(application=None, actor=request.user, field=field, decision=VaultAccessDecision.DENIED, request_id=request.headers.get("X-Request-ID"))
             return Response(
                 {"detail": "Application not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
         file_field = getattr(application, field, None)
         if not file_field:
+            record_vault_access(application=application, actor=request.user, field=field, decision=VaultAccessDecision.DENIED, request_id=request.headers.get("X-Request-ID"))
             return Response(
                 {"detail": "File not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        content_type, _ = mimetypes.guess_type(file_field.name)
-        return FileResponse(
-            file_field.open("rb"),
-            as_attachment=False,
-            filename=file_field.name.rsplit("/", 1)[-1],
-            content_type=content_type or "application/octet-stream",
-        )
+        record_vault_access(application=application, actor=request.user, field=field, decision=VaultAccessDecision.SERVED, request_id=request.headers.get("X-Request-ID"))
+        return private_file_response(file_field)
 
 
 class AdminVerificationApproveView(APIView):
