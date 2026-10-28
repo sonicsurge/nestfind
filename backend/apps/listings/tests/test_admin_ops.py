@@ -149,20 +149,26 @@ class TestAdminReports:
 
         resolved = api_client.post(
             reverse("admin-reports-resolve", kwargs={"report_id": report.id}),
-            {"status": ReportStatus.RESOLVED},
+            {
+                "status": ReportStatus.WARNED,
+                "reason": "Poster received a formal policy warning.",
+            },
             format="json",
         )
         assert resolved.status_code == status.HTTP_200_OK
-        assert resolved.data["status"] == ReportStatus.RESOLVED
+        assert resolved.data["status"] == ReportStatus.WARNED
         assert resolved.data["resolved_by_id"] == str(staff.id)
 
         report.refresh_from_db()
-        assert report.status == ReportStatus.RESOLVED
+        assert report.status == ReportStatus.WARNED
         assert report.resolved_by_id == staff.id
 
         again = api_client.post(
             reverse("admin-reports-resolve", kwargs={"report_id": report.id}),
-            {"status": ReportStatus.DISMISSED},
+            {
+                "status": ReportStatus.DISMISSED,
+                "reason": "Report lacks sufficient supporting evidence.",
+            },
             format="json",
         )
         assert again.status_code == status.HTTP_400_BAD_REQUEST
@@ -180,7 +186,10 @@ class TestAdminReports:
         _auth_as(api_client, staff)
         dismissed = api_client.post(
             reverse("admin-reports-resolve", kwargs={"report_id": report.id}),
-            {"status": ReportStatus.DISMISSED},
+            {
+                "status": ReportStatus.DISMISSED,
+                "reason": "Report lacks sufficient supporting evidence.",
+            },
             format="json",
         )
         assert dismissed.status_code == status.HTTP_200_OK
@@ -201,7 +210,10 @@ class TestAdminReports:
             assert listed.status_code == status.HTTP_403_FORBIDDEN
             resolve = api_client.post(
                 reverse("admin-reports-resolve", kwargs={"report_id": report.id}),
-                {"status": ReportStatus.RESOLVED},
+                {
+                    "status": ReportStatus.WARNED,
+                    "reason": "Only administrators may apply enforcement.",
+                },
                 format="json",
             )
             assert resolve.status_code == status.HTTP_403_FORBIDDEN

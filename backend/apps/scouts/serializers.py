@@ -1,3 +1,5 @@
+import re
+
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
@@ -76,9 +78,21 @@ class ScoutBriefSerializer(serializers.ModelSerializer):
         )
 
     def get_linked_listing(self, obj: ScoutBrief) -> dict | None:
-        return linked_listing_payload(
-            obj.must_haves or {}, self.context.get("request")
+        return linked_listing_payload(obj.must_haves or {}, self.context.get("request"))
+
+
+class AdminScoutBriefSerializer(ScoutBriefSerializer):
+    """Financial fields are restricted to the administrator projection."""
+
+    class Meta(ScoutBriefSerializer.Meta):
+        fields = ScoutBriefSerializer.Meta.fields + (
+            "service_fee_quoted_ksh",
+            "service_fee_paid",
+            "lease_confirmed",
+            "commission_amount_ksh",
+            "commission_paid",
         )
+        read_only_fields = fields
 
 
 class ScoutBriefCreateSerializer(serializers.Serializer):
@@ -97,9 +111,7 @@ class ScoutBriefCreateSerializer(serializers.Serializer):
         if must_haves is None:
             attrs["must_haves"] = {}
         elif not isinstance(must_haves, dict):
-            raise serializers.ValidationError(
-                {"must_haves": "Must be a JSON object."}
-            )
+            raise serializers.ValidationError({"must_haves": "Must be a JSON object."})
         return attrs
 
     def create(self, validated_data):
@@ -110,6 +122,28 @@ class ScoutBriefCreateSerializer(serializers.Serializer):
 class ScoutStageUpdateSerializer(serializers.Serializer):
     stage = serializers.ChoiceField(choices=ScoutStage.choices)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
+    guardian_note = serializers.CharField(
+        required=False, allow_blank=True, max_length=1000
+    )
+
+    def validate(self, attrs):
+        unexpected = set(self.initial_data) - {"stage", "notes", "guardian_note"}
+        if unexpected:
+            raise serializers.ValidationError(
+                {
+                    field: "This field is not allowed for scout stage updates."
+                    for field in unexpected
+                }
+            )
+        return attrs
+
+    def validate_guardian_note(self, value: str) -> str:
+        note = value.strip()
+        if "@" in note or re.search(r"\+?\d[\d\s().-]{6,}\d", note):
+            raise serializers.ValidationError(
+                "Guardian updates cannot include email addresses or phone numbers."
+            )
+        return note
 
 
 class AssignScoutSerializer(serializers.Serializer):
@@ -136,12 +170,30 @@ class AdminBriefPatchSerializer(serializers.Serializer):
         min_value=0, required=False, allow_null=True
     )
     commission_paid = serializers.BooleanField(required=False)
-    reason = serializers.CharField(required=False, allow_blank=True, default="")
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+    def validate(self, attrs):
+        financial_fields = {
+            "service_fee_quoted_ksh",
+            "service_fee_paid",
+            "lease_confirmed",
+            "commission_amount_ksh",
+            "commission_paid",
+        }
+        if not financial_fields.intersection(attrs):
+            raise serializers.ValidationError("Provide a financial field to update.")
+        if len((attrs.get("reason") or "").strip()) < 10:
+            raise serializers.ValidationError(
+                {"reason": "Provide a detailed reason of at least 10 characters."}
+            )
+        return attrs
 
 
 class ViewingSerializer(serializers.Serializer):
     completed = serializers.BooleanField(default=True)
-    evidence_note = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+    evidence_note = serializers.CharField(
+        required=False, allow_blank=True, max_length=2000
+    )
 
 
 class PublicShareStageNoteSerializer(serializers.Serializer):
