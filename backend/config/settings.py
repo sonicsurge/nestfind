@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "apps.universities",
     "apps.listings",
     "apps.scouts",
+    "apps.lifecycle.apps.LifecycleConfig",
 ]
 
 MIDDLEWARE = [
@@ -122,6 +123,8 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = int(
 FILE_UPLOAD_MAX_MEMORY_SIZE = int(
     os.getenv("FILE_UPLOAD_MAX_MEMORY_SIZE", str(5 * 1024 * 1024))
 )
+NESTFIND_RESTORE_MODE = os.getenv("NESTFIND_RESTORE_MODE", "0") == "1"
+NESTFIND_RESTORE_RUN_ID = os.getenv("NESTFIND_RESTORE_RUN_ID", "").strip()
 VERIFICATION_MAX_UPLOAD_BYTES = int(
     os.getenv("VERIFICATION_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))
 )

@@ -16,6 +16,7 @@ const REFRESH_COOKIE = "nestfind_refresh";
 const CSRF_COOKIE = "nestfind_csrf";
 const AUTH_TOKEN_PATHS = new Set(["auth/login", "auth/register", "auth/refresh"]);
 const SESSION_UNSAFE_PATHS = new Set(["auth/logout"]);
+const CLEAR_SESSION_ON_SUCCESS_PATHS = new Set(["auth/erasure"]);
 
 function isUnsafe(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method);
@@ -124,7 +125,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   if (clientIp) headers.set("x-nestfind-client-ip", clientIp);
   let body: BodyInit | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
-    if (authPath === "auth/refresh" || SESSION_UNSAFE_PATHS.has(authPath)) {
+    if (authPath === "auth/refresh" || authPath === "auth/logout") {
       headers.set("content-type", "application/json");
       headers.delete("content-length");
       body = JSON.stringify({ refresh: refresh || "" });
@@ -194,7 +195,13 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     statusText: upstream.statusText,
     headers: forwardedResponseHeaders(upstream),
   });
-  if (rotatedSession) setSessionCookies(response, rotatedSession, csrf);
+  const clearSession = upstream.ok && CLEAR_SESSION_ON_SUCCESS_PATHS.has(authPath);
+  if (clearSession) {
+    response.cookies.delete(ACCESS_COOKIE);
+    response.cookies.delete(REFRESH_COOKIE);
+    response.cookies.delete(CSRF_COOKIE);
+  }
+  if (rotatedSession && !clearSession) setSessionCookies(response, rotatedSession, csrf);
   return response;
 }
 

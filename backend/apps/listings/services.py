@@ -124,10 +124,13 @@ def publish_listing_media(listing: Listing) -> None:
 
 
 def revoke_listing_media(listing: Listing) -> None:
-    """Remove the public projection without deleting private retention blobs."""
-    ListingPhoto.objects.select_for_update().filter(
+    """Remove the public projection and durably delete the old projection blob."""
+    for photo in ListingPhoto.objects.select_for_update().filter(
         listing=listing, published_image__gt=""
-    ).update(published_image="")
+    ):
+        photo.published_image = ""
+        # A model save lets lifecycle signals capture the old storage key.
+        photo.save(update_fields=["published_image"])
 
 
 def cancel_listing_edit(listing: Listing) -> Listing:
