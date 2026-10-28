@@ -10,6 +10,13 @@ from rest_framework.test import APIClient
 from apps.accounts.models import Role, User
 from apps.verification.models import VerificationApplication, VerificationStatus
 
+APPROVAL_ATTESTATION = {
+    "id_front_reviewed": True,
+    "id_back_reviewed": True,
+    "submitted_photo_compared": True,
+    "identity_consistent": True,
+}
+
 
 @pytest.fixture
 def api_client():
@@ -149,11 +156,25 @@ class TestAdminVerificationOps:
         )
         assert unknown.status_code == status.HTTP_404_NOT_FOUND
 
+        incomplete = api_client.post(
+            reverse(
+                "admin-verification-approve",
+                kwargs={"application_id": pending_app.id},
+            ),
+            {"attestation": {"id_front_reviewed": True}},
+            format="json",
+        )
+        assert incomplete.status_code == status.HTTP_400_BAD_REQUEST
+        pending_app.refresh_from_db()
+        assert pending_app.status == VerificationStatus.PENDING
+
         approved = api_client.post(
             reverse(
                 "admin-verification-approve",
                 kwargs={"application_id": pending_app.id},
-            )
+            ),
+            {"attestation": APPROVAL_ATTESTATION},
+            format="json",
         )
         assert approved.status_code == status.HTTP_200_OK
         assert approved.data["status"] == VerificationStatus.APPROVED
@@ -177,7 +198,9 @@ class TestAdminVerificationOps:
             reverse(
                 "admin-verification-approve",
                 kwargs={"application_id": app.id},
-            )
+            ),
+            {"attestation": APPROVAL_ATTESTATION},
+            format="json",
         )
         assert approved.status_code == status.HTTP_200_OK
         poster.refresh_from_db()

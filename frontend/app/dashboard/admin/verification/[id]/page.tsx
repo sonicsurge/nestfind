@@ -11,6 +11,7 @@ import {
   getAdminVerification,
   rejectVerification,
   type AdminVerificationApplication,
+  type VerificationAttestation,
   type VerificationVaultField,
 } from "@/lib/verification";
 import { RequireAuth } from "@/lib/require-auth";
@@ -25,6 +26,20 @@ const DOC_FIELDS: {
   { field: "selfie", label: "Selfie", required: true },
   { field: "approval_letter", label: "Approval letter", required: false },
 ];
+
+const EMPTY_ATTESTATION: VerificationAttestation = {
+  id_front_reviewed: false,
+  id_back_reviewed: false,
+  submitted_photo_compared: false,
+  identity_consistent: false,
+};
+
+const ATTESTATION_LABELS: Record<keyof VerificationAttestation, string> = {
+  id_front_reviewed: "I reviewed the ID front.",
+  id_back_reviewed: "I reviewed the ID back.",
+  submitted_photo_compared: "I compared the submitted face photo with the ID.",
+  identity_consistent: "The materials are consistent enough for the limited identity-review claim.",
+};
 
 function VaultDocPreview({
   applicationId,
@@ -124,6 +139,8 @@ function AdminVerificationDetailBody() {
 
   const [app, setApp] = useState<AdminVerificationApplication | null>(null);
   const [rejectNotes, setRejectNotes] = useState("");
+  const [attestation, setAttestation] =
+    useState<VerificationAttestation>(EMPTY_ATTESTATION);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -149,7 +166,7 @@ function AdminVerificationDetailBody() {
     setError(null);
     setMessage(null);
     try {
-      const updated = await approveVerification(id);
+      const updated = await approveVerification(id, attestation);
       setMessage(
         updated.has_approval_letter
           ? "Approved — verified poster and student-verified."
@@ -162,6 +179,8 @@ function AdminVerificationDetailBody() {
       setBusy(false);
     }
   }
+
+  const canApprove = Object.values(attestation).every(Boolean);
 
   async function onReject() {
     if (!id) return;
@@ -242,12 +261,30 @@ function AdminVerificationDetailBody() {
             </h2>
             <p className="mt-2 max-w-2xl font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
               Approve without a letter sets Verified Poster only. Approve with an
-              approval letter also sets student-verified.
+              approval letter also sets student-verified. This is a manual
+              ID-and-submitted-photo comparison, not proof of liveness.
             </p>
+            <fieldset className="mt-6 max-w-3xl space-y-3 font-[family-name:var(--font-sans)] text-sm">
+              <legend className="font-medium text-[var(--foreground)]">Required reviewer attestation</legend>
+              {(Object.keys(ATTESTATION_LABELS) as (keyof VerificationAttestation)[]).map((key) => (
+                <label key={key} className="flex items-start gap-2 text-[var(--muted)]">
+                  <input
+                    type="checkbox"
+                    checked={attestation[key]}
+                    disabled={busy}
+                    onChange={(event) => setAttestation((current) => ({
+                      ...current,
+                      [key]: event.target.checked,
+                    }))}
+                  />
+                  <span>{ATTESTATION_LABELS[key]}</span>
+                </label>
+              ))}
+            </fieldset>
             <div className="mt-6 flex max-w-3xl flex-wrap items-end gap-3 font-[family-name:var(--font-sans)] text-sm">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !canApprove}
                 onClick={() => void onApprove()}
                 className="rounded bg-[var(--accent)] px-4 py-2 text-white disabled:opacity-60"
               >

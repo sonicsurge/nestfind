@@ -13,6 +13,13 @@ from apps.verification.models import VerificationApplication, VerificationStatus
 from apps.verification.services import approve_application, reject_application
 from apps.verification.storage import private_media_storage
 
+APPROVAL_ATTESTATION = {
+    "id_front_reviewed": True,
+    "id_back_reviewed": True,
+    "submitted_photo_compared": True,
+    "identity_consistent": True,
+}
+
 
 @pytest.fixture
 def api_client():
@@ -169,13 +176,15 @@ class TestVerificationApprove:
             format="multipart",
         )
         app = VerificationApplication.objects.get(user=poster)
-        approve_application(app, reviewer=staff)
+        approve_application(app, reviewer=staff, attestation=APPROVAL_ATTESTATION)
         poster.refresh_from_db()
         assert poster.is_verified_poster is True
         assert poster.is_student_verified is False
         assert app.status == VerificationStatus.APPROVED or True
         app.refresh_from_db()
         assert app.status == VerificationStatus.APPROVED
+        assert app.reviewer_attestation == APPROVAL_ATTESTATION
+        assert app.attested_at is not None
 
     def test_letter_sets_student_verified(self, api_client, poster, staff):
         _auth_as(api_client, poster)
@@ -194,7 +203,7 @@ class TestVerificationApprove:
             format="multipart",
         )
         app = VerificationApplication.objects.get(user=poster)
-        approve_application(app, reviewer=staff)
+        approve_application(app, reviewer=staff, attestation=APPROVAL_ATTESTATION)
         poster.refresh_from_db()
         assert poster.is_verified_poster is True
         assert poster.is_student_verified is True
@@ -211,7 +220,7 @@ class TestVerificationApprove:
             format="multipart",
         )
         app = VerificationApplication.objects.get(user=poster)
-        approve_application(app, reviewer=staff)
+        approve_application(app, reviewer=staff, attestation=APPROVAL_ATTESTATION)
         poster.refresh_from_db()
         assert poster.is_verified_poster is True
         assert poster.is_student_verified is False
@@ -236,7 +245,7 @@ class TestVerificationApprove:
             .order_by("-created_at")
             .first()
         )
-        approve_application(latest, reviewer=staff)
+        approve_application(latest, reviewer=staff, attestation=APPROVAL_ATTESTATION)
         poster.refresh_from_db()
         assert poster.is_student_verified is True
 

@@ -84,6 +84,9 @@ export type AdminVerificationApplication = {
   notes?: string;
   reviewed_by_email?: string | null;
   reviewed_at?: string | null;
+  assurance_level?: "manual_submitted_photo";
+  reviewer_attestation?: VerificationAttestation;
+  attested_at?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -93,6 +96,13 @@ export type VerificationVaultField =
   | "id_back"
   | "selfie"
   | "approval_letter";
+
+export type VerificationAttestation = {
+  id_front_reviewed: boolean;
+  id_back_reviewed: boolean;
+  submitted_photo_compared: boolean;
+  identity_consistent: boolean;
+};
 
 export async function listPendingVerifications(): Promise<
   AdminVerificationApplication[]
@@ -136,10 +146,12 @@ export async function fetchVerificationFileBlob(
 
 export async function approveVerification(
   id: string,
+  attestation: VerificationAttestation,
 ): Promise<AdminVerificationApplication> {
   const res = await fetch(apiUrl(`/api/v1/admin/verification/${id}/approve/`), {
     method: "POST",
-    headers: authHeaders(),
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ attestation }),
   });
   const body = await parseJson(res);
   if (!res.ok) {

@@ -16,6 +16,18 @@ class VerificationStatus(models.TextChoices):
     REJECTED = "rejected", "Rejected"
 
 
+class VerificationAssuranceLevel(models.TextChoices):
+    MANUAL_SUBMITTED_PHOTO = "manual_submitted_photo", "Manual submitted-photo comparison"
+
+
+MANUAL_REVIEW_ATTESTATION_KEYS = (
+    "id_front_reviewed",
+    "id_back_reviewed",
+    "submitted_photo_compared",
+    "identity_consistent",
+)
+
+
 class VaultAccessDecision(models.TextChoices):
     SERVED = "served", "Served"
     DENIED = "denied", "Denied"
@@ -59,6 +71,13 @@ class VerificationApplication(models.Model):
         related_name="reviewed_verifications",
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    assurance_level = models.CharField(
+        max_length=40,
+        choices=VerificationAssuranceLevel.choices,
+        default=VerificationAssuranceLevel.MANUAL_SUBMITTED_PHOTO,
+    )
+    reviewer_attestation = models.JSONField(default=dict, blank=True)
+    attested_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

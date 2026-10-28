@@ -5,7 +5,7 @@ from apps.verification.models import (
     VerificationStatus,
     VerificationVaultAccessEvent,
 )
-from apps.verification.services import approve_application, reject_application
+from apps.verification.services import reject_application
 
 
 @admin.register(VerificationApplication)
@@ -17,6 +17,9 @@ class VerificationApplicationAdmin(admin.ModelAdmin):
         "has_letter",
         "reviewed_by",
         "reviewed_at",
+        "assurance_level",
+        "reviewer_attestation",
+        "attested_at",
         "created_at",
     )
     list_filter = ("status", "created_at")
@@ -31,6 +34,9 @@ class VerificationApplicationAdmin(admin.ModelAdmin):
         "status",
         "reviewed_by",
         "reviewed_at",
+        "assurance_level",
+        "reviewer_attestation",
+        "attested_at",
         "created_at",
         "updated_at",
     )
@@ -48,24 +54,13 @@ class VerificationApplicationAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
-    actions = ("approve_selected", "reject_selected")
+    # Approval is deliberately unavailable here: the Next.js review surface
+    # requires the four-item manual assurance attestation.
+    actions = ("reject_selected",)
 
     @admin.display(boolean=True, description="Letter")
     def has_letter(self, obj: VerificationApplication) -> bool:
         return obj.has_approval_letter
-
-    @admin.action(description="Approve selected applications")
-    def approve_selected(self, request, queryset):
-        pending = queryset.filter(status=VerificationStatus.PENDING)
-        count = 0
-        for application in pending:
-            approve_application(application, reviewer=request.user)
-            count += 1
-        self.message_user(
-            request,
-            f"Approved {count} application(s).",
-            messages.SUCCESS if count else messages.WARNING,
-        )
 
     @admin.action(description="Reject selected applications (requires notes on each)")
     def reject_selected(self, request, queryset):

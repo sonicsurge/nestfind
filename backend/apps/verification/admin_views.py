@@ -5,6 +5,7 @@ from rest_framework.views import APIView
 
 from apps.core.media import private_file_response
 from apps.verification.admin_serializers import (
+    AdminVerificationApproveSerializer,
     AdminVerificationDetailSerializer,
     AdminVerificationListSerializer,
     AdminVerificationRejectSerializer,
@@ -102,7 +103,13 @@ class AdminVerificationApproveView(APIView):
                 {"detail": "Only pending applications can be approved."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        approve_application(application, reviewer=request.user)
+        serializer = AdminVerificationApproveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        approve_application(
+            application,
+            reviewer=request.user,
+            attestation=serializer.validated_data["attestation"],
+        )
         application = _get_application(application_id)
         return Response(AdminVerificationDetailSerializer(application).data)
 
