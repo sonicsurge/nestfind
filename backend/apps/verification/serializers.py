@@ -1,3 +1,4 @@
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from apps.core.media import (
@@ -69,7 +70,7 @@ class VerificationApplySerializer(serializers.Serializer):
         if latest is None:
             return attrs
 
-        if latest.status == VerificationStatus.REJECTED:
+        if latest.status in (VerificationStatus.REJECTED, VerificationStatus.REVOKED):
             return attrs
 
         if latest.status == VerificationStatus.APPROVED:
@@ -88,7 +89,13 @@ class VerificationApplySerializer(serializers.Serializer):
 
     def create(self, validated_data):
         user = self.context["request"].user
-        return VerificationApplication.objects.create(user=user, **validated_data)
+        try:
+            with transaction.atomic():
+                return VerificationApplication.objects.create(user=user, **validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {"non_field_errors": ["You already have a pending verification application."]}
+            ) from exc
 
 
 class VerificationStatusSerializer(serializers.Serializer):

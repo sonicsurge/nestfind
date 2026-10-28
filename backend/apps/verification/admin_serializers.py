@@ -69,3 +69,7 @@ class AdminVerificationApproveSerializer(serializers.Serializer):
 
 class AdminVerificationRejectSerializer(serializers.Serializer):
     notes = serializers.CharField(min_length=3, max_length=2000)
+
+
+class AdminVerificationRevokeSerializer(serializers.Serializer):
+    reason = serializers.CharField(min_length=3, max_length=2000)

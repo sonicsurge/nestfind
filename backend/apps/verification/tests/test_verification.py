@@ -3,12 +3,15 @@ import io
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, User
+from apps.listings.models import Listing, ListingStatus, PropertyType
 from apps.verification.models import VerificationApplication, VerificationStatus
 from apps.verification.services import approve_application, reject_application
 from apps.verification.storage import private_media_storage
@@ -131,6 +134,21 @@ class TestVerificationApply:
         )
         assert second.status_code == status.HTTP_400_BAD_REQUEST
 
+    def test_pending_constraint_blocks_direct_race_bypass(self, poster):
+        VerificationApplication.objects.create(
+            user=poster,
+            id_front=_png("front-a.png"),
+            id_back=_png("back-a.png"),
+            selfie=_png("selfie-a.png"),
+        )
+        with pytest.raises(IntegrityError), transaction.atomic():
+            VerificationApplication.objects.create(
+                user=poster,
+                id_front=_png("front-b.png"),
+                id_back=_png("back-b.png"),
+                selfie=_png("selfie-b.png"),
+            )
+
     def test_reapply_after_reject(self, api_client, poster, staff):
         _auth_as(api_client, poster)
         apply = api_client.post(
@@ -207,6 +225,38 @@ class TestVerificationApprove:
         poster.refresh_from_db()
         assert poster.is_verified_poster is True
         assert poster.is_student_verified is True
+
+
+@pytest.mark.django_db
+class TestTrustStateReconciliation:
+    def test_dry_run_then_apply_quarantines_unverified_poster_listing(
+        self, poster, staff
+    ):
+        poster.is_verified_poster = True
+        poster.save(update_fields=["is_verified_poster"])
+        property_type = PropertyType.objects.create(
+            name="Reconciliation bedsitter", slug="reconciliation-bedsitter", is_system=True
+        )
+        listing = Listing.objects.create(
+            poster=poster,
+            title="Synthetic inconsistent listing",
+            property_type=property_type,
+            rent_ksh=9000,
+            location_text="Synthetic",
+            status=ListingStatus.PUBLISHED,
+        )
+
+        call_command("reconcile_trust_state")
+        poster.refresh_from_db()
+        listing.refresh_from_db()
+        assert poster.is_verified_poster is True
+        assert listing.status == ListingStatus.PUBLISHED
+
+        call_command("reconcile_trust_state", "--apply", "--actor-email", staff.email)
+        poster.refresh_from_db()
+        listing.refresh_from_db()
+        assert poster.is_verified_poster is False
+        assert listing.status == ListingStatus.ARCHIVED
 
     def test_letter_upgrade_after_id_only_approve(self, api_client, poster, staff):
         _auth_as(api_client, poster)

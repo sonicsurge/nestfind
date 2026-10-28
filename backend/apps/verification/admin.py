@@ -2,6 +2,7 @@ from django.contrib import admin, messages
 
 from apps.verification.models import (
     VerificationApplication,
+    VerificationDecisionEvent,
     VerificationStatus,
     VerificationVaultAccessEvent,
 )
@@ -97,6 +98,24 @@ class VerificationVaultAccessEventAdmin(admin.ModelAdmin):
     list_filter = ("decision", "field")
     search_fields = ("application__id", "actor__email", "request_id")
     readonly_fields = ("id", "application", "actor", "field", "decision", "request_id", "created_at")
+    fields = readonly_fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return request.method in ("GET", "HEAD")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(VerificationDecisionEvent)
+class VerificationDecisionEventAdmin(admin.ModelAdmin):
+    list_display = ("application", "actor", "action", "created_at")
+    list_filter = ("action",)
+    search_fields = ("application__id", "actor__email")
+    readonly_fields = ("id", "application", "actor", "action", "reason", "created_at")
     fields = readonly_fields
 
     def has_add_permission(self, request):

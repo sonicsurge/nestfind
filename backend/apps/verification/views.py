@@ -23,7 +23,7 @@ def build_status_payload(user) -> dict:
     ).exists()
     can_reapply = not has_pending and (
         latest is None
-        or latest.status == VerificationStatus.REJECTED
+        or latest.status in (VerificationStatus.REJECTED, VerificationStatus.REVOKED)
         or (
             latest.status == VerificationStatus.APPROVED
             and user.is_verified_poster

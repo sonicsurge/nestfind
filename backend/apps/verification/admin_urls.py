@@ -6,6 +6,7 @@ from apps.verification.admin_views import (
     AdminVerificationDetailView,
     AdminVerificationFileView,
     AdminVerificationRejectView,
+    AdminVerificationRevokeView,
 )
 
 urlpatterns = [
@@ -33,5 +34,10 @@ urlpatterns = [
         "<uuid:application_id>/reject/",
         AdminVerificationRejectView.as_view(),
         name="admin-verification-reject",
+    ),
+    path(
+        "<uuid:application_id>/revoke/",
+        AdminVerificationRevokeView.as_view(),
+        name="admin-verification-revoke",
     ),
 ]

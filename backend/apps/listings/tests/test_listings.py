@@ -254,6 +254,27 @@ class TestListingsFlow:
         assert reject.data["status"] == ListingStatus.REJECTED
         assert reject.data["rejection_reason"] == "Photos unclear"
 
+    def test_approval_rechecks_current_poster_verification(
+        self, api_client, verified_poster, property_type, staff
+    ):
+        data = _create_draft(api_client, verified_poster, property_type)
+        listing_id = data["id"]
+        submit = api_client.post(
+            reverse("poster-listings-submit", kwargs={"listing_id": listing_id})
+        )
+        assert submit.status_code == status.HTTP_200_OK
+        verified_poster.is_verified_poster = False
+        verified_poster.save(update_fields=["is_verified_poster"])
+        _auth_as(api_client, staff)
+        approve = api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            APPROVE_PAYLOAD,
+            format="json",
+        )
+        assert approve.status_code == status.HTTP_400_BAD_REQUEST
+        assert approve.data["detail"] == "Current poster verification is required for publication."
+        assert Listing.objects.get(pk=listing_id).status == ListingStatus.PENDING_REVIEW
+
 
 @pytest.mark.django_db
 class TestListingMediaLifecycle:

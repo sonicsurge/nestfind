@@ -65,7 +65,9 @@ def serialize_public_listing(listing: Listing, request) -> dict:
 def _get_published_listing(listing_id: str) -> Listing | None:
     try:
         return (
-            Listing.objects.filter(status=ListingStatus.PUBLISHED)
+            Listing.objects.filter(
+                status=ListingStatus.PUBLISHED, poster__is_verified_poster=True
+            )
             .select_related("property_type", "university", "poster")
             .prefetch_related("photos")
             .get(pk=listing_id)
@@ -91,7 +93,9 @@ class PublicListingListView(APIView):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         qs = (
-            Listing.objects.filter(status=ListingStatus.PUBLISHED)
+            Listing.objects.filter(
+                status=ListingStatus.PUBLISHED, poster__is_verified_poster=True
+            )
             .select_related("property_type", "university", "poster")
             .prefetch_related("photos")
         )
