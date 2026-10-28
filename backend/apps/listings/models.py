@@ -232,6 +232,7 @@ class ListingModerationAction(models.TextChoices):
     APPROVED = "approved", "Approved"
     APPROVED_OVERRIDE = "approved_override", "Approved with override"
     REJECTED = "rejected", "Rejected"
+    VERIFICATION_REVOKED = "verification_revoked", "Verification revoked"
 
 
 class ListingModerationEvent(models.Model):
@@ -256,6 +257,14 @@ class ListingModerationEvent(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise RuntimeError("Listing moderation events are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise RuntimeError("Listing moderation events are immutable.")
 
 
 class ListingPhoto(models.Model):

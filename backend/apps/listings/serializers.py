@@ -20,6 +20,7 @@ from apps.listings.services import (
     public_pin_payload,
     public_text_disclosure_findings,
     publish_listing_media,
+    restore_listing_publication,
     revoke_listing_media,
 )
 from apps.universities.models import University
@@ -555,6 +556,11 @@ class ListingWriteSerializer(serializers.Serializer):
                     ):
                         instance.edit_snapshot = build_edit_snapshot(instance)
                         update_fields.append("edit_snapshot")
+                    if next_status == ListingStatus.PUBLISHED:
+                        try:
+                            return restore_listing_publication(instance)
+                        except ValueError as exc:
+                            raise serializers.ValidationError({"status": str(exc)}) from exc
                     instance.status = next_status
                     update_fields.append("status")
                 else:

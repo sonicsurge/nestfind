@@ -8,7 +8,13 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, User
-from apps.verification.models import VerificationApplication, VerificationStatus
+from apps.listings.models import Listing, ListingStatus, PropertyType
+from apps.verification.models import (
+    VerificationApplication,
+    VerificationDecisionAction,
+    VerificationDecisionEvent,
+    VerificationStatus,
+)
 
 APPROVAL_ATTESTATION = {
     "id_front_reviewed": True,
@@ -232,3 +238,47 @@ class TestAdminVerificationOps:
         assert rejected.data["notes"] == "Blurry selfie"
         poster.refresh_from_db()
         assert poster.is_verified_poster is False
+
+    def test_revoke_quarantines_published_listings_and_records_event(
+        self, api_client, staff, poster, pending_app
+    ):
+        _auth_as(api_client, staff)
+        approved = api_client.post(
+            reverse(
+                "admin-verification-approve",
+                kwargs={"application_id": pending_app.id},
+            ),
+            {"attestation": APPROVAL_ATTESTATION},
+            format="json",
+        )
+        assert approved.status_code == status.HTTP_200_OK
+        property_type = PropertyType.objects.create(
+            name="Verified bedsitter", slug="verified-bedsitter", is_system=True
+        )
+        listing = Listing.objects.create(
+            poster=poster,
+            title="Published listing",
+            property_type=property_type,
+            rent_ksh=10000,
+            location_text="Synthetic area",
+            status=ListingStatus.PUBLISHED,
+        )
+
+        revoked = api_client.post(
+            reverse(
+                "admin-verification-revoke",
+                kwargs={"application_id": pending_app.id},
+            ),
+            {"reason": "Identity assurance withdrawn"},
+            format="json",
+        )
+        assert revoked.status_code == status.HTTP_200_OK
+        assert revoked.data["status"] == VerificationStatus.REVOKED
+        poster.refresh_from_db()
+        listing.refresh_from_db()
+        assert poster.is_verified_poster is False
+        assert listing.status == ListingStatus.ARCHIVED
+        assert VerificationDecisionEvent.objects.filter(
+            application=pending_app,
+            action=VerificationDecisionAction.REVOKED,
+        ).count() == 1

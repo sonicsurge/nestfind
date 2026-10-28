@@ -9,6 +9,7 @@ from apps.verification.admin_serializers import (
     AdminVerificationDetailSerializer,
     AdminVerificationListSerializer,
     AdminVerificationRejectSerializer,
+    AdminVerificationRevokeSerializer,
 )
 from apps.verification.models import (
     VaultAccessDecision,
@@ -19,6 +20,7 @@ from apps.verification.services import (
     approve_application,
     record_vault_access,
     reject_application,
+    revoke_application,
 )
 
 VAULT_FIELDS = frozenset({"id_front", "id_back", "selfie", "approval_letter"})
@@ -137,4 +139,29 @@ class AdminVerificationRejectView(APIView):
             notes=serializer.validated_data["notes"],
         )
         application = _get_application(application_id)
+        return Response(AdminVerificationDetailSerializer(application).data)
+
+
+class AdminVerificationRevokeView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, application_id):
+        application = _get_application(application_id)
+        if application is None:
+            return Response(
+                {"detail": "Application not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if application.status != VerificationStatus.APPROVED:
+            return Response(
+                {"detail": "Only approved applications can be revoked."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = AdminVerificationRevokeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        application = revoke_application(
+            application,
+            reviewer=request.user,
+            reason=serializer.validated_data["reason"],
+        )
         return Response(AdminVerificationDetailSerializer(application).data)

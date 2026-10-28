@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 from apps.verification.storage import private_media_storage
 
@@ -14,6 +15,13 @@ class VerificationStatus(models.TextChoices):
     PENDING = "pending", "Pending"
     APPROVED = "approved", "Approved"
     REJECTED = "rejected", "Rejected"
+    REVOKED = "revoked", "Revoked"
+
+
+class VerificationDecisionAction(models.TextChoices):
+    APPROVED = "approved", "Approved"
+    REJECTED = "rejected", "Rejected"
+    REVOKED = "revoked", "Revoked"
 
 
 class VerificationAssuranceLevel(models.TextChoices):
@@ -84,6 +92,13 @@ class VerificationApplication(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=Q(status=VerificationStatus.PENDING),
+                name="one_pending_verification_per_user",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.user_id} ({self.status})"
@@ -91,6 +106,36 @@ class VerificationApplication(models.Model):
     @property
     def has_approval_letter(self) -> bool:
         return bool(self.approval_letter)
+
+
+class VerificationDecisionEvent(models.Model):
+    """Append-only evidence of a terminal verification decision."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    application = models.ForeignKey(
+        VerificationApplication,
+        on_delete=models.PROTECT,
+        related_name="decision_events",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="verification_decision_events",
+    )
+    action = models.CharField(max_length=16, choices=VerificationDecisionAction.choices)
+    reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise RuntimeError("Verification decision events are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise RuntimeError("Verification decision events are immutable.")
 
 
 class VerificationVaultAccessEvent(models.Model):

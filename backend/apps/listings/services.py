@@ -132,73 +132,85 @@ def revoke_listing_media(listing: Listing) -> None:
 
 def cancel_listing_edit(listing: Listing) -> Listing:
     """Restore pre-edit snapshot and prior published/archived status."""
-    if listing.status != ListingStatus.DRAFT:
-        raise ValueError("Only draft listings can cancel an edit.")
-    snapshot = listing.edit_snapshot
-    if not snapshot or not isinstance(snapshot, dict):
-        raise ValueError("This listing has no cancelable edit session.")
-    from_status = snapshot.get("from_status")
-    if from_status not in (ListingStatus.PUBLISHED, ListingStatus.ARCHIVED):
-        raise ValueError("Invalid edit snapshot.")
-    fields = snapshot.get("fields") or {}
-    property_type_id = fields.get("property_type_id")
-    if not property_type_id:
-        raise ValueError("Invalid edit snapshot.")
-    try:
-        property_type = PropertyType.objects.get(pk=property_type_id)
-    except PropertyType.DoesNotExist as exc:
-        raise ValueError("Property type from snapshot no longer exists.") from exc
-
-    university = None
-    university_id = fields.get("university_id")
-    if university_id:
-        try:
-            university = University.objects.get(pk=university_id)
-        except University.DoesNotExist as exc:
-            raise ValueError("University from snapshot no longer exists.") from exc
-
-    viewing_raw = fields.get("viewing_scheduled_at")
-    viewing_scheduled_at = parse_datetime(viewing_raw) if viewing_raw else None
-
-    listing.title = fields.get("title") or listing.title
-    listing.description = fields.get("description") or ""
-    listing.property_type = property_type
-    listing.rent_ksh = int(fields.get("rent_ksh") or listing.rent_ksh)
-    listing.deposit_ksh = fields.get("deposit_ksh")
-    listing.advance_ksh = fields.get("advance_ksh")
-    listing.bedrooms = int(fields.get("bedrooms") or 0)
-    listing.is_furnished = bool(fields.get("is_furnished"))
-    listing.utilities = fields.get("utilities") or {}
-    listing.location_text = fields.get("location_text") or listing.location_text
-    listing.lat = fields.get("lat")
-    listing.lng = fields.get("lng")
-    listing.caretaker_name = fields.get("caretaker_name") or ""
-    listing.caretaker_phone = fields.get("caretaker_phone") or ""
-    listing.viewing_scheduled_at = viewing_scheduled_at
-    listing.visibility = fields.get("visibility") or listing.visibility
-    listing.university = university
-    listing.status = from_status
-    listing.edit_snapshot = None
     with transaction.atomic():
+        listing = (
+            Listing.objects.select_for_update()
+            .select_related("poster")
+            .prefetch_related("photos")
+            .get(pk=listing.pk)
+        )
+        if listing.status != ListingStatus.DRAFT:
+            raise ValueError("Only draft listings can cancel an edit.")
+        snapshot = listing.edit_snapshot
+        if not snapshot or not isinstance(snapshot, dict):
+            raise ValueError("This listing has no cancelable edit session.")
+        from_status = snapshot.get("from_status")
+        if from_status not in (ListingStatus.PUBLISHED, ListingStatus.ARCHIVED):
+            raise ValueError("Invalid edit snapshot.")
+        fields = snapshot.get("fields") or {}
+        property_type_id = fields.get("property_type_id")
+        if not property_type_id:
+            raise ValueError("Invalid edit snapshot.")
+        try:
+            property_type = PropertyType.objects.get(pk=property_type_id)
+        except PropertyType.DoesNotExist as exc:
+            raise ValueError("Property type from snapshot no longer exists.") from exc
+
+        university = None
+        university_id = fields.get("university_id")
+        if university_id:
+            try:
+                university = University.objects.get(pk=university_id)
+            except University.DoesNotExist as exc:
+                raise ValueError("University from snapshot no longer exists.") from exc
+        if from_status == ListingStatus.PUBLISHED and not listing.poster.is_verified_poster:
+            raise ValueError("Current poster verification is required to restore publication.")
+
+        viewing_raw = fields.get("viewing_scheduled_at")
+        listing.title = fields.get("title") or listing.title
+        listing.description = fields.get("description") or ""
+        listing.property_type = property_type
+        listing.rent_ksh = int(fields.get("rent_ksh") or listing.rent_ksh)
+        listing.deposit_ksh = fields.get("deposit_ksh")
+        listing.advance_ksh = fields.get("advance_ksh")
+        listing.bedrooms = int(fields.get("bedrooms") or 0)
+        listing.is_furnished = bool(fields.get("is_furnished"))
+        listing.utilities = fields.get("utilities") or {}
+        listing.location_text = fields.get("location_text") or listing.location_text
+        listing.lat = fields.get("lat")
+        listing.lng = fields.get("lng")
+        listing.caretaker_name = fields.get("caretaker_name") or ""
+        listing.caretaker_phone = fields.get("caretaker_phone") or ""
+        listing.viewing_scheduled_at = parse_datetime(viewing_raw) if viewing_raw else None
+        listing.visibility = fields.get("visibility") or listing.visibility
+        listing.university = university
+        listing.status = from_status
+        listing.edit_snapshot = None
         listing.save()
         _restore_photos_from_snapshot(listing, snapshot.get("photos") or [])
     return listing
 
 
 def submit_listing(listing: Listing) -> Listing:
-    if listing.status not in (ListingStatus.DRAFT, ListingStatus.REJECTED):
-        raise ValueError("Only draft or rejected listings can be submitted.")
-    listing.status = ListingStatus.PENDING_REVIEW
-    listing.rejection_reason = ""
-    listing.edit_snapshot = None
-    listing.save(
-        update_fields=[
-            "status",
-            "rejection_reason",
-            "edit_snapshot",
-            "updated_at",
-        ]
-    )
+    with transaction.atomic():
+        listing = Listing.objects.select_for_update().select_related("poster").get(
+            pk=listing.pk
+        )
+        if listing.status not in (ListingStatus.DRAFT, ListingStatus.REJECTED):
+            raise ValueError("Only draft or rejected listings can be submitted.")
+        if not listing.poster.is_verified_poster:
+            raise ValueError("Current poster verification is required to submit a listing.")
+        listing.status = ListingStatus.PENDING_REVIEW
+        listing.rejection_reason = ""
+        listing.edit_snapshot = None
+        listing.save(
+            update_fields=[
+                "status",
+                "rejection_reason",
+                "edit_snapshot",
+                "updated_at",
+            ]
+        )
     return listing
 
 
@@ -271,6 +283,8 @@ def approve_listing(
         listing = Listing.objects.select_for_update().select_related("poster").get(pk=listing.pk)
         if listing.status != ListingStatus.PENDING_REVIEW:
             raise ValueError("Only pending listings can be approved.")
+        if not listing.poster.is_verified_poster:
+            raise ValueError("Current poster verification is required for publication.")
         checked = _validated_checklist(checklist)
         findings = public_text_disclosure_findings(listing)
         override_reason = (override_reason or "").strip()
@@ -329,6 +343,23 @@ def reject_listing(listing: Listing, *, reviewer, reason: str) -> Listing:
             content_fingerprint=public_text_fingerprint(listing),
             override_reason=listing.rejection_reason,
         )
+    return listing
+
+
+def restore_listing_publication(listing: Listing) -> Listing:
+    """Restore an archived listing only while its poster remains verified."""
+    with transaction.atomic():
+        listing = Listing.objects.select_for_update().select_related("poster").get(
+            pk=listing.pk
+        )
+        if listing.status != ListingStatus.ARCHIVED:
+            raise ValueError("Only archived listings can be restored.")
+        if not listing.poster.is_verified_poster:
+            raise ValueError("Current poster verification is required to restore publication.")
+        listing.status = ListingStatus.PUBLISHED
+        listing.rejection_reason = ""
+        listing.save(update_fields=["status", "rejection_reason", "updated_at"])
+        publish_listing_media(listing)
     return listing
 
 

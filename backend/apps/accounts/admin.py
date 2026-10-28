@@ -10,7 +10,7 @@ class UserAdmin(DjangoUserAdmin):
     list_display = ("email", "role", "poster_type", "is_staff", "is_active", "created_at")
     list_filter = ("role", "poster_type", "is_staff", "is_active")
     search_fields = ("email", "phone")
-    readonly_fields = ("created_at", "id")
+    readonly_fields = ("created_at", "id", "is_verified_poster", "is_student_verified")
 
     fieldsets = (
         (None, {"fields": ("email", "password")}),

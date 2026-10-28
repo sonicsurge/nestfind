@@ -63,9 +63,24 @@ class ListingAdmin(admin.ModelAdmin):
     search_fields = ("title", "location_text", "poster__email", "caretaker_name")
     readonly_fields = (
         "id",
+        "poster",
         "title",
         "description",
+        "property_type",
+        "rent_ksh",
+        "deposit_ksh",
+        "advance_ksh",
+        "bedrooms",
+        "is_furnished",
+        "utilities",
         "location_text",
+        "lat",
+        "lng",
+        "viewing_scheduled_at",
+        "visibility",
+        "university",
+        "caretaker_name",
+        "caretaker_phone",
         "status",
         "verification_badge",
         "published_at",
@@ -145,6 +160,9 @@ class ListingAdmin(admin.ModelAdmin):
     # Approval requires the Next.js checklist/override API; keep Django Admin
     # as a constrained review fallback rather than a publication bypass.
     actions = ("reject_selected",)
+
+    def has_add_permission(self, request):
+        return False
 
     @admin.action(description="Reject selected (set rejection_reason first)")
     def reject_selected(self, request, queryset):
@@ -244,6 +262,15 @@ class ListingModerationEventAdmin(admin.ModelAdmin):
         "override_reason",
         "created_at",
     )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return request.method in ("GET", "HEAD")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Report)

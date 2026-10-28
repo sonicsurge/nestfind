@@ -1,12 +1,27 @@
 import uuid
 
+from django.db import transaction
 from django.utils import timezone
 
+from apps.accounts.models import User
+from apps.listings.models import (
+    Listing,
+    ListingModerationAction,
+    ListingModerationEvent,
+    ListingStatus,
+)
+from apps.listings.services import (
+    public_text_disclosure_findings,
+    public_text_fingerprint,
+    revoke_listing_media,
+)
 from apps.verification.emails import send_verification_decision_email
 from apps.verification.models import (
     MANUAL_REVIEW_ATTESTATION_KEYS,
     VerificationApplication,
     VerificationAssuranceLevel,
+    VerificationDecisionAction,
+    VerificationDecisionEvent,
     VerificationStatus,
     VerificationVaultAccessEvent,
 )
@@ -29,49 +44,130 @@ def record_vault_access(*, application, actor, field: str, decision: str, reques
 
 def approve_application(
     application: VerificationApplication, *, reviewer, attestation: dict
-) -> None:
-    if application.status != VerificationStatus.PENDING:
-        return
+) -> VerificationApplication:
     if set(attestation) != set(MANUAL_REVIEW_ATTESTATION_KEYS) or not all(
         attestation.get(key) is True for key in MANUAL_REVIEW_ATTESTATION_KEYS
     ):
         raise ValueError("Complete every manual identity-review attestation item.")
-    user = application.user
-    user.is_verified_poster = True
-    if application.approval_letter:
-        user.is_student_verified = True
-    user.save(update_fields=["is_verified_poster", "is_student_verified"])
+    with transaction.atomic():
+        application = (
+            VerificationApplication.objects.select_for_update()
+            .select_related("user")
+            .get(pk=application.pk)
+        )
+        if application.status != VerificationStatus.PENDING:
+            return application
+        user = User.objects.select_for_update().get(pk=application.user_id)
+        user.is_verified_poster = True
+        if application.approval_letter:
+            user.is_student_verified = True
+        user.save(update_fields=["is_verified_poster", "is_student_verified"])
 
-    application.status = VerificationStatus.APPROVED
-    application.reviewed_by = reviewer
-    application.reviewed_at = timezone.now()
-    application.assurance_level = VerificationAssuranceLevel.MANUAL_SUBMITTED_PHOTO
-    application.reviewer_attestation = attestation
-    application.attested_at = application.reviewed_at
-    application.save(
-        update_fields=[
-            "status",
-            "reviewed_by",
-            "reviewed_at",
-            "assurance_level",
-            "reviewer_attestation",
-            "attested_at",
-            "updated_at",
-        ]
-    )
-    send_verification_decision_email(application)
+        application.status = VerificationStatus.APPROVED
+        application.reviewed_by = reviewer
+        application.reviewed_at = timezone.now()
+        application.assurance_level = VerificationAssuranceLevel.MANUAL_SUBMITTED_PHOTO
+        application.reviewer_attestation = attestation
+        application.attested_at = application.reviewed_at
+        application.save(
+            update_fields=[
+                "status",
+                "reviewed_by",
+                "reviewed_at",
+                "assurance_level",
+                "reviewer_attestation",
+                "attested_at",
+                "updated_at",
+            ]
+        )
+        VerificationDecisionEvent.objects.create(
+            application=application,
+            actor=reviewer,
+            action=VerificationDecisionAction.APPROVED,
+        )
+        transaction.on_commit(lambda: send_verification_decision_email(application))
+    return application
 
 
 def reject_application(
     application: VerificationApplication, *, reviewer, notes: str
-) -> None:
-    if application.status != VerificationStatus.PENDING:
-        return
-    application.status = VerificationStatus.REJECTED
-    application.notes = notes.strip()
-    application.reviewed_by = reviewer
-    application.reviewed_at = timezone.now()
-    application.save(
-        update_fields=["status", "notes", "reviewed_by", "reviewed_at", "updated_at"]
-    )
-    send_verification_decision_email(application)
+) -> VerificationApplication:
+    with transaction.atomic():
+        application = VerificationApplication.objects.select_for_update().get(
+            pk=application.pk
+        )
+        if application.status != VerificationStatus.PENDING:
+            return application
+        application.status = VerificationStatus.REJECTED
+        application.notes = notes.strip()
+        application.reviewed_by = reviewer
+        application.reviewed_at = timezone.now()
+        application.save(
+            update_fields=["status", "notes", "reviewed_by", "reviewed_at", "updated_at"]
+        )
+        VerificationDecisionEvent.objects.create(
+            application=application,
+            actor=reviewer,
+            action=VerificationDecisionAction.REJECTED,
+            reason=application.notes,
+        )
+        transaction.on_commit(lambda: send_verification_decision_email(application))
+    return application
+
+
+def revoke_application(
+    application: VerificationApplication, *, reviewer, reason: str
+) -> VerificationApplication:
+    """Revoke an approved assurance record and quarantine affected listings."""
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise ValueError("A revocation reason of at least 3 characters is required.")
+    with transaction.atomic():
+        application = (
+            VerificationApplication.objects.select_for_update()
+            .select_related("user")
+            .get(pk=application.pk)
+        )
+        if application.status != VerificationStatus.APPROVED:
+            return application
+        user = User.objects.select_for_update().get(pk=application.user_id)
+        application.status = VerificationStatus.REVOKED
+        application.notes = reason
+        application.reviewed_by = reviewer
+        application.reviewed_at = timezone.now()
+        application.save(
+            update_fields=["status", "notes", "reviewed_by", "reviewed_at", "updated_at"]
+        )
+        other_approved = VerificationApplication.objects.filter(
+            user_id=user.id, status=VerificationStatus.APPROVED
+        )
+        user.is_verified_poster = other_approved.exists()
+        user.is_student_verified = other_approved.exclude(approval_letter="").exists()
+        user.save(update_fields=["is_verified_poster", "is_student_verified"])
+        VerificationDecisionEvent.objects.create(
+            application=application,
+            actor=reviewer,
+            action=VerificationDecisionAction.REVOKED,
+            reason=reason,
+        )
+        if not user.is_verified_poster:
+            for listing in Listing.objects.select_for_update().filter(
+                poster_id=user.id,
+                status__in=[ListingStatus.PENDING_REVIEW, ListingStatus.PUBLISHED],
+            ):
+                revoke_listing_media(listing)
+                listing.status = ListingStatus.ARCHIVED
+                listing.rejection_reason = "Verification eligibility revoked."
+                listing.save(update_fields=["status", "rejection_reason", "updated_at"])
+                findings = public_text_disclosure_findings(listing)
+                ListingModerationEvent.objects.create(
+                    listing=listing,
+                    reviewer=reviewer,
+                    action=ListingModerationAction.VERIFICATION_REVOKED,
+                    checklist={},
+                    finding_categories=sorted({item["category"] for item in findings}),
+                    finding_fields=sorted({item["field"] for item in findings}),
+                    content_fingerprint=public_text_fingerprint(listing),
+                    override_reason=reason,
+                )
+    return application
