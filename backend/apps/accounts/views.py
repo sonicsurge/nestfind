@@ -13,6 +13,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from .authentication import VersionedRefreshToken, VersionedTokenRefreshSerializer
 from .models import User
 from .serializers import (
+    ErasureSerializer,
     LoginSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
@@ -86,6 +87,25 @@ class MeView(APIView):
 
     def get(self, request):
         return Response(UserSerializer(request.user).data)
+
+
+class ErasureView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ErasureSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        from apps.lifecycle.services import erase_account
+
+        try:
+            erase_account(request.user)
+        except PermissionError:
+            # Do not reveal the nature or timing of a legal hold to an end user.
+            return Response(
+                {"detail": "This request cannot be completed."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class PasswordResetRequestView(APIView):

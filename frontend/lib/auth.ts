@@ -204,6 +204,21 @@ export async function logout(): Promise<void> {
   clearAuth();
 }
 
+export async function eraseAccount(password: string): Promise<void> {
+  const res = await fetch(apiUrl(`/api/v1/auth/erasure/`), {
+    method: "POST",
+    headers: { ...csrfHeaders(), "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify({ password, confirm: true }),
+  });
+  if (!res.ok) {
+    const body = await parseJson(res);
+    throw new Error(formatApiError(body, "Could not erase this account."));
+  }
+  clearAuth();
+  if (isBrowser()) window.location.assign("/");
+}
+
 export async function requestPasswordReset(email: string): Promise<string> {
   const res = await fetch(apiUrl(`/api/v1/auth/password-reset/`), {
     method: "POST",

@@ -12,6 +12,12 @@ from django.http import FileResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 
+def _restore_gate_open() -> bool:
+    # Keep this import lazy: media helpers are also imported during app setup.
+    from apps.lifecycle.services import media_serving_enabled
+    return media_serving_enabled()
+
+
 class MediaValidationError(ValueError):
     """An upload is not safe for the requested media route."""
 
@@ -143,6 +149,9 @@ def normalize_public_image(upload) -> ContentFile:
 
 def private_file_response(file_field, *, content_type: str = "application/octet-stream") -> FileResponse:
     """Return an authorised private file with browser-safe response headers."""
+    if not _restore_gate_open():
+        from django.http import Http404
+        raise Http404("Media serving is disabled pending restore reconciliation.")
     filename = os.path.basename(file_field.name) or "download"
     response = FileResponse(
         file_field.open("rb"),
@@ -159,6 +168,9 @@ def private_file_response(file_field, *, content_type: str = "application/octet-
 
 def safe_image_response(file_field) -> FileResponse:
     """Stream an image after the caller has performed its object-level check."""
+    if not _restore_gate_open():
+        from django.http import Http404
+        raise Http404("Media serving is disabled pending restore reconciliation.")
     response = FileResponse(file_field.open("rb"), content_type="image/jpeg")
     # Both authenticated previews and public derivatives are state-bound URLs.
     # Do not let an intermediary continue serving a photo after revocation.

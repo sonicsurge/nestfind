@@ -129,5 +129,18 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         return user
 
 
+class ErasureSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    confirm = serializers.BooleanField()
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        if attrs["confirm"] is not True:
+            raise serializers.ValidationError({"confirm": "Explicit destructive confirmation is required."})
+        if not user.check_password(attrs["password"]):
+            raise serializers.ValidationError({"password": "Current password is incorrect."})
+        return attrs
+
+
 def make_password_reset_uid(user: User) -> str:
     return urlsafe_base64_encode(force_bytes(user.pk))
