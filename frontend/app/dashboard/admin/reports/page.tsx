@@ -10,6 +10,7 @@ import {
   listAdminReports,
   resolveAdminReport,
   type ListingReport,
+  type ReportStatus,
 } from "@/lib/browse";
 import { RequireAuth } from "@/lib/require-auth";
 import { DashboardChrome } from "../../_components/ScoutUi";
@@ -34,6 +35,7 @@ function AdminReportsBody() {
   const [reports, setReports] = useState<ListingReport[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
     setError(null);
@@ -54,12 +56,17 @@ function AdminReportsBody() {
     router.push("/login");
   }
 
-  async function onResolve(id: string, status: "resolved" | "dismissed") {
+  async function onResolve(id: string, status: Exclude<ReportStatus, "open">) {
+    const reason = (reasons[id] ?? "").trim();
+    if (reason.length < 10) {
+      setError("Give a reason of at least 10 characters before enforcing a report.");
+      return;
+    }
     setError(null);
     setMessage(null);
     try {
-      await resolveAdminReport(id, status);
-      setMessage(status === "resolved" ? "Report resolved." : "Report dismissed.");
+      await resolveAdminReport(id, status, reason);
+      setMessage(`Report marked ${status.replace("_", " ")}.`);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Update failed.");
@@ -76,7 +83,7 @@ function AdminReportsBody() {
       >
       <AdminNav />
       <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-        Open listing reports from seekers. Resolve or dismiss after review.
+        Open listing reports from seekers. Record a reason before warning, taking down, or dismissing a report.
       </p>
       {user ? (
         <p className="mt-4 font-[family-name:var(--font-sans)] text-sm">
@@ -118,13 +125,35 @@ function AdminReportsBody() {
               {report.details ? (
                 <p className="mt-2">{report.details}</p>
               ) : null}
+              <label className="mt-3 flex max-w-xl flex-col gap-1 text-xs text-[var(--muted)]">
+                Enforcement reason
+                <textarea
+                  required
+                  minLength={10}
+                  value={reasons[report.id] ?? ""}
+                  onChange={(event) =>
+                    setReasons((previous) => ({
+                      ...previous,
+                      [report.id]: event.target.value,
+                    }))
+                  }
+                  className="min-h-20 rounded border border-[var(--muted)]/30 bg-transparent px-2 py-1 text-sm text-[var(--foreground)]"
+                />
+              </label>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => void onResolve(report.id, "resolved")}
+                  onClick={() => void onResolve(report.id, "warned")}
                   className="rounded bg-[var(--accent)] px-3 py-1 text-white"
                 >
-                  Resolve
+                  Warn poster
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onResolve(report.id, "taken_down")}
+                  className="rounded bg-red-700 px-3 py-1 text-white"
+                >
+                  Take down listing
                 </button>
                 <button
                   type="button"

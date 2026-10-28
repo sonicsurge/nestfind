@@ -110,22 +110,47 @@ class ViewingStatus(models.TextChoices):
 
 class ViewingRecord(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    brief = models.ForeignKey(ScoutBrief, on_delete=models.CASCADE, related_name="viewings")
-    listing = models.ForeignKey("listings.Listing", on_delete=models.PROTECT, null=True, blank=True)
-    status = models.CharField(max_length=16, choices=ViewingStatus.choices, default=ViewingStatus.SCHEDULED)
+    brief = models.ForeignKey(
+        ScoutBrief, on_delete=models.CASCADE, related_name="viewings"
+    )
+    listing = models.ForeignKey(
+        "listings.Listing", on_delete=models.PROTECT, null=True, blank=True
+    )
+    status = models.CharField(
+        max_length=16, choices=ViewingStatus.choices, default=ViewingStatus.SCHEDULED
+    )
     scheduled_for = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
-    completed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="completed_viewings")
+    completed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="completed_viewings",
+    )
     client_confirmed_at = models.DateTimeField(null=True, blank=True)
-    client_confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="confirmed_viewings")
+    client_confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="confirmed_viewings",
+    )
     evidence_note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
 class ScoutAuditEvent(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    brief = models.ForeignKey(ScoutBrief, on_delete=models.CASCADE, related_name="audit_events")
-    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="scout_audit_events")
+    brief = models.ForeignKey(
+        ScoutBrief, on_delete=models.CASCADE, related_name="audit_events"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="scout_audit_events",
+    )
     action = models.CharField(max_length=48)
     old_value = models.JSONField(default=dict)
     new_value = models.JSONField(default=dict)
@@ -136,6 +161,9 @@ class ScoutAuditEvent(models.Model):
         if not self._state.adding:
             raise RuntimeError("Scout audit events are immutable.")
         return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise RuntimeError("Scout audit events are immutable.")
 
 
 class ChatThread(models.Model):
@@ -217,12 +245,8 @@ class ChatMessage(models.Model):
         blank=True,
         null=True,
     )
-    lat = models.DecimalField(
-        max_digits=9, decimal_places=6, null=True, blank=True
-    )
-    lng = models.DecimalField(
-        max_digits=9, decimal_places=6, null=True, blank=True
-    )
+    lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     location_label = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 

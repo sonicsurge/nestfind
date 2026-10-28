@@ -112,20 +112,6 @@ export function BriefSummary({ brief }: { brief: ScoutBrief }) {
       ) : (
         <p className="mt-2 text-[var(--muted)]">Scout not assigned yet.</p>
       )}
-      {brief.lease_confirmed ? (
-        <p className="mt-2 text-[var(--accent)]">Lease confirmed</p>
-      ) : null}
-      {brief.payment_allowed && brief.service_fee_quoted_ksh != null ? (
-        <p className="mt-2">
-          Service fee quote: KSh {brief.service_fee_quoted_ksh.toLocaleString()}
-          {brief.service_fee_paid ? " (paid)" : " (unpaid)"}
-        </p>
-      ) : null}
-      {!brief.payment_allowed ? (
-        <p className="mt-2 text-[var(--muted)]">
-          Service fee collection is locked until viewings.
-        </p>
-      ) : null}
     </div>
   );
 }

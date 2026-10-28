@@ -51,16 +51,19 @@ export type ScoutBrief = {
   must_haves: Record<string, unknown>;
   move_in_date: string | null;
   current_stage: ScoutStage;
-  service_fee_quoted_ksh: number | null;
-  service_fee_paid: boolean;
-  lease_confirmed: boolean;
-  commission_amount_ksh: number | null;
-  commission_paid: boolean;
   payment_allowed: boolean;
   linked_listing?: LinkedListing | null;
   stage_logs: ScoutStageLog[];
   created_at: string;
   updated_at: string;
+};
+
+export type AdminScoutBrief = ScoutBrief & {
+  service_fee_quoted_ksh: number | null;
+  service_fee_paid: boolean;
+  lease_confirmed: boolean;
+  commission_amount_ksh: number | null;
+  commission_paid: boolean;
 };
 
 export type ScoutUser = { id: string; email: string };
@@ -145,7 +148,6 @@ export async function updateScoutBriefStage(
   input: {
     stage: ScoutStage;
     notes?: string;
-    service_fee_paid?: boolean;
   },
 ): Promise<ScoutBrief> {
   const res = await fetch(apiUrl(`/api/v1/scout/briefs/${id}/stage/`), {
@@ -160,7 +162,7 @@ export async function updateScoutBriefStage(
   return body as unknown as ScoutBrief;
 }
 
-export async function listAdminBriefs(): Promise<ScoutBrief[]> {
+export async function listAdminBriefs(): Promise<AdminScoutBrief[]> {
   const res = await fetch(apiUrl(`/api/v1/admin/briefs/`), {
     headers: authHeaders(false),
   });
@@ -168,7 +170,7 @@ export async function listAdminBriefs(): Promise<ScoutBrief[]> {
   if (!res.ok) {
     throw new Error(formatApiError(body, "Could not load briefs."));
   }
-  return body as unknown as ScoutBrief[];
+  return body as unknown as AdminScoutBrief[];
 }
 
 export async function listUnassignedBriefs(): Promise<ScoutBrief[]> {
@@ -220,8 +222,9 @@ export async function patchAdminBrief(
     lease_confirmed?: boolean;
     commission_amount_ksh?: number | null;
     commission_paid?: boolean;
+    reason: string;
   },
-): Promise<ScoutBrief> {
+): Promise<AdminScoutBrief> {
   const res = await fetch(apiUrl(`/api/v1/admin/briefs/${briefId}/`), {
     method: "PATCH",
     headers: authHeaders(),
@@ -231,7 +234,7 @@ export async function patchAdminBrief(
   if (!res.ok) {
     throw new Error(formatApiError(body, "Could not update brief."));
   }
-  return body as unknown as ScoutBrief;
+  return body as unknown as AdminScoutBrief;
 }
 
 export type BriefShareLink = {

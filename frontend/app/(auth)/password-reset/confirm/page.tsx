@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 
 import { confirmPasswordReset } from "@/lib/auth";
 
@@ -11,16 +11,23 @@ function ConfirmForm() {
   const params = useSearchParams();
   const uid = params.get("uid") ?? "";
   const token = params.get("token") ?? "";
+  const [resetCredentials] = useState({ uid, token });
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (uid && token) {
+      window.history.replaceState(null, "", "/password-reset/confirm");
+    }
+  }, [token, uid]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setPending(true);
     try {
-      await confirmPasswordReset({ uid, token, password });
+      await confirmPasswordReset({ ...resetCredentials, password });
       router.push("/login");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reset failed.");
@@ -31,7 +38,7 @@ function ConfirmForm() {
 
   return (
     <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4">
-      {!uid || !token ? (
+      {!resetCredentials.uid || !resetCredentials.token ? (
         <p className="font-[family-name:var(--font-sans)] text-sm text-red-700">
           Missing reset token. Open the link from your email (or Django console).
         </p>
@@ -54,7 +61,7 @@ function ConfirmForm() {
       ) : null}
       <button
         type="submit"
-        disabled={pending || !uid || !token}
+        disabled={pending || !resetCredentials.uid || !resetCredentials.token}
         className="rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-white disabled:opacity-60"
       >
         {pending ? "Saving…" : "Set new password"}

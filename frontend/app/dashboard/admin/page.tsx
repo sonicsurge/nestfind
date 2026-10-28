@@ -12,24 +12,25 @@ import {
   listAdminBriefs,
   listAdminScouts,
   patchAdminBrief,
-  type ScoutBrief,
+  type AdminScoutBrief,
   type ScoutUser,
 } from "@/lib/scouts";
 import { DashboardChrome } from "../_components/ScoutUi";
 import { AdminNav } from "./_components/AdminNav";
 
-function needsAssign(brief: ScoutBrief): boolean {
+function needsAssign(brief: AdminScoutBrief): boolean {
   return !brief.assigned_scout_email;
 }
 
 function AdminDashboardBody() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [allBriefs, setAllBriefs] = useState<ScoutBrief[]>([]);
+  const [allBriefs, setAllBriefs] = useState<AdminScoutBrief[]>([]);
   const [scouts, setScouts] = useState<ScoutUser[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [feeQuotes, setFeeQuotes] = useState<Record<string, string>>({});
   const [commissions, setCommissions] = useState<Record<string, string>>({});
+  const [financialReasons, setFinancialReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -92,6 +93,15 @@ function AdminDashboardBody() {
     router.push("/login");
   }
 
+  function financialReason(briefId: string): string | null {
+    const reason = (financialReasons[briefId] ?? "").trim();
+    if (reason.length < 10) {
+      setError("Give a detailed reason of at least 10 characters before changing financial records.");
+      return null;
+    }
+    return reason;
+  }
+
   async function onAssign(briefId: string) {
     const scoutId = assignments[briefId];
     if (!scoutId) {
@@ -110,9 +120,11 @@ function AdminDashboardBody() {
   }
 
   async function onMarkLease(briefId: string, confirmed: boolean) {
+    const reason = financialReason(briefId);
+    if (!reason) return;
     setError(null);
     try {
-      await patchAdminBrief(briefId, { lease_confirmed: confirmed });
+      await patchAdminBrief(briefId, { lease_confirmed: confirmed, reason });
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Update failed.");
@@ -120,9 +132,11 @@ function AdminDashboardBody() {
   }
 
   async function onMarkFeePaid(briefId: string, paid: boolean) {
+    const reason = financialReason(briefId);
+    if (!reason) return;
     setError(null);
     try {
-      await patchAdminBrief(briefId, { service_fee_paid: paid });
+      await patchAdminBrief(briefId, { service_fee_paid: paid, reason });
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Fee update failed.");
@@ -136,11 +150,14 @@ function AdminDashboardBody() {
       setError("Fee quote must be a non-negative number.");
       return;
     }
+    const reason = financialReason(briefId);
+    if (!reason) return;
     setError(null);
     setMessage(null);
     try {
       await patchAdminBrief(briefId, {
         service_fee_quoted_ksh: value,
+        reason,
       });
       setMessage("Service fee quote saved (manual / offline).");
       await refresh();
@@ -156,11 +173,14 @@ function AdminDashboardBody() {
       setError("Commission amount must be a non-negative number.");
       return;
     }
+    const reason = financialReason(briefId);
+    if (!reason) return;
     setError(null);
     setMessage(null);
     try {
       await patchAdminBrief(briefId, {
         commission_amount_ksh: value,
+        reason,
       });
       setMessage("Commission amount saved (manual — no M-Pesa STK).");
       await refresh();
@@ -170,9 +190,11 @@ function AdminDashboardBody() {
   }
 
   async function onMarkCommissionPaid(briefId: string, paid: boolean) {
+    const reason = financialReason(briefId);
+    if (!reason) return;
     setError(null);
     try {
-      await patchAdminBrief(briefId, { commission_paid: paid });
+      await patchAdminBrief(briefId, { commission_paid: paid, reason });
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Commission update failed.");
@@ -288,6 +310,24 @@ function AdminDashboardBody() {
                       </button>
                     </div>
                   ) : null}
+
+                  <label className="mt-3 flex max-w-xl flex-col gap-1">
+                    <span className="text-xs text-[var(--muted)]">
+                      Financial-change reason (recorded in the audit trail)
+                    </span>
+                    <textarea
+                      required
+                      minLength={10}
+                      value={financialReasons[b.id] ?? ""}
+                      onChange={(event) =>
+                        setFinancialReasons((previous) => ({
+                          ...previous,
+                          [b.id]: event.target.value,
+                        }))
+                      }
+                      className="min-h-20 rounded border border-[var(--muted)]/30 bg-transparent px-2 py-1"
+                    />
+                  </label>
 
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button

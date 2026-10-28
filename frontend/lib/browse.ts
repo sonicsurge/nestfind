@@ -35,6 +35,7 @@ export type ListingContact = {
 };
 
 export type ReportReason = "pay_before_viewing" | "fake_listing" | "other";
+export type ReportStatus = "open" | "warned" | "taken_down" | "dismissed" | "restored";
 
 export type ListingReport = {
   id: string;
@@ -44,7 +45,7 @@ export type ListingReport = {
   reporter_email?: string;
   reason: ReportReason;
   details: string;
-  status: string;
+  status: ReportStatus;
   resolved_by_id: string | null;
   created_at: string;
 };
@@ -135,7 +136,7 @@ export async function reportListing(
 }
 
 export async function listAdminReports(
-  status?: "open" | "resolved" | "dismissed",
+  status?: ReportStatus,
 ): Promise<ListingReport[]> {
   const qs = status ? `?status=${encodeURIComponent(status)}` : "";
   const res = await fetch(apiUrl(`/api/v1/admin/reports/${qs}`), {
@@ -150,14 +151,15 @@ export async function listAdminReports(
 
 export async function resolveAdminReport(
   reportId: string,
-  status: "resolved" | "dismissed",
+  status: Exclude<ReportStatus, "open">,
+  reason: string,
 ): Promise<ListingReport> {
   const res = await fetch(
     apiUrl(`/api/v1/admin/reports/${reportId}/resolve/`),
     {
       method: "POST",
       headers: { ...authHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, reason }),
     },
   );
   const body = await parseJson(res);
