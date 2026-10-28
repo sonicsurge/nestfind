@@ -156,3 +156,17 @@ CI runs the same checks on push via `.github/workflows/ci.yml`.
 ## Docs
 
 Start at [`docs/README.md`](docs/README.md) and the [PR roadmap](docs/sdlc/prs/PR-Roadmap.md).
+
+## Safe backend tests
+
+Backend tests require a disposable PostgreSQL database and never read the
+repository `.env` file. Start an empty local database named with the required
+`nestfind_test_` prefix, then run:
+
+```bash
+NESTFIND_TEST_DATABASE_URL=postgres://nestfind:nestfind@127.0.0.1:55439/nestfind_test_local \
+  backend/.venv/bin/pytest backend
+```
+
+The test configuration creates and removes its own public/private media roots,
+uses in-memory email/cache, and rejects any other database host or name.
