@@ -65,6 +65,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         related_name="users",
     )
     phone = models.CharField(max_length=32, blank=True)
+    auth_version = models.PositiveIntegerField(default=1)
     is_staff = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

@@ -1,5 +1,5 @@
 import { apiUrl } from "@/lib/api";
-import { formatApiError, getAccessToken } from "@/lib/auth";
+import { csrfHeaders, formatApiError, getAccessToken } from "@/lib/auth";
 
 export type ScoutStage =
   | "brief"
@@ -82,9 +82,7 @@ async function parseJson(res: Response): Promise<ApiErrorBody | null> {
 function authHeaders(json = true): HeadersInit {
   const token = getAccessToken();
   if (!token) throw new Error("Not authenticated.");
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-  };
+  const headers: Record<string, string> = { ...csrfHeaders() };
   if (json) headers["Content-Type"] = "application/json";
   return headers;
 }

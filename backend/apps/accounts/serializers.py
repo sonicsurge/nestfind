@@ -1,6 +1,8 @@
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
+from django.db import transaction
+from django.db.models import F
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import serializers
@@ -42,10 +44,6 @@ class RegisterSerializer(serializers.Serializer):
             raise serializers.ValidationError("A user with this email already exists.")
         return email
 
-    def validate_password(self, value: str) -> str:
-        validate_password(value)
-        return value
-
     def validate(self, attrs):
         role = attrs["role"]
         if role not in SIGNUP_ROLES:
@@ -62,6 +60,12 @@ class RegisterSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"poster_type": "poster_type is only valid for poster accounts."}
             )
+        candidate = User(
+            email=attrs["email"],
+            role=role,
+            poster_type=poster_type,
+        )
+        validate_password(attrs["password"], user=candidate)
         return attrs
 
     def create(self, validated_data):
@@ -103,10 +107,6 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
     token = serializers.CharField()
     password = serializers.CharField(write_only=True, min_length=8)
 
-    def validate_password(self, value: str) -> str:
-        validate_password(value)
-        return value
-
     def validate(self, attrs):
         try:
             uid = force_str(urlsafe_base64_decode(attrs["uid"]))
@@ -115,13 +115,17 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
             raise serializers.ValidationError("Invalid reset link.") from exc
         if not default_token_generator.check_token(user, attrs["token"]):
             raise serializers.ValidationError("Invalid or expired reset token.")
+        validate_password(attrs["password"], user=user)
         attrs["user"] = user
         return attrs
 
     def save(self, **kwargs):
         user = self.validated_data["user"]
-        user.set_password(self.validated_data["password"])
-        user.save(update_fields=["password"])
+        with transaction.atomic():
+            user.set_password(self.validated_data["password"])
+            user.auth_version = F("auth_version") + 1
+            user.save(update_fields=["password", "auth_version"])
+            user.refresh_from_db(fields=["auth_version"])
         return user
 
 

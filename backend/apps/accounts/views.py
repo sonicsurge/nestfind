@@ -10,6 +10,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from .authentication import VersionedRefreshToken, VersionedTokenRefreshSerializer
 from .models import User
 from .serializers import (
     LoginSerializer,
@@ -19,10 +20,15 @@ from .serializers import (
     UserSerializer,
     make_password_reset_uid,
 )
+from .throttles import (
+    PasswordResetConfirmIPThrottle,
+    PasswordResetIdentifierThrottle,
+    PasswordResetIPThrottle,
+)
 
 
 def tokens_for_user(user: User) -> dict:
-    refresh = RefreshToken.for_user(user)
+    refresh = VersionedRefreshToken.for_user(user)
     return {
         "access": str(refresh.access_token),
         "refresh": str(refresh),
@@ -61,23 +67,17 @@ class LoginView(APIView):
 
 
 class LogoutView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def post(self, request):
         refresh = request.data.get("refresh")
         if not refresh:
-            return Response(
-                {"refresh": ["This field is required."]},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response(status=status.HTTP_204_NO_CONTENT)
         try:
             token = RefreshToken(refresh)
             token.blacklist()
         except TokenError:
-            return Response(
-                {"detail": "Invalid or expired refresh token."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            pass
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -90,6 +90,7 @@ class MeView(APIView):
 
 class PasswordResetRequestView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [PasswordResetIPThrottle, PasswordResetIdentifierThrottle]
 
     def post(self, request):
         serializer = PasswordResetRequestSerializer(data=request.data)
@@ -123,6 +124,7 @@ class PasswordResetRequestView(APIView):
 
 class PasswordResetConfirmView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [PasswordResetConfirmIPThrottle]
 
     def post(self, request):
         serializer = PasswordResetConfirmSerializer(data=request.data)
@@ -133,3 +135,4 @@ class PasswordResetConfirmView(APIView):
 
 class RefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
+    serializer_class = VersionedTokenRefreshSerializer

@@ -6,9 +6,8 @@ import {
   clearAuth,
   dashboardPathForRole,
   fetchMe,
-  getAccessToken,
-  getStoredUser,
   OPEN_LOGIN_STORAGE_KEY,
+  storeAuth,
   type AuthUser,
   type Role,
 } from "@/lib/auth";
@@ -28,7 +27,7 @@ export function RequireAuth({ children, allowedRoles }: Props) {
     const roles = rolesKey ? (rolesKey.split(",") as Role[]) : undefined;
 
     function redirectAway(
-      reason: "no-token" | "wrong-role" | "fetchMe-fail",
+      reason: "wrong-role" | "fetchMe-fail",
       detail?: { role?: Role; roles?: Role[] },
     ): void {
       const pathname = typeof window !== "undefined" ? window.location.pathname : "";
@@ -74,18 +73,14 @@ export function RequireAuth({ children, allowedRoles }: Props) {
     }
 
     async function verify() {
-      const token = getAccessToken();
-      if (!token) {
-        redirectAway("no-token");
-        return;
-      }
       try {
-        const me = await fetchMe(token);
+        const me = await fetchMe();
         if (cancelled) return;
         if (roles && !roles.includes(me.role)) {
           redirectAway("wrong-role", { role: me.role, roles });
           return;
         }
+        storeAuth({ user: me });
         setUser(me);
         setReady(true);
       } catch {
@@ -97,11 +92,6 @@ export function RequireAuth({ children, allowedRoles }: Props) {
       }
     }
 
-    const cached = getStoredUser();
-    if (cached && (!roles || roles.includes(cached.role))) {
-      setUser(cached);
-      setReady(true);
-    }
     void verify();
 
     return () => {

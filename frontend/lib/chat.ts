@@ -1,5 +1,5 @@
 import { apiUrl } from "@/lib/api";
-import { formatApiError, getAccessToken } from "@/lib/auth";
+import { csrfHeaders, formatApiError, getAccessToken } from "@/lib/auth";
 
 export type ChatMessageKind = "text" | "image" | "file" | "location";
 
@@ -41,9 +41,7 @@ async function parseJson(res: Response): Promise<ApiErrorBody | null> {
 function authHeaders(json = true): HeadersInit {
   const token = getAccessToken();
   if (!token) throw new Error("Not authenticated.");
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-  };
+  const headers: Record<string, string> = { ...csrfHeaders() };
   if (json) headers["Content-Type"] = "application/json";
   return headers;
 }
@@ -110,7 +108,7 @@ export async function sendChatAttachment(
   if (input.quote_from) form.append("quote_from", input.quote_from);
   const res = await fetch(apiUrl(`/api/v1/briefs/${briefId}/chat/`), {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: csrfHeaders(),
     body: form,
   });
   const body = await parseJson(res);
@@ -132,7 +130,7 @@ export async function downloadChatFile(
   const token = getAccessToken();
   if (!token) throw new Error("Not authenticated.");
   const res = await fetch(chatFileUrl(briefId, messageId), {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: csrfHeaders(),
   });
   if (!res.ok) {
     throw new Error("Could not download file.");

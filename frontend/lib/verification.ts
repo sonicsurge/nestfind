@@ -1,5 +1,5 @@
 import { apiUrl } from "@/lib/api";
-import { formatApiError, getAccessToken } from "@/lib/auth";
+import { csrfHeaders, formatApiError, getAccessToken } from "@/lib/auth";
 
 export type VerificationStatusPayload = {
   application_id: string | null;
@@ -30,7 +30,7 @@ async function parseJson(res: Response): Promise<ApiErrorBody | null> {
 function authHeaders(): HeadersInit {
   const token = getAccessToken();
   if (!token) throw new Error("Not authenticated.");
-  return { Authorization: `Bearer ${token}` };
+  return csrfHeaders();
 }
 
 export async function fetchVerificationStatus(): Promise<VerificationStatusPayload> {

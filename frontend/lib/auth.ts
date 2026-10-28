@@ -16,14 +16,11 @@ export type AuthUser = {
 };
 
 export type AuthTokens = {
-  access: string;
-  refresh: string;
   user: AuthUser;
 };
 
-const ACCESS_KEY = "nestfind_access";
-const REFRESH_KEY = "nestfind_refresh";
-const USER_KEY = "nestfind_user";
+let currentUser: AuthUser | null = null;
+let authChannel: BroadcastChannel | null = null;
 
 /** Dispatched on storeAuth / clearAuth so mounted chrome can refresh without a remount. */
 export const AUTH_CHANGE_EVENT = "nestfind-auth-change";
@@ -38,41 +35,47 @@ function isBrowser(): boolean {
 function notifyAuthChange(): void {
   if (!isBrowser()) return;
   window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+  authChannel ??= new BroadcastChannel("nestfind-auth");
+  authChannel.postMessage({ type: "changed" });
 }
 
 export function getAccessToken(): string | null {
-  if (!isBrowser()) return null;
-  return localStorage.getItem(ACCESS_KEY);
+  // Credentials live only in HttpOnly BFF cookies. This compatibility marker
+  // lets older call sites make a same-origin request; the BFF discards it.
+  return isBrowser() ? "bff-cookie-session" : null;
 }
 
 export function getRefreshToken(): string | null {
-  if (!isBrowser()) return null;
-  return localStorage.getItem(REFRESH_KEY);
+  return null;
 }
 
 export function getStoredUser(): AuthUser | null {
-  if (!isBrowser()) return null;
-  const raw = localStorage.getItem(USER_KEY);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as AuthUser;
-  } catch {
-    return null;
-  }
+  return currentUser;
 }
 
 export function storeAuth(payload: AuthTokens): void {
-  localStorage.setItem(ACCESS_KEY, payload.access);
-  localStorage.setItem(REFRESH_KEY, payload.refresh);
-  localStorage.setItem(USER_KEY, JSON.stringify(payload.user));
+  currentUser = payload.user;
   notifyAuthChange();
 }
 
 export function clearAuth(): void {
-  localStorage.removeItem(ACCESS_KEY);
-  localStorage.removeItem(REFRESH_KEY);
-  localStorage.removeItem(USER_KEY);
+  currentUser = null;
+  if (isBrowser()) {
+    // Remove credentials retained by pre-PR-9.3 releases.
+    localStorage.removeItem("nestfind_access");
+    localStorage.removeItem("nestfind_refresh");
+    localStorage.removeItem("nestfind_user");
+  }
   notifyAuthChange();
+}
+
+export function csrfHeaders(): Record<string, string> {
+  if (!isBrowser()) return {};
+  const csrf = document.cookie
+    .split("; ")
+    .find((entry) => entry.startsWith("nestfind_csrf="))
+    ?.split("=", 2)[1];
+  return csrf ? { "X-Nestfind-CSRF": decodeURIComponent(csrf) } : {};
 }
 
 export function dashboardPathForRole(role: Role): string {
@@ -177,9 +180,9 @@ export async function login(email: string, password: string): Promise<AuthTokens
   return body as unknown as AuthTokens;
 }
 
-export async function fetchMe(accessToken: string): Promise<AuthUser> {
+export async function fetchMe(): Promise<AuthUser> {
   const res = await fetch(apiUrl(`/api/v1/auth/me/`), {
-    headers: { Authorization: `Bearer ${accessToken}` },
+    credentials: "same-origin",
   });
   const body = await parseJson(res);
   if (!res.ok) {
@@ -189,21 +192,14 @@ export async function fetchMe(accessToken: string): Promise<AuthUser> {
 }
 
 export async function logout(): Promise<void> {
-  const access = getAccessToken();
-  const refresh = getRefreshToken();
-  if (access && refresh) {
-    try {
-      await fetch(apiUrl(`/api/v1/auth/logout/`), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${access}`,
-        },
-        body: JSON.stringify({ refresh }),
-      });
-    } catch {
-      // Clear local session even if network fails
-    }
+  try {
+    await fetch(apiUrl(`/api/v1/auth/logout/`), {
+      method: "POST",
+      headers: { ...csrfHeaders(), "Content-Type": "application/json" },
+      credentials: "same-origin",
+    });
+  } catch {
+    // Clear in-memory state even if the BFF is unavailable.
   }
   clearAuth();
 }
