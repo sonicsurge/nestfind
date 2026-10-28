@@ -124,6 +124,11 @@ class ChatMessageKind(models.TextChoices):
     LOCATION = "location", "Location"
 
 
+class ChatQuoteSourceType(models.TextChoices):
+    CHAT_MESSAGE = "chat_message", "Chat message"
+    STAGE_LOG = "stage_log", "Stage update"
+
+
 def chat_attachment_upload_to(instance: "ChatMessage", filename: str) -> str:
     return f"chat/{instance.thread.brief_id}/{filename}"
 
@@ -153,7 +158,21 @@ class ChatMessage(models.Model):
         blank=True,
         related_name="replies",
     )
-    # Free-form quote when not replying to a chat message (e.g. stage-log note).
+    quote_source_type = models.CharField(
+        max_length=20,
+        choices=ChatQuoteSourceType.choices,
+        blank=True,
+        default="",
+    )
+    quoted_stage_log = models.ForeignKey(
+        ScoutStageLog,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="quoted_by_messages",
+    )
+    # Retained temporarily for a non-destructive migration. Never accept or render
+    # these client-authored legacy fields; SEC-11 owns their retention/disposal.
     quote_body = models.TextField(blank=True, default="")
     quote_from = models.CharField(max_length=254, blank=True, default="")
     attachment = models.FileField(

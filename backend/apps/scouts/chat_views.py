@@ -74,9 +74,8 @@ class BriefChatView(APIView):
                     upload=data["file"],
                     kind=data["kind"],
                     body=data.get("body") or "",
-                    reply_to_id=data.get("reply_to"),
-                    quote_body=data.get("quote_body") or "",
-                    quote_from=data.get("quote_from") or "",
+                    quote_source_type=data.get("quote_source_type") or "",
+                    quote_source_id=data.get("quote_source_id"),
                 )
             except ValidationError as exc:
                 return Response(
@@ -100,18 +99,16 @@ class BriefChatView(APIView):
                     lat=data.get("lat"),
                     lng=data.get("lng"),
                     label=data.get("location_label") or data.get("body") or "",
-                    reply_to_id=data.get("reply_to"),
-                    quote_body=data.get("quote_body") or "",
-                    quote_from=data.get("quote_from") or "",
+                    quote_source_type=data.get("quote_source_type") or "",
+                    quote_source_id=data.get("quote_source_id"),
                 )
             else:
                 message = post_text_message(
                     thread=thread,
                     sender=request.user,
                     body=data.get("body") or "",
-                    reply_to_id=data.get("reply_to"),
-                    quote_body=data.get("quote_body") or "",
-                    quote_from=data.get("quote_from") or "",
+                    quote_source_type=data.get("quote_source_type") or "",
+                    quote_source_id=data.get("quote_source_id"),
                 )
         except ValidationError as exc:
             return Response(

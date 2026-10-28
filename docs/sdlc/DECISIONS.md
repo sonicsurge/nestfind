@@ -99,6 +99,13 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 - Decision: New listing originals and their SEC-07-normalized derivatives live in `PRIVATE_MEDIA_ROOT` with generated names. Posters and staff retrieve a normalized preview only through an authorised, non-cacheable stream. Admin approval copies the normalized derivative to a distinct approved-derivative field; the public image endpoint checks the listing is currently `published` and has that derivative on every request. Withdrawal, archive, and rejection clear the public-derivative reference, so cached or previously copied endpoint URLs fail closed. Public files are never mounted from `MEDIA_ROOT`; the public endpoint is the sole release path. Legacy records are copied by an explicit dry-run-first command and retain their old blob as a rollback source until PR-9.11 defines disposal.
 - Consequences: Publication is an application state transition rather than a storage URL. PR-9.8 must make listing moderation/revocation transitions authoritative; PR-9.11 owns physical deletion, retention, orphan reconciliation, and backup expiry. Deployment must not mount legacy `MEDIA_ROOT` publicly.
 
+### ADR-013 — Server-derived scout-chat quotes (PR-9.17)
+- Date: 2026-10
+- Status: Accepted; amends ADR-009
+- Context: Stage-note reply links passed note text and an attributed sender through browser URL parameters, while chat accepted free-form `quote_body` and `quote_from`. A participant could therefore forge a quote that appeared to originate from another person.
+- Decision: The chat write API accepts only `quote_source_type` (`chat_message` or `stage_log`) and `quote_source_id`. It resolves that source within the current participant-authorized brief, stores the typed relation, and derives actor, type, and content when serializing the message. Legacy free-form quote fields are neither accepted nor rendered; SEC-11 owns their retention/disposal. Deleting a referenced source leaves its quote relation unavailable and returns no historical body or actor snapshot. Stage-note reply links carry only a stage-log ID, never its content or attribution.
+- Consequences: Cross-brief IDs fail closed without object-existence disclosure. Replies remain auditable as a relationship, but deletion/redaction does not resurrect sensitive text. Any future redaction model must preserve this unavailable projection rather than snapshotting quote content.
+
 ### ADR-014 — Verification-controlled listing publication (PR-9.8)
 - Date: 2026-10
 - Status: Accepted
