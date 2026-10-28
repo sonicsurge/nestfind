@@ -2,12 +2,14 @@ import { apiUrl } from "@/lib/api";
 import { csrfHeaders, formatApiError, getAccessToken } from "@/lib/auth";
 
 export type ChatMessageKind = "text" | "image" | "file" | "location";
+export type ChatQuoteSourceType = "chat_message" | "stage_log";
 
-export type ChatReplyPreview = {
-  id: string;
+export type ChatQuote = {
+  source_type: ChatQuoteSourceType;
+  state: "available" | "unavailable";
   body: string;
-  sender_email: string | null;
-  kind: ChatMessageKind;
+  actor_email: string | null;
+  kind: ChatMessageKind | "stage_update" | "";
 };
 
 export type ChatMessage = {
@@ -16,7 +18,7 @@ export type ChatMessage = {
   body: string;
   sender: string;
   sender_email: string;
-  reply_to: ChatReplyPreview | null;
+  quote: ChatQuote | null;
   has_attachment: boolean;
   lat: string | null;
   lng: string | null;
@@ -65,9 +67,8 @@ export async function sendChatText(
   briefId: string,
   input: {
     body: string;
-    reply_to?: string | null;
-    quote_body?: string | null;
-    quote_from?: string | null;
+    quote_source_type?: ChatQuoteSourceType | "";
+    quote_source_id?: string | null;
     kind?: "text" | "location";
     lat?: string | number | null;
     lng?: string | number | null;
@@ -92,9 +93,8 @@ export async function sendChatAttachment(
     kind: "image" | "file";
     file: File;
     body?: string;
-    reply_to?: string | null;
-    quote_body?: string | null;
-    quote_from?: string | null;
+    quote_source_type?: ChatQuoteSourceType | "";
+    quote_source_id?: string | null;
   },
 ): Promise<ChatMessage> {
   const token = getAccessToken();
@@ -103,9 +103,10 @@ export async function sendChatAttachment(
   form.append("kind", input.kind);
   form.append("file", input.file);
   if (input.body) form.append("body", input.body);
-  if (input.reply_to) form.append("reply_to", input.reply_to);
-  if (input.quote_body) form.append("quote_body", input.quote_body);
-  if (input.quote_from) form.append("quote_from", input.quote_from);
+  if (input.quote_source_type) {
+    form.append("quote_source_type", input.quote_source_type);
+  }
+  if (input.quote_source_id) form.append("quote_source_id", input.quote_source_id);
   const res = await fetch(apiUrl(`/api/v1/briefs/${briefId}/chat/`), {
     method: "POST",
     headers: csrfHeaders(),

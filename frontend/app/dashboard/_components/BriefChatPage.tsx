@@ -19,6 +19,7 @@ import {
   sendChatAttachment,
   sendChatText,
   type ChatMessage,
+  type ChatQuoteSourceType,
 } from "@/lib/chat";
 import { getStoredUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
@@ -54,16 +55,24 @@ function MessageBubble({
             {message.sender_email}
           </p>
         ) : null}
-        {message.reply_to ? (
+        {message.quote ? (
           <div
             className={`mb-2 border-l-2 pl-2 text-xs ${
               mine ? "border-white/50 text-white/85" : "border-[var(--accent)] text-[var(--muted)]"
             }`}
           >
             <p className="font-medium">
-              {message.reply_to.sender_email || "Message"}
+              {message.quote.state === "unavailable"
+                ? "Original source unavailable"
+                : message.quote.source_type === "stage_log"
+                  ? `Stage update${message.quote.actor_email ? ` · ${message.quote.actor_email}` : ""}`
+                  : message.quote.actor_email || "Chat message"}
             </p>
-            <p className="truncate">{message.reply_to.body || message.reply_to.kind}</p>
+            {message.quote.state === "available" ? (
+              <p className="truncate">
+                {message.quote.body || message.quote.kind || "Source record"}
+              </p>
+            ) : null}
           </div>
         ) : null}
         {message.kind === "location" && message.lat && message.lng ? (
@@ -129,16 +138,15 @@ function ChatBody({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [draft, setDraft] = useState("");
-  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
-  const [noteQuote, setNoteQuote] = useState<{
-    from: string;
-    body: string;
+  const [quoteSource, setQuoteSource] = useState<{
+    type: ChatQuoteSourceType;
+    id: string;
+    label: string;
   } | null>(() => {
-    const body = (searchParams.get("quote") || "").trim();
-    if (!body) return null;
-    const from =
-      (searchParams.get("quoteFrom") || "").trim() || "stage note";
-    return { from, body };
+    const type = searchParams.get("quoteSource");
+    const id = searchParams.get("quoteId");
+    if (type !== "stage_log" || !id) return null;
+    return { type, id, label: "stage update" };
   });
   const [locationOpen, setLocationOpen] = useState(false);
   const listRef = useRef<HTMLUListElement | null>(null);
@@ -151,12 +159,9 @@ function ChatBody({
       ? "/dashboard/scout"
       : `/dashboard/${role}/briefs/${briefId}`;
 
-  const replyBanner = replyTo
-    ? {
-        from: replyTo.sender_email,
-        body: replyTo.body || replyTo.kind,
-      }
-    : noteQuote;
+  const replyBanner = quoteSource
+    ? { from: quoteSource.label, body: "This server-attributed source will be quoted." }
+    : null;
 
   const lastId = useMemo(
     () => (messages.length ? messages[messages.length - 1].id : null),
@@ -193,7 +198,7 @@ function ChatBody({
 
   useEffect(() => {
     if (quoteParamsStripped.current) return;
-    if (!searchParams.has("quote") && !searchParams.has("quoteFrom")) return;
+    if (!searchParams.has("quoteSource") && !searchParams.has("quoteId")) return;
     quoteParamsStripped.current = true;
     router.replace(chatPath);
   }, [chatPath, router, searchParams]);
@@ -213,23 +218,25 @@ function ChatBody({
   }, [messages.length]);
 
   function clearReplyContext() {
-    setReplyTo(null);
-    setNoteQuote(null);
+    setQuoteSource(null);
   }
 
   function onReplyToMessage(message: ChatMessage) {
-    setNoteQuote(null);
-    setReplyTo(message);
+    setQuoteSource({
+      type: "chat_message",
+      id: message.id,
+      label: message.sender_email || "chat message",
+    });
   }
 
-  function stageNoteQuoteFields(): {
-    quote_body?: string;
-    quote_from?: string;
+  function quoteSourceFields(): {
+    quote_source_type?: ChatQuoteSourceType;
+    quote_source_id?: string;
   } {
-    if (replyTo || !noteQuote) return {};
+    if (!quoteSource) return {};
     return {
-      quote_body: noteQuote.body,
-      quote_from: noteQuote.from,
+      quote_source_type: quoteSource.type,
+      quote_source_id: quoteSource.id,
     };
   }
 
@@ -242,8 +249,7 @@ function ChatBody({
     try {
       const msg = await sendChatText(briefId, {
         body: text,
-        reply_to: replyTo?.id ?? null,
-        ...stageNoteQuoteFields(),
+        ...quoteSourceFields(),
       });
       setMessages((prev) =>
         prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
@@ -265,8 +271,7 @@ function ChatBody({
       const msg = await sendChatAttachment(briefId, {
         kind,
         file,
-        reply_to: replyTo?.id ?? null,
-        ...stageNoteQuoteFields(),
+        ...quoteSourceFields(),
       });
       setMessages((prev) =>
         prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
@@ -294,8 +299,7 @@ function ChatBody({
         lng: input.lng,
         location_label: label,
         body: label,
-        reply_to: replyTo?.id ?? null,
-        ...stageNoteQuoteFields(),
+        ...quoteSourceFields(),
       });
       setMessages((prev) =>
         prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
@@ -361,7 +365,7 @@ function ChatBody({
           <div className="mt-3 flex items-start justify-between gap-3 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/8 px-3 py-2 font-[family-name:var(--font-sans)] text-sm">
             <div className="min-w-0">
               <p className="text-xs text-[var(--muted)]">
-                Replying to {replyBanner.from}
+                Quoting {replyBanner.from}
               </p>
               <p className="truncate">{replyBanner.body}</p>
             </div>
