@@ -640,6 +640,7 @@ class AdminReportResolveView(APIView):
                 report,
                 reviewer=request.user,
                 status=serializer.validated_data["status"],
+                reason=serializer.validated_data["reason"],
             )
         except ValueError as exc:
             return Response(

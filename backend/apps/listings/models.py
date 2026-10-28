@@ -312,8 +312,10 @@ class ReportReason(models.TextChoices):
 
 class ReportStatus(models.TextChoices):
     OPEN = "open", "Open"
-    RESOLVED = "resolved", "Resolved"
+    WARNED = "warned", "Warned"
+    TAKEN_DOWN = "taken_down", "Taken down"
     DISMISSED = "dismissed", "Dismissed"
+    RESTORED = "restored", "Restored"
 
 
 class Report(models.Model):
@@ -349,3 +351,17 @@ class Report(models.Model):
 
     def __str__(self) -> str:
         return f"Report {self.reason} on {self.listing_id} ({self.status})"
+
+
+class ReportEnforcementEvent(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    report = models.ForeignKey(Report, on_delete=models.PROTECT, related_name="enforcement_events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="report_enforcement_events")
+    action = models.CharField(max_length=24)
+    reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise RuntimeError("Report enforcement events are immutable.")
+        return super().save(*args, **kwargs)

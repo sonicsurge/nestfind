@@ -21,7 +21,7 @@ class ScoutBriefAdmin(admin.ModelAdmin):
         "budget_max_ksh",
         "service_fee_paid",
         "lease_confirmed",
-        "share_token",
+        "share_token_prefix",
         "share_expires_at",
         "created_at",
     )
@@ -30,11 +30,11 @@ class ScoutBriefAdmin(admin.ModelAdmin):
         "client__email",
         "assigned_scout__email",
         "preferred_areas",
-        "share_token",
+        "share_token_prefix",
     )
     readonly_fields = (
         "id",
-        "share_token",
+        "share_token_prefix",
         "share_created_at",
         "share_expires_at",
         "created_at",

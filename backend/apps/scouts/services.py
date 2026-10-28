@@ -3,6 +3,7 @@ import uuid
 from datetime import timedelta
 
 from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
 from django.urls import reverse
 from django.utils import timezone
 
@@ -13,7 +14,15 @@ from apps.scouts.emails import (
     send_scout_assigned_email,
     send_stage_advanced_email,
 )
-from apps.scouts.models import STAGE_ORDER, ScoutBrief, ScoutStage, ScoutStageLog
+from apps.scouts.models import (
+    STAGE_ORDER,
+    ScoutAuditEvent,
+    ScoutBrief,
+    ScoutStage,
+    ScoutStageLog,
+    ViewingRecord,
+    ViewingStatus,
+)
 
 # ADR-008: parent/guardian share links expire after 30 days.
 SHARE_EXPIRY_DAYS = 30
@@ -76,27 +85,33 @@ def create_or_rotate_share(brief: ScoutBrief) -> ScoutBrief:
     """Issue a new unguessable share token (rotates any existing one)."""
     token = secrets.token_urlsafe(32)
     now = timezone.now()
-    brief.share_token = token
+    brief.share_token_prefix = token[:16]
+    brief.share_token_hash = make_password(token)
     brief.share_created_at = now
     brief.share_expires_at = now + timedelta(days=SHARE_EXPIRY_DAYS)
     brief.save(
         update_fields=[
-            "share_token",
+            "share_token_prefix",
+            "share_token_hash",
             "share_created_at",
             "share_expires_at",
             "updated_at",
         ]
     )
+    # Return the short-lived raw capability only to its authenticated owner.
+    brief._issued_share_token = token
     return brief
 
 
 def revoke_share(brief: ScoutBrief) -> ScoutBrief:
-    brief.share_token = None
+    brief.share_token_prefix = ""
+    brief.share_token_hash = ""
     brief.share_created_at = None
     brief.share_expires_at = None
     brief.save(
         update_fields=[
-            "share_token",
+            "share_token_prefix",
+            "share_token_hash",
             "share_created_at",
             "share_expires_at",
             "updated_at",
@@ -106,7 +121,7 @@ def revoke_share(brief: ScoutBrief) -> ScoutBrief:
 
 
 def share_is_active(brief: ScoutBrief) -> bool:
-    if not brief.share_token or not brief.share_expires_at:
+    if not brief.share_token_hash or not brief.share_expires_at:
         return False
     return brief.share_expires_at > timezone.now()
 
@@ -121,11 +136,11 @@ def get_active_brief_by_share_token(token: str) -> ScoutBrief | None:
         brief = (
             ScoutBrief.objects.select_related("assigned_scout")
             .prefetch_related("stage_logs")
-            .get(share_token=token)
+            .get(share_token_prefix=token[:16])
         )
     except ScoutBrief.DoesNotExist:
         return None
-    if not share_is_active(brief):
+    if not share_is_active(brief) or not check_password(token, brief.share_token_hash):
         return None
     return brief
 
@@ -163,13 +178,14 @@ def create_brief(*, client, validated_data: dict) -> ScoutBrief:
 def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
     if brief.assigned_scout_id and brief.assigned_scout_id != scout.id:
         raise ValueError("Brief already has an assigned scout.")
-    if getattr(scout, "role", None) != Role.SCOUT:
+    if getattr(scout, "role", None) != Role.SCOUT or not scout.is_active:
         raise ValueError("Assigned user must have the scout role.")
     if brief.current_stage != ScoutStage.BRIEF and not brief.assigned_scout_id:
         raise ValueError("Only briefs in the brief stage can be assigned.")
     if brief.current_stage not in (ScoutStage.BRIEF, ScoutStage.SCOUTING):
         raise ValueError("Cannot reassign after scouting has progressed.")
 
+    old = str(brief.assigned_scout_id or "")
     brief.assigned_scout = scout
     if brief.current_stage == ScoutStage.BRIEF:
         brief.current_stage = ScoutStage.SCOUTING
@@ -187,6 +203,7 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
     else:
         brief.save(update_fields=["assigned_scout", "updated_at"])
         send_scout_assigned_email(brief)
+    ScoutAuditEvent.objects.create(brief=brief, actor=assigned_by, action="assign_scout", old_value={"assigned_scout": old}, new_value={"assigned_scout": str(scout.id)})
     return brief
 
 
@@ -196,7 +213,6 @@ def update_brief_stage(
     stage: str,
     notes: str,
     updated_by,
-    service_fee_paid: bool | None = None,
 ) -> ScoutBrief:
     if brief.assigned_scout_id is None:
         raise ValueError("Brief has no assigned scout.")
@@ -230,20 +246,10 @@ def update_brief_stage(
                 updated_by=updated_by,
             )
 
-    effective_stage = stage
-    if service_fee_paid is True:
-        if _stage_index(effective_stage) < _stage_index(ScoutStage.VIEWINGS):
-            raise ValueError(
-                "Service fee cannot be marked paid before the viewings stage."
-            )
-        brief.service_fee_paid = True
-
     if target_idx == current_idx:
-        if not (notes or "").strip() and service_fee_paid is None:
+        if not (notes or "").strip():
             raise ValueError("Provide notes when updating the same stage.")
         update_fields = ["updated_at"]
-        if service_fee_paid is True:
-            update_fields.append("service_fee_paid")
         if (notes or "").strip():
             ScoutStageLog.objects.create(
                 brief=brief,
@@ -256,8 +262,6 @@ def update_brief_stage(
 
     brief.current_stage = stage
     update_fields = ["current_stage", "updated_at"]
-    if service_fee_paid is True:
-        update_fields.append("service_fee_paid")
     brief.save(update_fields=update_fields)
 
     # When we already logged scouting notes above to satisfy the gate, still
@@ -269,20 +273,61 @@ def update_brief_stage(
         updated_by=updated_by,
     )
     send_stage_advanced_email(brief, notes=notes or "")
+    ScoutAuditEvent.objects.create(brief=brief, actor=updated_by, action="stage", old_value={"stage": STAGE_ORDER[current_idx]}, new_value={"stage": stage}, reason=(notes or "").strip())
     return brief
 
 
-def set_service_fee_paid(brief: ScoutBrief, *, paid: bool) -> ScoutBrief:
-    if paid and not brief.payment_allowed:
-        raise ValueError(
-            "Service fee cannot be marked paid before the viewings stage."
-        )
+def record_viewing(*, brief, actor, completed: bool, evidence_note: str = "") -> ViewingRecord:
+    if actor != brief.assigned_scout and not actor.is_staff:
+        raise ValueError("Only the assigned scout can record a viewing.")
+    viewing = ViewingRecord.objects.create(brief=brief, status=ViewingStatus.COMPLETED if completed else ViewingStatus.SCHEDULED, completed_at=timezone.now() if completed else None, completed_by=actor if completed else None, evidence_note=evidence_note.strip())
+    ScoutAuditEvent.objects.create(brief=brief, actor=actor, action="viewing_completed" if completed else "viewing_scheduled", new_value={"viewing": str(viewing.id)})
+    return viewing
+
+
+def confirm_viewing(*, viewing, client) -> ViewingRecord:
+    if viewing.brief.client_id != client.id or viewing.status != ViewingStatus.COMPLETED:
+        raise ValueError("Viewing cannot be confirmed.")
+    if viewing.client_confirmed_at is None:
+        viewing.client_confirmed_at = timezone.now()
+        viewing.client_confirmed_by = client
+        viewing.save(update_fields=["client_confirmed_at", "client_confirmed_by"])
+        ScoutAuditEvent.objects.create(brief=viewing.brief, actor=client, action="viewing_client_confirmed", new_value={"viewing": str(viewing.id)})
+    return viewing
+
+
+def set_service_fee_paid(brief: ScoutBrief, *, paid: bool, actor, reason: str = "") -> ScoutBrief:
+    if not actor.is_staff:
+        raise ValueError("Only an administrator can record service-fee payment.")
+    confirmed = ViewingRecord.objects.filter(brief=brief, status=ViewingStatus.COMPLETED, client_confirmed_at__isnull=False).exists()
+    if paid and not confirmed and len(reason.strip()) < 10:
+        raise ValueError("A completed client-confirmed viewing or a detailed override reason is required.")
+    old = brief.service_fee_paid
     brief.service_fee_paid = paid
     brief.save(update_fields=["service_fee_paid", "updated_at"])
+    ScoutAuditEvent.objects.create(brief=brief, actor=actor, action="service_fee_paid", old_value={"paid": old}, new_value={"paid": paid}, reason=reason.strip())
     return brief
 
 
-def set_lease_confirmed(brief: ScoutBrief, *, confirmed: bool) -> ScoutBrief:
+def set_lease_confirmed(brief: ScoutBrief, *, confirmed: bool, actor, reason: str = "") -> ScoutBrief:
     brief.lease_confirmed = confirmed
     brief.save(update_fields=["lease_confirmed", "updated_at"])
+    ScoutAuditEvent.objects.create(brief=brief, actor=actor, action="lease_confirmed", new_value={"confirmed": confirmed}, reason=reason.strip())
+    return brief
+
+
+def update_commission(brief: ScoutBrief, *, actor, amount=None, paid=None, reason: str = "") -> ScoutBrief:
+    if not actor.is_staff:
+        raise ValueError("Only an administrator can update commission.")
+    if amount is not None and not brief.lease_confirmed:
+        raise ValueError("Confirm the lease before recording commission.")
+    if paid is True and brief.commission_amount_ksh is None and amount is None:
+        raise ValueError("Record a commission amount before payment.")
+    old = {"amount": brief.commission_amount_ksh, "paid": brief.commission_paid}
+    if amount is not None:
+        brief.commission_amount_ksh = amount
+    if paid is not None:
+        brief.commission_paid = paid
+    brief.save(update_fields=["commission_amount_ksh", "commission_paid", "updated_at"])
+    ScoutAuditEvent.objects.create(brief=brief, actor=actor, action="commission", old_value=old, new_value={"amount": brief.commission_amount_ksh, "paid": brief.commission_paid}, reason=reason.strip())
     return brief

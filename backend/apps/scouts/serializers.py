@@ -50,11 +50,6 @@ class ScoutBriefSerializer(serializers.ModelSerializer):
             "must_haves",
             "move_in_date",
             "current_stage",
-            "service_fee_quoted_ksh",
-            "service_fee_paid",
-            "lease_confirmed",
-            "commission_amount_ksh",
-            "commission_paid",
             "payment_allowed",
             "linked_listing",
             "stage_logs",
@@ -115,7 +110,6 @@ class ScoutBriefCreateSerializer(serializers.Serializer):
 class ScoutStageUpdateSerializer(serializers.Serializer):
     stage = serializers.ChoiceField(choices=ScoutStage.choices)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
-    service_fee_paid = serializers.BooleanField(required=False, allow_null=True)
 
 
 class AssignScoutSerializer(serializers.Serializer):
@@ -142,6 +136,12 @@ class AdminBriefPatchSerializer(serializers.Serializer):
         min_value=0, required=False, allow_null=True
     )
     commission_paid = serializers.BooleanField(required=False)
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class ViewingSerializer(serializers.Serializer):
+    completed = serializers.BooleanField(default=True)
+    evidence_note = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
 
 class PublicShareStageNoteSerializer(serializers.Serializer):
@@ -161,7 +161,7 @@ class PublicBriefShareSerializer(serializers.Serializer):
     move_in_date = serializers.DateField(allow_null=True)
     linked_listing = serializers.DictField(allow_null=True)
     scout = serializers.DictField()
-    stage_notes = PublicShareStageNoteSerializer(many=True)
+    guardian_note = serializers.CharField(allow_blank=True)
     expires_at = serializers.DateTimeField(allow_null=True)
 
     @staticmethod
@@ -171,22 +171,6 @@ class PublicBriefShareSerializer(serializers.Serializer):
             email = brief.assigned_scout.email or ""
             local = email.split("@", 1)[0].strip() if email else ""
             scout_payload["display_name"] = local or "Assigned scout"
-
-        stage_notes = []
-        for log in brief.stage_logs.all():
-            text = (log.notes or "").strip()
-            if not text:
-                continue
-            # Hide assignment lines that embed scout email.
-            if text.startswith("Scout assigned:"):
-                continue
-            stage_notes.append(
-                {
-                    "stage": log.stage,
-                    "notes": text,
-                    "created_at": log.created_at,
-                }
-            )
 
         raw_must = brief.must_haves or {}
         return {
@@ -198,7 +182,7 @@ class PublicBriefShareSerializer(serializers.Serializer):
             "move_in_date": brief.move_in_date,
             "linked_listing": linked_listing_payload(raw_must, request),
             "scout": scout_payload,
-            "stage_notes": stage_notes,
+            "guardian_note": brief.guardian_safe_note,
             "expires_at": brief.share_expires_at,
         }
 

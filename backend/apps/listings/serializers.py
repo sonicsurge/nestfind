@@ -334,10 +334,13 @@ class ReportSerializer(serializers.ModelSerializer):
 class ReportResolveSerializer(serializers.Serializer):
     status = serializers.ChoiceField(
         choices=[
-            ReportStatus.RESOLVED,
+            ReportStatus.WARNED,
+            ReportStatus.TAKEN_DOWN,
             ReportStatus.DISMISSED,
+            ReportStatus.RESTORED,
         ]
     )
+    reason = serializers.CharField(min_length=10, max_length=2000)
 
 
 class ListingWriteSerializer(serializers.Serializer):
