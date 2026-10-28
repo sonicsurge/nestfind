@@ -46,6 +46,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "apps.core.middleware.TrustedBFFClientIPMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -116,7 +117,7 @@ PRIVATE_MEDIA_ROOT = (
 )
 # Cap request body; per-file limits enforced in verification serializers
 DATA_UPLOAD_MAX_MEMORY_SIZE = int(
-    os.getenv("DATA_UPLOAD_MAX_MEMORY_SIZE", str(10 * 1024 * 1024))
+    os.getenv("DATA_UPLOAD_MAX_MEMORY_SIZE", str(6 * 1024 * 1024))
 )
 FILE_UPLOAD_MAX_MEMORY_SIZE = int(
     os.getenv("FILE_UPLOAD_MAX_MEMORY_SIZE", str(5 * 1024 * 1024))
@@ -168,6 +169,13 @@ else:
         "LOCATION": "nestfind-security-local",
     }
 
+# Only a private Next BFF may convey the client IP. The edge must overwrite the
+# configured inbound header and Django must receive the BFF from an allowlisted
+# network address; otherwise rate limits use REMOTE_ADDR.
+TRUSTED_BFF_IPS = {
+    value.strip() for value in os.getenv("TRUSTED_BFF_IPS", "").split(",") if value.strip()
+}
+
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
@@ -185,6 +193,11 @@ REST_FRAMEWORK = {
         "password_reset_ip": "5/hour",
         "password_reset_identifier": "3/hour",
         "password_reset_confirm_ip": "10/hour",
+        "listing_create": "10/day",
+        "listing_photo": "50/day",
+        "brief_create": "10/day",
+        "chat_write": "30/min",
+        "chat_poll": "60/min",
     },
 }
 

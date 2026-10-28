@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.throttles import ChatPollThrottle, ChatWriteThrottle
 from apps.scouts.chat_serializers import (
     ChatAttachmentCreateSerializer,
     ChatMessageSerializer,
@@ -29,6 +30,7 @@ class BriefChatView(APIView):
 
     permission_classes = [IsAuthenticated]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
+    throttle_classes = [ChatPollThrottle, ChatWriteThrottle]
 
     def get(self, request, brief_id):
         brief = get_accessible_brief(request.user, brief_id)

@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
+from apps.core.throttles import BriefCreateThrottle
 from apps.scouts.models import ScoutBrief, ScoutStage
 from apps.scouts.permissions import IsScout, IsSeekerOrStudent
 from apps.scouts.serializers import (
@@ -40,6 +41,7 @@ def _brief_response(brief: ScoutBrief, request=None) -> Response:
 
 class SeekerBriefListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsSeekerOrStudent]
+    throttle_classes = [BriefCreateThrottle]
 
     def get(self, request):
         qs = (

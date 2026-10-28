@@ -6,6 +6,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
+from apps.core.throttles import ListingCreateThrottle, ListingPhotoThrottle
 from apps.listings.models import (
     DisclosureAccessDecision,
     Listing,
@@ -195,6 +196,7 @@ class PublicListingReportView(APIView):
 class PosterListingListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsPoster]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
+    throttle_classes = [ListingCreateThrottle]
 
     def get(self, request):
         qs = (
@@ -273,6 +275,7 @@ class PosterListingDetailView(APIView):
 class PosterListingPhotoView(APIView):
     permission_classes = [IsAuthenticated, IsPoster]
     parser_classes = [MultiPartParser, FormParser]
+    throttle_classes = [ListingPhotoThrottle]
 
     def post(self, request, listing_id):
         try:
