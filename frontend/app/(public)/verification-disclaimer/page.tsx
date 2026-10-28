@@ -13,13 +13,15 @@ export default function VerificationDisclaimerPage() {
         Nestfind verifies poster identity documents before listings go live. A
         Verified Poster badge means we reviewed ID materials — it is not a
         guarantee of property condition, landlord behaviour, or lease outcome.
+        It also does not mean Nestfind performed a live-capture or liveness
+        check.
       </p>
       <section className="mt-10 font-[family-name:var(--font-sans)] text-sm leading-relaxed text-[var(--muted)]">
         <h2 className="font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
           What verification covers
         </h2>
         <ul className="mt-3 list-disc space-y-2 pl-5">
-          <li>Poster ID review in Nestfind admin (Django Admin).</li>
+          <li>Manual poster ID and submitted face-photo comparison in Nestfind admin.</li>
           <li>Optional student verification pathways where applicable.</li>
           <li>Admin moderation of listings before publish.</li>
         </ul>

@@ -113,8 +113,9 @@ function VerificationBody() {
           Poster verification
         </h1>
         <p className="mt-3 max-w-xl font-[family-name:var(--font-sans)] text-[var(--muted)]">
-          Upload national ID (front and back) and a live selfie. Optionally add
-          a university approval letter for Student Verified.
+          Upload national ID (front and back) and a clear photo of your face for
+          manual comparison. This is not a live-capture or liveness check.
+          Optionally add a university approval letter for Student Verified.
         </p>
 
       <div className="mt-8 flex flex-wrap gap-2 font-[family-name:var(--font-sans)] text-sm">
@@ -184,7 +185,7 @@ function VerificationBody() {
             />
           </label>
           <label className="flex flex-col gap-1 font-[family-name:var(--font-sans)] text-sm">
-            Selfie
+            Photo of your face for manual comparison
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"

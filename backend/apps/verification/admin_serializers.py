@@ -1,6 +1,9 @@
 from rest_framework import serializers
 
-from apps.verification.models import VerificationApplication
+from apps.verification.models import (
+    MANUAL_REVIEW_ATTESTATION_KEYS,
+    VerificationApplication,
+)
 
 
 class AdminVerificationListSerializer(serializers.ModelSerializer):
@@ -45,7 +48,23 @@ class AdminVerificationDetailSerializer(AdminVerificationListSerializer):
             "notes",
             "reviewed_by_email",
             "reviewed_at",
+            "assurance_level",
+            "reviewer_attestation",
+            "attested_at",
         )
+
+
+class AdminVerificationApproveSerializer(serializers.Serializer):
+    attestation = serializers.DictField()
+
+    def validate_attestation(self, value):
+        if set(value) != set(MANUAL_REVIEW_ATTESTATION_KEYS) or not all(
+            value.get(key) is True for key in MANUAL_REVIEW_ATTESTATION_KEYS
+        ):
+            raise serializers.ValidationError(
+                "Complete every manual identity-review attestation item."
+            )
+        return {key: True for key in MANUAL_REVIEW_ATTESTATION_KEYS}
 
 
 class AdminVerificationRejectSerializer(serializers.Serializer):

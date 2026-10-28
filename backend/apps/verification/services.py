@@ -4,7 +4,9 @@ from django.utils import timezone
 
 from apps.verification.emails import send_verification_decision_email
 from apps.verification.models import (
+    MANUAL_REVIEW_ATTESTATION_KEYS,
     VerificationApplication,
+    VerificationAssuranceLevel,
     VerificationStatus,
     VerificationVaultAccessEvent,
 )
@@ -25,9 +27,15 @@ def record_vault_access(*, application, actor, field: str, decision: str, reques
     )
 
 
-def approve_application(application: VerificationApplication, *, reviewer) -> None:
+def approve_application(
+    application: VerificationApplication, *, reviewer, attestation: dict
+) -> None:
     if application.status != VerificationStatus.PENDING:
         return
+    if set(attestation) != set(MANUAL_REVIEW_ATTESTATION_KEYS) or not all(
+        attestation.get(key) is True for key in MANUAL_REVIEW_ATTESTATION_KEYS
+    ):
+        raise ValueError("Complete every manual identity-review attestation item.")
     user = application.user
     user.is_verified_poster = True
     if application.approval_letter:
@@ -37,8 +45,19 @@ def approve_application(application: VerificationApplication, *, reviewer) -> No
     application.status = VerificationStatus.APPROVED
     application.reviewed_by = reviewer
     application.reviewed_at = timezone.now()
+    application.assurance_level = VerificationAssuranceLevel.MANUAL_SUBMITTED_PHOTO
+    application.reviewer_attestation = attestation
+    application.attested_at = application.reviewed_at
     application.save(
-        update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"]
+        update_fields=[
+            "status",
+            "reviewed_by",
+            "reviewed_at",
+            "assurance_level",
+            "reviewer_attestation",
+            "attested_at",
+            "updated_at",
+        ]
     )
     send_verification_decision_email(application)
 

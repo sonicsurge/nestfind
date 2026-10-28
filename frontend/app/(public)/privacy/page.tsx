@@ -21,7 +21,9 @@ export default function PrivacyPage() {
           <li>Housing briefs and stage notes for scout-assisted clients.</li>
           <li>
             Poster identity documents for verification — stored in a private vault
-            and reviewed only by Nestfind admins.
+            and reviewed only by Nestfind admins. A submitted face photo is used
+            for manual comparison with the ID; Nestfind does not use live
+            capture, facial recognition, or a biometric vendor in v1.
           </li>
           <li>Reports you submit about listings that break our rules.</li>
         </ul>
