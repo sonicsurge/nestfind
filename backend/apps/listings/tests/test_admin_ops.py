@@ -16,6 +16,15 @@ from apps.listings.models import (
 )
 from apps.universities.models import University
 
+APPROVE_PAYLOAD = {
+    "checklist": {
+        "photos_match_description": True,
+        "rent_plausible": True,
+        "location_matches_area": True,
+        "visibility_correct": True,
+    }
+}
+
 
 @pytest.fixture
 def api_client():
@@ -240,7 +249,9 @@ class TestAdminListingPermissions:
         assert detail.data["status"] == ListingStatus.PENDING_REVIEW
 
         approved = api_client.post(
-            reverse("admin-listings-approve", kwargs={"listing_id": listing.id})
+            reverse("admin-listings-approve", kwargs={"listing_id": listing.id}),
+            APPROVE_PAYLOAD,
+            format="json",
         )
         assert approved.status_code == status.HTTP_200_OK
         assert approved.data["status"] == ListingStatus.PUBLISHED

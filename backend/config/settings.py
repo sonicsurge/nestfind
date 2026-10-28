@@ -151,6 +151,11 @@ CACHES = {
         "LOCATION": "nestfind-default",
     }
 }
+SECURITY_CACHE_ALIAS = "security"
+CACHES[SECURITY_CACHE_ALIAS] = {
+    "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    "LOCATION": "nestfind-security-local",
+}
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
@@ -164,6 +169,8 @@ REST_FRAMEWORK = {
         "login": "20/min",
         "register": "10/min",
         "report": "20/min",
+        "contact_account": "10/min",
+        "contact_ip": "10/min",
     },
 }
 

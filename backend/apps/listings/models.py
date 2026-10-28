@@ -111,7 +111,7 @@ class Listing(models.Model):
     )
     rejection_reason = models.TextField(blank=True)
     # Pre-edit snapshot when withdrawing published/archived → draft (Cancel edit).
-    edit_snapshot = models.JSONField(null=True, blank=True, default=None)
+    edit_snapshot = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     published_at = models.DateTimeField(null=True, blank=True)
@@ -129,6 +129,119 @@ class Listing(models.Model):
 
     def __str__(self) -> str:
         return f"{self.title} ({self.status})"
+
+
+class DisclosureAccessDecision(models.TextChoices):
+    SERVED = "served", "Served"
+    DENIED = "denied", "Denied"
+    THROTTLED = "throttled", "Throttled"
+
+
+class ListingDisclosureGrant(models.Model):
+    """Staff-issued, revocable contact disclosure for one viewing party."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    listing = models.ForeignKey(
+        Listing, on_delete=models.CASCADE, related_name="disclosure_grants"
+    )
+    seeker = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="listing_disclosure_grants",
+    )
+    assigned_scout = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="assigned_listing_disclosure_grants",
+    )
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="issued_listing_disclosure_grants",
+    )
+    scheduled_for = models.DateTimeField()
+    issued_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="revoked_listing_disclosure_grants",
+    )
+    revocation_reason = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-issued_at"]
+        indexes = [
+            models.Index(fields=["listing", "seeker", "expires_at"]),
+            models.Index(fields=["listing", "assigned_scout", "expires_at"]),
+        ]
+
+    @property
+    def is_active(self) -> bool:
+        from django.utils import timezone
+
+        return self.revoked_at is None and self.expires_at > timezone.now()
+
+
+class ListingDisclosureAccessEvent(models.Model):
+    """Non-PII audit event for every contact decision."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    listing = models.ForeignKey(
+        Listing, on_delete=models.CASCADE, related_name="disclosure_access_events"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="listing_disclosure_access_events",
+    )
+    grant = models.ForeignKey(
+        ListingDisclosureGrant,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="access_events",
+    )
+    decision = models.CharField(max_length=16, choices=DisclosureAccessDecision.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class ListingModerationAction(models.TextChoices):
+    APPROVED = "approved", "Approved"
+    APPROVED_OVERRIDE = "approved_override", "Approved with override"
+    REJECTED = "rejected", "Rejected"
+
+
+class ListingModerationEvent(models.Model):
+    """Append-only moderation result without retaining matched public text."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    listing = models.ForeignKey(
+        Listing, on_delete=models.CASCADE, related_name="moderation_events"
+    )
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="listing_moderation_events",
+    )
+    action = models.CharField(max_length=32, choices=ListingModerationAction.choices)
+    checklist = models.JSONField(default=dict)
+    finding_categories = models.JSONField(default=list)
+    finding_fields = models.JSONField(default=list)
+    content_fingerprint = models.CharField(max_length=64)
+    override_reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
 
 
 class ListingPhoto(models.Model):
