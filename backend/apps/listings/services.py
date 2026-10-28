@@ -23,6 +23,7 @@ from apps.listings.models import (
     ListingVisibility,
     PropertyType,
     Report,
+    ReportEnforcementEvent,
     ReportStatus,
     VerificationBadge,
 )
@@ -366,16 +367,29 @@ def restore_listing_publication(listing: Listing) -> Listing:
     return listing
 
 
-def resolve_report(
-    report: Report, *, reviewer, status: str
-) -> Report:
-    if status not in (ReportStatus.RESOLVED, ReportStatus.DISMISSED):
-        raise ValueError("Status must be resolved or dismissed.")
-    if report.status != ReportStatus.OPEN:
-        raise ValueError("Only open reports can be resolved or dismissed.")
-    report.status = status
-    report.resolved_by = reviewer
-    report.save(update_fields=["status", "resolved_by"])
+def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Report:
+    if status not in (ReportStatus.WARNED, ReportStatus.TAKEN_DOWN, ReportStatus.DISMISSED, ReportStatus.RESTORED):
+        raise ValueError("Unsupported enforcement action.")
+    if len((reason or "").strip()) < 10:
+        raise ValueError("An enforcement reason of at least 10 characters is required.")
+    with transaction.atomic():
+        report = Report.objects.select_for_update().select_related("listing").get(pk=report.pk)
+        if report.status != ReportStatus.OPEN and status != ReportStatus.RESTORED:
+            raise ValueError("This report has already been resolved.")
+        if status == ReportStatus.TAKEN_DOWN:
+            revoke_listing_media(report.listing)
+            report.listing.status = ListingStatus.ARCHIVED
+            report.listing.save(update_fields=["status", "updated_at"])
+        if status == ReportStatus.RESTORED:
+            if report.listing.status != ListingStatus.ARCHIVED:
+                raise ValueError("Only an archived listing can be restored.")
+            report.listing.status = ListingStatus.PUBLISHED
+            publish_listing_media(report.listing)
+            report.listing.save(update_fields=["status", "updated_at"])
+        report.status = status
+        report.resolved_by = reviewer
+        report.save(update_fields=["status", "resolved_by"])
+        ReportEnforcementEvent.objects.create(report=report, actor=reviewer, action=status, reason=reason.strip())
     return report
 
 
@@ -638,16 +652,14 @@ def record_contact_access(*, listing: Listing, actor, decision: str, grant=None)
 
 
 def exact_pin_allowed(user, listing: Listing) -> bool:
-    """ADR-004: exact public pin when viewing scheduled | poster | staff."""
+    """Exact location follows the active, revocable viewing grant."""
     if user is None or not getattr(user, "is_authenticated", False):
         return False
     if getattr(user, "is_staff", False):
         return True
     if listing.poster_id == getattr(user, "id", None):
         return True
-    if listing.viewing_scheduled_at is not None:
-        return True
-    return False
+    return active_disclosure_grant(user, listing) is not None
 
 
 def move_in_total(listing: Listing) -> int:

@@ -249,7 +249,7 @@ export type PublicBriefShare = {
   move_in_date: string | null;
   linked_listing?: LinkedListing | null;
   scout: { display_name: string | null; photo_url: string | null };
-  stage_notes: { stage: ScoutStage; notes: string; created_at: string }[];
+  guardian_note: string;
   expires_at: string | null;
 };
 

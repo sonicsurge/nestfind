@@ -4,6 +4,7 @@ from apps.scouts.views import (
     SeekerBriefDetailView,
     SeekerBriefListCreateView,
     SeekerBriefShareView,
+    SeekerViewingConfirmView,
 )
 
 urlpatterns = [
@@ -14,4 +15,5 @@ urlpatterns = [
         SeekerBriefShareView.as_view(),
         name="seeker-brief-share",
     ),
+    path("<uuid:brief_id>/viewings/<uuid:viewing_id>/confirm/", SeekerViewingConfirmView.as_view(), name="seeker-viewing-confirm"),
 ]

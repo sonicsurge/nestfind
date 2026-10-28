@@ -140,6 +140,10 @@ export default function PublicBriefSharePage() {
         ) : null}
       </section>
 
+      {data.guardian_note ? <section className="mt-8 text-sm">
+        <h2 className="font-[family-name:var(--font-display)] text-xl">Update</h2>
+        <p className="mt-2 text-[var(--muted)]">{data.guardian_note}</p>
+      </section> : null}
       <section className="mt-8 text-sm">
         <h2 className="font-[family-name:var(--font-display)] text-xl">
           Scout
@@ -151,29 +155,6 @@ export default function PublicBriefSharePage() {
         )}
       </section>
 
-      <section className="mt-8">
-        <h2 className="font-[family-name:var(--font-display)] text-xl">
-          Scout notes
-        </h2>
-        {data.stage_notes.length ? (
-          <ul className="mt-4 space-y-3 text-sm">
-            {[...data.stage_notes].reverse().map((note, idx) => (
-              <li
-                key={`${note.created_at}-${idx}`}
-                className="border-b border-[var(--muted)]/20 pb-3"
-              >
-                <p className="text-xs text-[var(--muted)]">
-                  {new Date(note.created_at).toLocaleString()} ·{" "}
-                  {stageLabel(note.stage)}
-                </p>
-                <p className="mt-1">{note.notes}</p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-4 text-sm text-[var(--muted)]">No notes yet.</p>
-        )}
-      </section>
 
       {data.expires_at ? (
         <p className="mt-10 text-xs text-[var(--muted)]">

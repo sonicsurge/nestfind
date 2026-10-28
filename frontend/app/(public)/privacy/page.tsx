@@ -40,8 +40,10 @@ export default function PrivacyPage() {
           Contact
         </h2>
         <p className="mt-3">
-          Questions about privacy or data removal can be raised with Nestfind
-          support through your account contact channels.
+          For privacy questions or deletion support, email {" "}
+          <a className="text-[var(--accent)] underline" href={`mailto:${process.env.NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL ?? "support@nestfind.local"}`}>
+            {process.env.NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL ?? "support@nestfind.local"}
+          </a>.
         </p>
       </section>
       <Link

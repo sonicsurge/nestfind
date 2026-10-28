@@ -152,12 +152,10 @@ class TestParentShare:
         assert public.data["preferred_areas"] == "Kilimani, South B"
         assert public.data["scout"]["display_name"] == "scout-share"
         assert public.data["scout"]["photo_url"] is None
-        assert "Housing brief submitted." in [
-            n["notes"] for n in public.data["stage_notes"]
-        ]
-        # Assignment email line must not leak.
-        for note in public.data["stage_notes"]:
-            assert "scout-share@example.com" not in note["notes"]
+        assert "stage_notes" not in public.data
+        assert public.data["guardian_note"] == ""
+        # Internal stage notes, including assignment metadata, never leak.
+        assert "scout-share@example.com" not in str(public.data)
 
         _auth_as(api_client, seeker)
         revoke = api_client.delete(
