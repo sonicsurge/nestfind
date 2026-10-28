@@ -19,6 +19,7 @@ import {
   type Role,
 } from "@/lib/auth";
 import type { Listing } from "@/lib/listings";
+import { fetchListingContact, type ListingContact } from "@/lib/listings";
 
 function browseBackHref(from: string | null): string {
   if (from === "student") return "/browse/student";
@@ -39,6 +40,7 @@ function ListingDetailPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [listing, setListing] = useState<Listing | null>(null);
+  const [contact, setContact] = useState<ListingContact | null>(null);
   const [error, setError] = useState("");
   const [showReport, setShowReport] = useState(false);
   const [reportReason, setReportReason] =
@@ -58,7 +60,18 @@ function ListingDetailPage() {
     (async () => {
       try {
         const data = await fetchPublicListing(params.id);
-        if (!cancelled) setListing(data);
+        if (!cancelled) {
+          setListing(data);
+          if (getAccessToken()) {
+            try {
+              const disclosure = await fetchListingContact(params.id);
+              if (!cancelled) setContact(disclosure);
+            } catch {
+              // Contact is an optional restricted projection; keep public browse usable.
+              if (!cancelled) setContact(null);
+            }
+          }
+        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Could not load listing.");
@@ -155,6 +168,7 @@ function ListingDetailPage() {
       <ListingPublicView
         listing={listing}
         variant="public"
+        contact={contact}
         reportMsg={reportMsg}
         onRequestScout={onRequestScout}
         onReportClick={openReport}

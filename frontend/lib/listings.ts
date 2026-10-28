@@ -62,10 +62,50 @@ export type Listing = {
   status: ListingStatus;
   rejection_reason: string;
   can_cancel_edit?: boolean;
+  public_text_findings?: { field: string; category: string }[];
   photos: ListingPhoto[];
   created_at: string;
   updated_at: string;
   published_at: string | null;
+};
+
+export type ListingContact = {
+  phone: string;
+  email: string;
+  caretaker_name?: string;
+  caretaker_phone?: string;
+  access_expires_at?: string | null;
+};
+
+export type DisclosureSubject = {
+  id: string;
+  email: string;
+  role: "seeker" | "student" | "scout";
+};
+
+export type DisclosureGrant = {
+  id: string;
+  seeker: string;
+  seeker_email: string;
+  assigned_scout: string;
+  assigned_scout_email: string;
+  issued_by: string;
+  issued_by_email: string;
+  scheduled_for: string;
+  issued_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  revoked_by: string | null;
+  revoked_by_email: string | null;
+  revocation_reason: string;
+  active: boolean;
+};
+
+export type ModerationChecklist = {
+  photos_match_description: boolean;
+  rent_plausible: boolean;
+  location_matches_area: boolean;
+  visibility_correct: boolean;
 };
 
 export type ListingWriteInput = {
@@ -243,16 +283,94 @@ export async function getAdminListing(id: string): Promise<Listing> {
   return body as unknown as Listing;
 }
 
-export async function approveListing(id: string): Promise<Listing> {
+export async function approveListing(
+  id: string,
+  input: { checklist: ModerationChecklist; override_reason?: string },
+): Promise<Listing> {
   const res = await fetch(apiUrl(`/api/v1/admin/listings/${id}/approve/`), {
     method: "POST",
-    headers: authHeaders(),
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
   });
   const body = await parseJson(res);
   if (!res.ok) {
     throw new Error(formatApiError(body, "Could not approve listing."));
   }
   return body as unknown as Listing;
+}
+
+export async function fetchListingContact(id: string): Promise<ListingContact | null> {
+  if (!getAccessToken()) return null;
+  const res = await fetch(apiUrl(`/api/v1/listings/${id}/contact/`), {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (res.status === 403 || res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not load listing contact."));
+  }
+  return body as unknown as ListingContact;
+}
+
+export async function listDisclosureCandidates(query: string): Promise<Listing[]> {
+  const res = await fetch(
+    apiUrl(`/api/v1/admin/listings/published/?query=${encodeURIComponent(query)}`),
+    { headers: authHeaders() },
+  );
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(formatApiError(body, "Could not load listings."));
+  return body as unknown as Listing[];
+}
+
+export async function searchDisclosureSubjects(
+  query: string,
+  role: "seeker" | "student" | "scout" | "recipient",
+): Promise<DisclosureSubject[]> {
+  const params = new URLSearchParams({ query, role });
+  const res = await fetch(apiUrl(`/api/v1/admin/listings/disclosure-subjects/?${params}`), {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(formatApiError(body, "Could not find accounts."));
+  return body as unknown as DisclosureSubject[];
+}
+
+export async function listDisclosureGrants(listingId: string): Promise<DisclosureGrant[]> {
+  const res = await fetch(apiUrl(`/api/v1/admin/listings/${listingId}/disclosure-grants/`), {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(formatApiError(body, "Could not load disclosure grants."));
+  return body as unknown as DisclosureGrant[];
+}
+
+export async function issueDisclosureGrant(
+  listingId: string,
+  input: { seeker_id: string; assigned_scout_id: string; scheduled_for: string },
+): Promise<DisclosureGrant> {
+  const res = await fetch(apiUrl(`/api/v1/admin/listings/${listingId}/disclosure-grants/`), {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(formatApiError(body, "Could not issue disclosure grant."));
+  return body as unknown as DisclosureGrant;
+}
+
+export async function revokeDisclosureGrant(
+  listingId: string,
+  grantId: string,
+  reason: string,
+): Promise<DisclosureGrant> {
+  const res = await fetch(apiUrl(`/api/v1/admin/listings/${listingId}/disclosure-grants/${grantId}/revoke/`), {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(formatApiError(body, "Could not revoke disclosure grant."));
+  return body as unknown as DisclosureGrant;
 }
 
 export async function rejectListing(

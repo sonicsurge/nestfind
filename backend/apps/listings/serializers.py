@@ -1,8 +1,10 @@
 from django.conf import settings
 from rest_framework import serializers
 
+from apps.accounts.models import Role, User
 from apps.listings.models import (
     Listing,
+    ListingDisclosureGrant,
     ListingPhoto,
     ListingStatus,
     ListingVisibility,
@@ -15,6 +17,7 @@ from apps.listings.services import (
     build_edit_snapshot,
     move_in_total,
     public_pin_payload,
+    public_text_disclosure_findings,
 )
 from apps.universities.models import University
 
@@ -55,6 +58,7 @@ class ListingSerializer(serializers.ModelSerializer):
     move_in_total = serializers.SerializerMethodField()
     pin_precision = serializers.SerializerMethodField()
     can_cancel_edit = serializers.SerializerMethodField()
+    public_text_findings = serializers.SerializerMethodField()
 
     class Meta:
         model = Listing
@@ -85,6 +89,7 @@ class ListingSerializer(serializers.ModelSerializer):
             "status",
             "rejection_reason",
             "can_cancel_edit",
+            "public_text_findings",
             "photos",
             "created_at",
             "updated_at",
@@ -108,6 +113,9 @@ class ListingSerializer(serializers.ModelSerializer):
             and obj.edit_snapshot.get("from_status")
             in (ListingStatus.PUBLISHED, ListingStatus.ARCHIVED)
         )
+
+    def get_public_text_findings(self, obj: Listing) -> list[dict[str, str]]:
+        return public_text_disclosure_findings(obj)
 
 
 class PublicListingSerializer(serializers.ModelSerializer):
@@ -177,6 +185,88 @@ class ListingContactSerializer(serializers.Serializer):
     email = serializers.EmailField()
     caretaker_name = serializers.CharField(required=False, allow_blank=True)
     caretaker_phone = serializers.CharField(required=False, allow_blank=True)
+    access_expires_at = serializers.DateTimeField(required=False, allow_null=True)
+
+
+class ListingApproveSerializer(serializers.Serializer):
+    checklist = serializers.DictField()
+    override_reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+    def validate_checklist(self, value):
+        required = {
+            "photos_match_description",
+            "rent_plausible",
+            "location_matches_area",
+            "visibility_correct",
+        }
+        if not required.issubset(value) or not all(value.get(key) is True for key in required):
+            raise serializers.ValidationError("Complete every moderation checklist item.")
+        return {key: True for key in required}
+
+
+class DisclosureSubjectSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ("id", "email", "role")
+        read_only_fields = fields
+
+
+class DisclosureGrantSerializer(serializers.ModelSerializer):
+    seeker_email = serializers.EmailField(source="seeker.email", read_only=True)
+    assigned_scout_email = serializers.EmailField(
+        source="assigned_scout.email", read_only=True
+    )
+    issued_by_email = serializers.EmailField(source="issued_by.email", read_only=True)
+    revoked_by_email = serializers.EmailField(source="revoked_by.email", read_only=True)
+    active = serializers.BooleanField(source="is_active", read_only=True)
+
+    class Meta:
+        model = ListingDisclosureGrant
+        fields = (
+            "id",
+            "seeker",
+            "seeker_email",
+            "assigned_scout",
+            "assigned_scout_email",
+            "issued_by",
+            "issued_by_email",
+            "scheduled_for",
+            "issued_at",
+            "expires_at",
+            "revoked_at",
+            "revoked_by",
+            "revoked_by_email",
+            "revocation_reason",
+            "active",
+        )
+        read_only_fields = fields
+
+
+class DisclosureGrantCreateSerializer(serializers.Serializer):
+    seeker_id = serializers.UUIDField()
+    assigned_scout_id = serializers.UUIDField()
+    scheduled_for = serializers.DateTimeField()
+
+    def validate(self, attrs):
+        try:
+            seeker = User.objects.get(pk=attrs.pop("seeker_id"))
+        except User.DoesNotExist as exc:
+            raise serializers.ValidationError({"seeker_id": "Recipient not found."}) from exc
+        try:
+            assigned_scout = User.objects.get(pk=attrs.pop("assigned_scout_id"))
+        except User.DoesNotExist as exc:
+            raise serializers.ValidationError({"assigned_scout_id": "Scout not found."}) from exc
+        if seeker.role not in (Role.SEEKER, Role.STUDENT):
+            raise serializers.ValidationError({"seeker_id": "Recipient must be a Seeker or Student."})
+        if assigned_scout.role != Role.SCOUT:
+            raise serializers.ValidationError({"assigned_scout_id": "Assigned user must be a Scout."})
+        attrs["seeker"] = seeker
+        attrs["assigned_scout"] = assigned_scout
+        return attrs
+
+
+class DisclosureGrantRevokeSerializer(serializers.Serializer):
+    reason = serializers.CharField(min_length=3, max_length=2000)
 
 
 class ReportCreateSerializer(serializers.Serializer):

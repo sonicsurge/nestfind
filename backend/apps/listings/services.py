@@ -1,13 +1,22 @@
+import hashlib
 import math
+import re
 import uuid
+from datetime import timedelta
 from decimal import ROUND_FLOOR, Decimal, InvalidOperation
 
-from django.db.models import QuerySet
+from django.db import transaction
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from apps.accounts.models import Role
 from apps.listings.models import (
     Listing,
+    ListingDisclosureAccessEvent,
+    ListingDisclosureGrant,
+    ListingModerationAction,
+    ListingModerationEvent,
     ListingPhoto,
     ListingStatus,
     ListingVisibility,
@@ -163,31 +172,129 @@ def submit_listing(listing: Listing) -> Listing:
     return listing
 
 
-def approve_listing(listing: Listing, *, reviewer) -> Listing:
+_MODERATION_CHECKLIST_KEYS = (
+    "photos_match_description",
+    "rent_plausible",
+    "location_matches_area",
+    "visibility_correct",
+)
+
+
+def _normalise_public_text(value: str) -> str:
+    value = (value or "").lower()
+    value = re.sub(r"\s*(?:\[at\]|\(at\)|\sat\s)\s*", "@", value)
+    value = re.sub(r"\s*(?:\[dot\]|\(dot\)|\sdot\s)\s*", ".", value)
+    # Keep dots after expanding "dot" so the normalised text can still be
+    # checked with the same e-mail and URL patterns as ordinary copy.
+    return re.sub(r"[^a-z0-9@.]+", "", value)
+
+
+def public_text_disclosure_findings(listing: Listing) -> list[dict[str, str]]:
+    """Return non-PII categories/fields that require moderator review."""
+    findings: list[dict[str, str]] = []
+    fields = {
+        "title": listing.title,
+        "description": listing.description,
+        "location_text": listing.location_text,
+    }
+    phone = re.compile(r"(?<!\d)(?:\+?254|0)?[\s().-]*7\d(?:[\s().-]*\d){7}(?!\d)")
+    email = re.compile(r"[\w.+-]+\s*@\s*[\w-]+\s*(?:\.|\[dot\]|\(dot\))\s*[a-z]{2,}", re.I)
+    url = re.compile(r"(?:https?://|www\.|[\w-]+\s*(?:\.|\[dot\]|\(dot\))\s*(?:com|co\.ke|ke|org|net))", re.I)
+    payment = re.compile(r"\b(?:mpesa|m-pesa|paybill|till(?:\s+number)?|send\s+(?:money|deposit)|bank\s+transfer)\b", re.I)
+    address = re.compile(r"\b(?:house|plot|flat|apartment|door)\s*#?\s*\d+\b.*\b(?:road|rd|street|st|avenue|ave|lane)\b|\b\d+\s+\w+(?:\s+\w+){0,2}\s+(?:road|rd|street|st|avenue|ave|lane)\b", re.I)
+    checks = (
+        ("phone", phone),
+        ("email", email),
+        ("url", url),
+        ("payment_instruction", payment),
+        ("exact_address", address),
+    )
+    for field, raw in fields.items():
+        normalised = _normalise_public_text(raw)
+        for category, pattern in checks:
+            if pattern.search(raw or "") or (
+                category in {"phone", "email", "url"} and pattern.search(normalised)
+            ):
+                findings.append({"field": field, "category": category})
+    return findings
+
+
+def public_text_fingerprint(listing: Listing) -> str:
+    payload = "\x1f".join(
+        [listing.title or "", listing.description or "", listing.location_text or ""]
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _validated_checklist(checklist: dict | None) -> dict:
+    checklist = checklist or {}
+    missing = [key for key in _MODERATION_CHECKLIST_KEYS if checklist.get(key) is not True]
+    if missing:
+        raise ValueError("Complete the listing moderation checklist before approval.")
+    return {key: True for key in _MODERATION_CHECKLIST_KEYS}
+
+
+def approve_listing(
+    listing: Listing, *, reviewer, checklist: dict | None = None, override_reason: str = ""
+) -> Listing:
     if listing.status != ListingStatus.PENDING_REVIEW:
         raise ValueError("Only pending listings can be approved.")
-    listing.status = ListingStatus.PUBLISHED
-    listing.published_at = timezone.now()
-    listing.verification_badge = snapshot_verification_badge(listing.poster)
-    listing.rejection_reason = ""
-    listing.save(
-        update_fields=[
-            "status",
-            "published_at",
-            "verification_badge",
-            "rejection_reason",
-            "updated_at",
-        ]
-    )
+    checked = _validated_checklist(checklist)
+    findings = public_text_disclosure_findings(listing)
+    override_reason = (override_reason or "").strip()
+    if findings and len(override_reason) < 10:
+        raise ValueError(
+            "Flagged public text requires a moderator override reason of at least 10 characters."
+        )
+    with transaction.atomic():
+        listing.status = ListingStatus.PUBLISHED
+        listing.published_at = timezone.now()
+        listing.verification_badge = snapshot_verification_badge(listing.poster)
+        listing.rejection_reason = ""
+        listing.save(
+            update_fields=[
+                "status",
+                "published_at",
+                "verification_badge",
+                "rejection_reason",
+                "updated_at",
+            ]
+        )
+        ListingModerationEvent.objects.create(
+            listing=listing,
+            reviewer=reviewer,
+            action=(
+                ListingModerationAction.APPROVED_OVERRIDE
+                if findings
+                else ListingModerationAction.APPROVED
+            ),
+            checklist=checked,
+            finding_categories=sorted({item["category"] for item in findings}),
+            finding_fields=sorted({item["field"] for item in findings}),
+            content_fingerprint=public_text_fingerprint(listing),
+            override_reason=override_reason,
+        )
     return listing
 
 
 def reject_listing(listing: Listing, *, reviewer, reason: str) -> Listing:
     if listing.status != ListingStatus.PENDING_REVIEW:
         raise ValueError("Only pending listings can be rejected.")
-    listing.status = ListingStatus.REJECTED
-    listing.rejection_reason = reason.strip()
-    listing.save(update_fields=["status", "rejection_reason", "updated_at"])
+    with transaction.atomic():
+        listing.status = ListingStatus.REJECTED
+        listing.rejection_reason = reason.strip()
+        listing.save(update_fields=["status", "rejection_reason", "updated_at"])
+        findings = public_text_disclosure_findings(listing)
+        ListingModerationEvent.objects.create(
+            listing=listing,
+            reviewer=reviewer,
+            action=ListingModerationAction.REJECTED,
+            checklist={},
+            finding_categories=sorted({item["category"] for item in findings}),
+            finding_fields=sorted({item["field"] for item in findings}),
+            content_fingerprint=public_text_fingerprint(listing),
+            override_reason=listing.rejection_reason,
+        )
     return listing
 
 
@@ -248,6 +355,48 @@ def _parse_decimal(raw: str | None) -> Decimal | None:
         return None
 
 
+_PUBLIC_LISTING_FILTERS = {
+    "mode",
+    "university_id",
+    "location",
+    "budget_min",
+    "budget_max",
+    "property_type",
+    "bedrooms",
+    "furnished",
+    "utilities",
+    "verification_badge",
+    "max_distance_km",
+    "page",
+    "page_size",
+}
+
+
+def validate_public_listing_filters(params) -> None:
+    unknown = set(params.keys()) - _PUBLIC_LISTING_FILTERS
+    if unknown:
+        raise ValueError("Unsupported listing filter.")
+    for key in ("location", "property_type", "verification_badge"):
+        if len((params.get(key) or "").strip()) > 120:
+            raise ValueError("Listing filter is too long.")
+    university_id = params.get("university_id")
+    if university_id:
+        try:
+            uuid.UUID(str(university_id))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("university_id must be a UUID.") from exc
+    utilities = params.getlist("utilities") if hasattr(params, "getlist") else []
+    if len(utilities) > 5 or any(not re.fullmatch(r"[a-z_]{1,40}", value or "") for value in utilities):
+        raise ValueError("Invalid utilities filter.")
+    for key in ("budget_min", "budget_max", "bedrooms", "page", "page_size"):
+        raw = params.get(key)
+        if raw not in (None, "") and _parse_int(raw) is None:
+            raise ValueError(f"{key} must be an integer.")
+    distance = params.get("max_distance_km")
+    if distance not in (None, "") and (
+        _parse_decimal(distance) is None or _parse_decimal(distance) < 0 or _parse_decimal(distance) > 100
+    ):
+        raise ValueError("max_distance_km must be between 0 and 100.")
 def filter_public_listings(qs: QuerySet[Listing], params) -> QuerySet[Listing]:
     """Apply public browse filters from query params onto a published listings QS."""
     mode = (params.get("mode") or "").strip().lower()
@@ -322,8 +471,9 @@ def filter_public_listings(qs: QuerySet[Listing], params) -> QuerySet[Listing]:
             matching_ids = []
             candidates = (
                 qs.filter(lat__isnull=False, lng__isnull=False)
+                .order_by("id")
                 .values_list("id", "lat", "lng")
-            )
+            )[:500]
             for listing_id, lat, lng in candidates:
                 dist = haversine_km(
                     origin_lat,
@@ -342,7 +492,7 @@ def paginate_queryset(qs: QuerySet, params, *, default_page_size: int = 20):
     page = _parse_int(params.get("page")) or 1
     page_size = _parse_int(params.get("page_size")) or default_page_size
     page = max(page, 1)
-    page_size = min(max(page_size, 1), 100)
+    page_size = min(max(page_size, 1), 50)
     total = qs.count()
     start = (page - 1) * page_size
     end = start + page_size
@@ -359,10 +509,64 @@ _PIN_GRID_DEG = Decimal("0.0036")
 
 
 def contact_allowed(user, listing: Listing) -> bool:
-    """ADR-004 (amended): any authenticated user may load contact."""
+    """PR-9.1: contact requires an explicitly authorised viewing party."""
     if user is None or not getattr(user, "is_authenticated", False):
         return False
-    return True
+    if getattr(user, "is_staff", False) or listing.poster_id == getattr(user, "id", None):
+        return True
+    return active_disclosure_grant(user, listing) is not None
+
+
+def active_disclosure_grant(user, listing: Listing) -> ListingDisclosureGrant | None:
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    now = timezone.now()
+    return (
+        ListingDisclosureGrant.objects.filter(
+            listing=listing,
+            revoked_at__isnull=True,
+            expires_at__gt=now,
+        )
+        .filter(Q(seeker=user) | Q(assigned_scout=user))
+        .order_by("-issued_at")
+        .first()
+    )
+
+
+def create_disclosure_grant(*, listing: Listing, seeker, assigned_scout, issuer, scheduled_for):
+    if listing.status != ListingStatus.PUBLISHED:
+        raise ValueError("Disclosure grants can only be issued for published listings.")
+    if seeker.role not in (Role.SEEKER, Role.STUDENT) or not seeker.is_active:
+        raise ValueError("Disclosure recipient must be an active Seeker or Student account.")
+    if assigned_scout.role != Role.SCOUT or not assigned_scout.is_active:
+        raise ValueError("Assigned viewing contact must be an active Scout account.")
+    return ListingDisclosureGrant.objects.create(
+        listing=listing,
+        seeker=seeker,
+        assigned_scout=assigned_scout,
+        issued_by=issuer,
+        scheduled_for=scheduled_for,
+        expires_at=timezone.now() + timedelta(days=7),
+    )
+
+
+def revoke_disclosure_grant(grant: ListingDisclosureGrant, *, reviewer, reason: str):
+    if grant.revoked_at is not None:
+        raise ValueError("Disclosure grant has already been revoked.")
+    grant.revoked_at = timezone.now()
+    grant.revoked_by = reviewer
+    grant.revocation_reason = reason.strip()
+    grant.save(update_fields=["revoked_at", "revoked_by", "revocation_reason"])
+    return grant
+
+
+def record_contact_access(*, listing: Listing, actor, decision: str, grant=None) -> None:
+    ListingDisclosureAccessEvent.objects.create(
+        listing=listing,
+        actor=actor if getattr(actor, "is_authenticated", False) else None,
+        grant=grant,
+        decision=decision,
+    )
 
 
 def exact_pin_allowed(user, listing: Listing) -> bool:

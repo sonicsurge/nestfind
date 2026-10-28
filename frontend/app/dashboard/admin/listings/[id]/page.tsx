@@ -22,6 +22,13 @@ function AdminListingDetailBody() {
 
   const [listing, setListing] = useState<Listing | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [overrideReason, setOverrideReason] = useState("");
+  const [checklist, setChecklist] = useState({
+    photos_match_description: false,
+    rent_plausible: false,
+    location_matches_area: false,
+    visibility_correct: false,
+  });
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -47,7 +54,7 @@ function AdminListingDetailBody() {
     setMessage(null);
     setPending(true);
     try {
-      await approveListing(id);
+      await approveListing(id, { checklist, override_reason: overrideReason });
       setMessage("Listing approved and published.");
       router.push("/dashboard/admin/listings");
     } catch (err) {
@@ -122,6 +129,33 @@ function AdminListingDetailBody() {
               Check that photos match the description, rent is plausible, and
               the location matches the area label before you publish.
             </p>
+            {listing.public_text_findings?.length ? (
+              <div className="mt-4 rounded border border-amber-500/50 bg-amber-50 p-4 font-[family-name:var(--font-sans)] text-sm text-amber-900">
+                <p className="font-semibold">Public-text disclosure review required</p>
+                <p className="mt-1">
+                  Detected: {listing.public_text_findings.map((finding) => `${finding.category} in ${finding.field}`).join(", ")}. Approval needs a specific override reason.
+                </p>
+              </div>
+            ) : null}
+            <fieldset className="mt-5 grid gap-2 font-[family-name:var(--font-sans)] text-sm">
+              <legend className="font-medium text-[var(--foreground)]">Moderation checklist</legend>
+              {[
+                ["photos_match_description", "Photos match the description"],
+                ["rent_plausible", "Rent is plausible and not bait pricing"],
+                ["location_matches_area", "Location matches the public area label"],
+                ["visibility_correct", "General/student visibility is correct"],
+              ].map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={checklist[key as keyof typeof checklist]}
+                    onChange={(event) => setChecklist((current) => ({ ...current, [key]: event.target.checked }))}
+                    disabled={pending}
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
             <div className="mt-6 flex max-w-3xl flex-wrap items-end gap-3 font-[family-name:var(--font-sans)] text-sm">
               <button
                 type="button"
@@ -131,6 +165,16 @@ function AdminListingDetailBody() {
               >
                 Approve
               </button>
+              <label className="flex min-w-[14rem] flex-1 flex-col gap-1">
+                <span className="text-xs text-[var(--muted)]">Public-text override reason (only when flagged)</span>
+                <input
+                  className="rounded border border-[var(--muted)]/30 bg-transparent px-3 py-2"
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  placeholder="Why is this safe to publish?"
+                  disabled={pending}
+                />
+              </label>
               <label className="flex min-w-[14rem] flex-1 flex-col gap-1">
                 <span className="text-xs text-[var(--muted)]">Reject reason</span>
                 <input

@@ -5,8 +5,11 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.accounts.models import Role, User
 from apps.listings.models import (
+    DisclosureAccessDecision,
     Listing,
+    ListingDisclosureGrant,
     ListingStatus,
     PropertyType,
     Report,
@@ -14,6 +17,11 @@ from apps.listings.models import (
 )
 from apps.listings.permissions import IsPoster, IsVerifiedPoster
 from apps.listings.serializers import (
+    DisclosureGrantCreateSerializer,
+    DisclosureGrantRevokeSerializer,
+    DisclosureGrantSerializer,
+    DisclosureSubjectSerializer,
+    ListingApproveSerializer,
     ListingContactSerializer,
     ListingPhotoSerializer,
     ListingPhotoUploadSerializer,
@@ -27,14 +35,20 @@ from apps.listings.serializers import (
     ReportSerializer,
 )
 from apps.listings.services import (
+    active_disclosure_grant,
     approve_listing,
     cancel_listing_edit,
+    create_disclosure_grant,
     filter_public_listings,
     paginate_queryset,
+    record_contact_access,
     reject_listing,
     resolve_report,
+    revoke_disclosure_grant,
     submit_listing,
+    validate_public_listing_filters,
 )
+from apps.listings.throttles import ContactAccountThrottle, ContactIPThrottle
 
 
 def serialize_listing(listing: Listing, request) -> dict:
@@ -69,6 +83,10 @@ class PublicListingListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        try:
+            validate_public_listing_filters(request.query_params)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         qs = (
             Listing.objects.filter(status=ListingStatus.PUBLISHED)
             .select_related("property_type", "university", "poster")
@@ -102,9 +120,10 @@ class PublicListingDetailView(APIView):
 
 
 class PublicListingContactView(APIView):
-    """Contact (ADR-004 amended): any authenticated user; anon → 401."""
+    """Restricted contact for an active disclosure grant or staff party."""
 
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ContactAccountThrottle, ContactIPThrottle]
 
     def get(self, request, listing_id):
         listing = _get_published_listing(listing_id)
@@ -112,6 +131,21 @@ class PublicListingContactView(APIView):
             return Response(
                 {"detail": "Listing not found."},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+        grant = active_disclosure_grant(request.user, listing)
+        if not (
+            request.user.is_staff
+            or listing.poster_id == request.user.id
+            or grant is not None
+        ):
+            record_contact_access(
+                listing=listing,
+                actor=request.user,
+                decision=DisclosureAccessDecision.DENIED,
+            )
+            return Response(
+                {"detail": "You do not have disclosure access for this listing."},
+                status=status.HTTP_403_FORBIDDEN,
             )
         poster = listing.poster
         payload = {
@@ -123,6 +157,14 @@ class PublicListingContactView(APIView):
         ).strip():
             payload["caretaker_name"] = listing.caretaker_name or ""
             payload["caretaker_phone"] = listing.caretaker_phone or ""
+        if grant is not None:
+            payload["access_expires_at"] = grant.expires_at
+        record_contact_access(
+            listing=listing,
+            actor=request.user,
+            decision=DisclosureAccessDecision.SERVED,
+            grant=grant,
+        )
         return Response(ListingContactSerializer(payload).data)
 
 
@@ -327,6 +369,98 @@ class AdminPendingListingListView(APIView):
         )
 
 
+class AdminPublishedListingListView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        query = (request.query_params.get("query") or "").strip()
+        qs = Listing.objects.filter(status=ListingStatus.PUBLISHED).select_related(
+            "property_type", "university", "poster"
+        ).prefetch_related("photos")
+        if query:
+            qs = qs.filter(title__icontains=query)
+        return Response(
+            ListingSerializer(qs[:20], many=True, context={"request": request}).data
+        )
+
+
+class AdminDisclosureSubjectSearchView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        query = (request.query_params.get("query") or "").strip()
+        role = (request.query_params.get("role") or "").strip()
+        if len(query) < 3:
+            return Response({"detail": "Enter at least 3 characters to search."}, status=status.HTTP_400_BAD_REQUEST)
+        allowed_roles = (Role.SEEKER, Role.STUDENT, Role.SCOUT)
+        if role and role not in (*allowed_roles, "recipient"):
+            return Response({"detail": "Unsupported disclosure subject role."}, status=status.HTTP_400_BAD_REQUEST)
+        qs = User.objects.filter(is_active=True, email__icontains=query)
+        if role == "recipient":
+            qs = qs.filter(role__in=(Role.SEEKER, Role.STUDENT))
+        elif role:
+            qs = qs.filter(role=role)
+        else:
+            qs = qs.filter(role__in=allowed_roles)
+        return Response(DisclosureSubjectSerializer(qs[:10], many=True).data)
+
+
+class AdminListingDisclosureGrantView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def _listing(self, listing_id):
+        try:
+            return Listing.objects.get(pk=listing_id)
+        except Listing.DoesNotExist:
+            return None
+
+    def get(self, request, listing_id):
+        listing = self._listing(listing_id)
+        if listing is None:
+            return Response({"detail": "Listing not found."}, status=status.HTTP_404_NOT_FOUND)
+        grants = ListingDisclosureGrant.objects.filter(listing=listing).select_related(
+            "seeker", "assigned_scout", "issued_by", "revoked_by"
+        )
+        return Response(DisclosureGrantSerializer(grants, many=True).data)
+
+    def post(self, request, listing_id):
+        listing = self._listing(listing_id)
+        if listing is None:
+            return Response({"detail": "Listing not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = DisclosureGrantCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            grant = create_disclosure_grant(
+                listing=listing,
+                issuer=request.user,
+                **serializer.validated_data,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(DisclosureGrantSerializer(grant).data, status=status.HTTP_201_CREATED)
+
+
+class AdminDisclosureGrantRevokeView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, listing_id, grant_id):
+        try:
+            grant = ListingDisclosureGrant.objects.get(pk=grant_id, listing_id=listing_id)
+        except ListingDisclosureGrant.DoesNotExist:
+            return Response({"detail": "Disclosure grant not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = DisclosureGrantRevokeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            grant = revoke_disclosure_grant(
+                grant,
+                reviewer=request.user,
+                reason=serializer.validated_data["reason"],
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(DisclosureGrantSerializer(grant).data)
+
+
 class AdminListingDetailView(APIView):
     permission_classes = [IsAdminUser]
 
@@ -358,8 +492,15 @@ class AdminListingApproveView(APIView):
                 {"detail": "Listing not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        serializer = ListingApproveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         try:
-            listing = approve_listing(listing, reviewer=request.user)
+            listing = approve_listing(
+                listing,
+                reviewer=request.user,
+                checklist=serializer.validated_data["checklist"],
+                override_reason=serializer.validated_data.get("override_reason", ""),
+            )
         except ValueError as exc:
             return Response(
                 {"detail": str(exc)},

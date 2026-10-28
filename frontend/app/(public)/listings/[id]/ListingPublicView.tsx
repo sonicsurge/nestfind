@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { ListingPhotoGallery } from "@/app/(public)/listings/[id]/ListingPhotoGallery";
 import { SELF_SERVE_PROMISE } from "@/lib/browse";
-import type { Listing } from "@/lib/listings";
+import type { Listing, ListingContact } from "@/lib/listings";
 
 const UTILITY_LABELS: Record<string, string> = {
   wifi: "Wi‑Fi",
@@ -131,6 +131,7 @@ type ListingPublicViewProps = {
   reportMsg?: string;
   onRequestScout?: () => void;
   onReportClick?: () => void;
+  contact?: ListingContact | null;
 };
 
 export function ListingPublicView({
@@ -140,6 +141,7 @@ export function ListingPublicView({
   reportMsg = "",
   onRequestScout,
   onReportClick,
+  contact,
 }: ListingPublicViewProps) {
   const [descExpanded, setDescExpanded] = useState(false);
   const isPublic = variant === "public";
@@ -247,6 +249,36 @@ export function ListingPublicView({
                 <p className="mt-2 text-sm text-[var(--muted)]">Exact location</p>
               ) : null}
               <StaticMap lat={String(listing.lat)} lng={String(listing.lng)} />
+            </section>
+          ) : null}
+
+          {contact && isPublic ? (
+            <section className="rounded-xl border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-[color-mix(in_srgb,var(--background)_88%,white)] p-5">
+              <h2 className="font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
+                Viewing contact
+              </h2>
+              <p className="mt-2 text-sm text-[var(--muted)]">
+                Shown because your accompanied viewing is scheduled.
+                {contact.access_expires_at
+                  ? ` Access ends ${new Date(contact.access_expires_at).toLocaleString()}.`
+                  : ""}
+              </p>
+              <dl className="mt-4 space-y-2 text-sm text-[var(--foreground)]">
+                <div>
+                  <dt className="text-[var(--muted)]">Poster phone</dt>
+                  <dd>{contact.phone}</dd>
+                </div>
+                <div>
+                  <dt className="text-[var(--muted)]">Poster email</dt>
+                  <dd>{contact.email}</dd>
+                </div>
+                {contact.caretaker_name || contact.caretaker_phone ? (
+                  <div>
+                    <dt className="text-[var(--muted)]">Caretaker</dt>
+                    <dd>{[contact.caretaker_name, contact.caretaker_phone].filter(Boolean).join(" · ")}</dd>
+                  </div>
+                ) : null}
+              </dl>
             </section>
           ) : null}
 

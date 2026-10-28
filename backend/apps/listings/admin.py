@@ -2,12 +2,15 @@ from django.contrib import admin, messages
 
 from apps.listings.models import (
     Listing,
+    ListingDisclosureAccessEvent,
+    ListingDisclosureGrant,
+    ListingModerationEvent,
     ListingPhoto,
     ListingStatus,
     PropertyType,
     Report,
 )
-from apps.listings.services import approve_listing, reject_listing
+from apps.listings.services import reject_listing
 
 
 class ListingPhotoInline(admin.TabularInline):
@@ -44,6 +47,10 @@ class ListingAdmin(admin.ModelAdmin):
     search_fields = ("title", "location_text", "poster__email", "caretaker_name")
     readonly_fields = (
         "id",
+        "title",
+        "description",
+        "location_text",
+        "status",
         "verification_badge",
         "published_at",
         "created_at",
@@ -119,20 +126,9 @@ class ListingAdmin(admin.ModelAdmin):
         ),
     )
     inlines = [ListingPhotoInline]
-    actions = ("approve_selected", "reject_selected")
-
-    @admin.action(description="Approve selected pending listings")
-    def approve_selected(self, request, queryset):
-        pending = queryset.filter(status=ListingStatus.PENDING_REVIEW)
-        count = 0
-        for listing in pending:
-            approve_listing(listing, reviewer=request.user)
-            count += 1
-        self.message_user(
-            request,
-            f"Approved {count} listing(s).",
-            messages.SUCCESS if count else messages.WARNING,
-        )
+    # Approval requires the Next.js checklist/override API; keep Django Admin
+    # as a constrained review fallback rather than a publication bypass.
+    actions = ("reject_selected",)
 
     @admin.action(description="Reject selected (set rejection_reason first)")
     def reject_selected(self, request, queryset):
@@ -167,6 +163,53 @@ class ListingAdmin(admin.ModelAdmin):
 class ListingPhotoAdmin(admin.ModelAdmin):
     list_display = ("id", "listing", "sort_order", "uploaded_at")
     readonly_fields = ("id", "uploaded_at")
+
+
+@admin.register(ListingDisclosureGrant)
+class ListingDisclosureGrantAdmin(admin.ModelAdmin):
+    list_display = (
+        "listing",
+        "seeker",
+        "assigned_scout",
+        "expires_at",
+        "revoked_at",
+    )
+    readonly_fields = (
+        "id",
+        "listing",
+        "seeker",
+        "assigned_scout",
+        "issued_by",
+        "scheduled_for",
+        "issued_at",
+        "expires_at",
+        "revoked_at",
+        "revoked_by",
+        "revocation_reason",
+    )
+
+
+@admin.register(ListingDisclosureAccessEvent)
+class ListingDisclosureAccessEventAdmin(admin.ModelAdmin):
+    list_display = ("listing", "actor", "grant", "decision", "created_at")
+    readonly_fields = ("id", "listing", "actor", "grant", "decision", "created_at")
+
+
+@admin.register(ListingModerationEvent)
+class ListingModerationEventAdmin(admin.ModelAdmin):
+    list_display = ("listing", "reviewer", "action", "created_at")
+    readonly_fields = (
+        "id",
+        "listing",
+        "reviewer",
+        "action",
+        "checklist",
+        "finding_categories",
+        "finding_fields",
+        "content_fingerprint",
+        "override_reason",
+        "created_at",
+    )
 
 
 @admin.register(Report)

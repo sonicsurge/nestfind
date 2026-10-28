@@ -9,7 +9,13 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, User
-from apps.listings.models import Listing, ListingStatus, PropertyType
+from apps.listings.models import (
+    Listing,
+    ListingModerationAction,
+    ListingModerationEvent,
+    ListingStatus,
+    PropertyType,
+)
 from apps.universities.models import University
 
 
@@ -33,6 +39,16 @@ def _auth_as(api_client, user: User) -> None:
     )
     assert login.status_code == status.HTTP_200_OK
     api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+
+
+APPROVE_PAYLOAD = {
+    "checklist": {
+        "photos_match_description": True,
+        "rent_plausible": True,
+        "location_matches_area": True,
+        "visibility_correct": True,
+    }
+}
 
 
 @pytest.fixture
@@ -198,7 +214,9 @@ class TestListingsFlow:
 
         _auth_as(api_client, staff)
         approve = api_client.post(
-            reverse("admin-listings-approve", kwargs={"listing_id": listing_id})
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            APPROVE_PAYLOAD,
+            format="json",
         )
         assert approve.status_code == status.HTTP_200_OK
         assert approve.data["status"] == ListingStatus.PUBLISHED
@@ -223,6 +241,38 @@ class TestListingsFlow:
         assert reject.status_code == status.HTTP_200_OK
         assert reject.data["status"] == ListingStatus.REJECTED
         assert reject.data["rejection_reason"] == "Photos unclear"
+
+    def test_obfuscated_contact_requires_audited_override(
+        self, api_client, verified_poster, property_type, staff
+    ):
+        data = _create_draft(
+            api_client,
+            verified_poster,
+            property_type,
+            description="For viewings contact jane at example dot com.",
+        )
+        listing_id = data["id"]
+        api_client.post(
+            reverse("poster-listings-submit", kwargs={"listing_id": listing_id})
+        )
+        _auth_as(api_client, staff)
+
+        blocked = api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            APPROVE_PAYLOAD,
+            format="json",
+        )
+        assert blocked.status_code == status.HTTP_400_BAD_REQUEST
+
+        approved = api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            {**APPROVE_PAYLOAD, "override_reason": "Review confirms this is a non-contact test address."},
+            format="json",
+        )
+        assert approved.status_code == status.HTTP_200_OK
+        event = ListingModerationEvent.objects.get(listing_id=listing_id)
+        assert event.action == ListingModerationAction.APPROVED_OVERRIDE
+        assert "email" in event.finding_categories
 
     def test_photo_max_ten(self, api_client, verified_poster, property_type):
         data = _create_draft(api_client, verified_poster, property_type)
@@ -276,7 +326,9 @@ class TestListingsFlow:
         )
         _auth_as(api_client, staff)
         api_client.post(
-            reverse("admin-listings-approve", kwargs={"listing_id": listing_id})
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            APPROVE_PAYLOAD,
+            format="json",
         )
         _auth_as(api_client, verified_poster)
         unlock = api_client.patch(
@@ -354,7 +406,9 @@ class TestCancelEdit:
         )
         _auth_as(api_client, staff)
         api_client.post(
-            reverse("admin-listings-approve", kwargs={"listing_id": listing_id})
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            APPROVE_PAYLOAD,
+            format="json",
         )
         _auth_as(api_client, verified_poster)
         return listing_id
@@ -378,7 +432,9 @@ class TestCancelEdit:
         )
         _auth_as(api_client, staff)
         api_client.post(
-            reverse("admin-listings-approve", kwargs={"listing_id": listing_id})
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            APPROVE_PAYLOAD,
+            format="json",
         )
         _auth_as(api_client, verified_poster)
 

@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 import pytest
 from django.contrib import admin
 from django.core.cache import cache
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.settings import api_settings
 from rest_framework.test import APIClient
@@ -10,6 +13,8 @@ from rest_framework.throttling import SimpleRateThrottle
 from apps.accounts.models import Role, User
 from apps.listings.models import (
     Listing,
+    ListingDisclosureAccessEvent,
+    ListingDisclosureGrant,
     ListingStatus,
     ListingVisibility,
     PropertyType,
@@ -133,6 +138,14 @@ def _publish(
 
 @pytest.mark.django_db
 class TestPublicBrowseFilters:
+    def test_rejects_unknown_or_malformed_filters(self, api_client):
+        assert api_client.get(
+            reverse("public-listings-list"), {"unexpected": "value"}
+        ).status_code == status.HTTP_400_BAD_REQUEST
+        assert api_client.get(
+            reverse("public-listings-list"), {"university_id": "not-a-uuid"}
+        ).status_code == status.HTTP_400_BAD_REQUEST
+
     def test_mode_and_budget_filters(
         self, api_client, poster, property_type, university
     ):
@@ -277,7 +290,7 @@ class TestContactAndReport:
         )
         assert contact.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_auth_seeker_gets_contact_pin_stays_approximate(
+    def test_unrelated_seeker_cannot_get_contact_pin_stays_approximate(
         self, api_client, poster, property_type, university, seeker
     ):
         listing = _publish(poster, property_type, university=university)
@@ -286,20 +299,19 @@ class TestContactAndReport:
         contact = api_client.get(
             reverse("public-listings-contact", kwargs={"listing_id": listing.id})
         )
-        assert contact.status_code == status.HTTP_200_OK
-        assert contact.data["phone"] == "+254711111111"
-        assert contact.data["email"] == "browse.poster@example.com"
+        assert contact.status_code == status.HTTP_403_FORBIDDEN
+        assert ListingDisclosureAccessEvent.objects.filter(
+            listing=listing, actor=seeker, decision="denied"
+        ).exists()
         detail = api_client.get(
             reverse("public-listings-detail", kwargs={"listing_id": listing.id})
         )
         assert detail.data["pin_precision"] == "approximate"
         assert str(detail.data["lat"]) != str(listing.lat)
 
-    def test_unlocked_seeker_gets_contact_and_exact_pin(
+    def test_listing_wide_pin_unlock_does_not_unlock_contact(
         self, api_client, poster, property_type, university, seeker
     ):
-        from django.utils import timezone
-
         listing = _publish(
             poster,
             property_type,
@@ -316,11 +328,7 @@ class TestContactAndReport:
         contact = api_client.get(
             reverse("public-listings-contact", kwargs={"listing_id": listing.id})
         )
-        assert contact.status_code == status.HTTP_200_OK
-        assert contact.data["phone"] == "+254711111111"
-        assert contact.data["email"] == "browse.poster@example.com"
-        assert contact.data["caretaker_name"] == "Joseph"
-        assert contact.data["caretaker_phone"] == "+254700999888"
+        assert contact.status_code == status.HTTP_403_FORBIDDEN
 
         detail = api_client.get(
             reverse("public-listings-detail", kwargs={"listing_id": listing.id})
@@ -331,6 +339,65 @@ class TestContactAndReport:
         assert detail.data["move_in_total"] == 22000
         assert detail.data["deposit_ksh"] == 10000
         assert detail.data["advance_ksh"] is None
+
+    def test_active_grant_allows_named_seeker_and_scout_only(
+        self, api_client, poster, property_type, university, seeker
+    ):
+        listing = _publish(poster, property_type, university=university)
+        staff = User.objects.create_user(
+            email="grant.staff@example.com",
+            password="StrongPass123!",
+            role=Role.ADMIN,
+            is_staff=True,
+        )
+        scout = User.objects.create_user(
+            email="grant.scout@example.com",
+            password="StrongPass123!",
+            role=Role.SCOUT,
+        )
+        grant = ListingDisclosureGrant.objects.create(
+            listing=listing,
+            seeker=seeker,
+            assigned_scout=scout,
+            issued_by=staff,
+            scheduled_for=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+        _auth_as(api_client, seeker)
+        contact = api_client.get(
+            reverse("public-listings-contact", kwargs={"listing_id": listing.id})
+        )
+        assert contact.status_code == status.HTTP_200_OK
+        assert contact.data["access_expires_at"]
+        event = ListingDisclosureAccessEvent.objects.get(
+            listing=listing, actor=seeker, decision="served"
+        )
+        assert event.grant_id == grant.id
+        assert not hasattr(event, "phone")
+
+        _auth_as(api_client, scout)
+        assert api_client.get(
+            reverse("public-listings-contact", kwargs={"listing_id": listing.id})
+        ).status_code == status.HTTP_200_OK
+
+    def test_expired_or_revoked_grant_fails_closed(
+        self, api_client, poster, property_type, university, seeker
+    ):
+        listing = _publish(poster, property_type, university=university)
+        staff = User.objects.create_user(
+            email="expired.staff@example.com", password="StrongPass123!", role=Role.ADMIN, is_staff=True
+        )
+        scout = User.objects.create_user(
+            email="expired.scout@example.com", password="StrongPass123!", role=Role.SCOUT
+        )
+        ListingDisclosureGrant.objects.create(
+            listing=listing, seeker=seeker, assigned_scout=scout, issued_by=staff,
+            scheduled_for=timezone.now(), expires_at=timezone.now() - timedelta(seconds=1),
+        )
+        _auth_as(api_client, seeker)
+        assert api_client.get(
+            reverse("public-listings-contact", kwargs={"listing_id": listing.id})
+        ).status_code == status.HTTP_403_FORBIDDEN
 
     def test_poster_gets_contact_without_unlock(
         self, api_client, poster, property_type, university
