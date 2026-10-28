@@ -2,6 +2,12 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { API_ORIGIN } from "@/lib/api";
+import {
+  canonicalProxyPath,
+  forwardedResponseHeaders,
+  limitedRequestBody,
+  ProxyInputError,
+} from "@/lib/proxy-security";
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
@@ -35,6 +41,15 @@ function csrfCookieOptions() {
 
 function csrfToken(): string {
   return crypto.randomUUID().replaceAll("-", "");
+}
+
+function edgeClientIp(req: Request): string | null {
+  // This name is deployment-configured: the edge must overwrite it before the
+  // request reaches Next. Browser-supplied forwarding headers are never used.
+  const header = process.env.NESTFIND_EDGE_CLIENT_IP_HEADER;
+  const value = header ? req.headers.get(header)?.split(",", 1)[0].trim() : "";
+  if (!value || value.length > 45 || !/^[0-9a-fA-F:.]+$/.test(value)) return null;
+  return value;
 }
 
 type AuthPayload = { access?: string; refresh?: string; user?: unknown };
@@ -74,11 +89,15 @@ async function refreshSession(refresh: string): Promise<AuthPayload | null> {
 async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   const { path } = await ctx.params;
   const incoming = new URL(req.url);
-  // Django CommonMiddleware expects a trailing slash on API routes. Proxy path
-  // canonicalisation and resource bounds are added separately in PR-9.4.
-  const joined = path.join("/");
-  const withSlash = joined.endsWith("/") ? joined : `${joined}/`;
-  const authPath = joined.replace(/^v1\//, "").replace(/\/$/, "");
+  let canonicalPath: string;
+  try {
+    canonicalPath = canonicalProxyPath(path);
+  } catch (error) {
+    const detail = error instanceof ProxyInputError ? error.message : "Invalid upstream path.";
+    return NextResponse.json({ detail }, { status: 400 });
+  }
+  const withSlash = `${canonicalPath}/`;
+  const authPath = canonicalPath.replace(/^v1\//, "");
   const cookieStore = await cookies();
   const access = cookieStore.get(ACCESS_COOKIE)?.value;
   const refresh = cookieStore.get(REFRESH_COOKIE)?.value;
@@ -101,6 +120,8 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  const clientIp = edgeClientIp(req);
+  if (clientIp) headers.set("x-nestfind-client-ip", clientIp);
   let body: BodyInit | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
     if (authPath === "auth/refresh" || SESSION_UNSAFE_PATHS.has(authPath)) {
@@ -108,7 +129,12 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
       headers.delete("content-length");
       body = JSON.stringify({ refresh: refresh || "" });
     } else {
-      body = await req.arrayBuffer();
+      try {
+        body = await limitedRequestBody(req);
+      } catch (error) {
+        const detail = error instanceof ProxyInputError ? error.message : "Invalid request body.";
+        return NextResponse.json({ detail }, { status: 413 });
+      }
     }
   }
 
@@ -127,7 +153,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
 
   let upstream = await requestUpstream(access);
   let rotatedSession: AuthPayload | null = null;
-  // The buffered request body is replayable. A 401 means Django rejected
+  // The bounded request body above is replayable. A 401 means Django rejected
   // credentials before the view performs work, so one refresh/retry is safe.
   if (upstream.status === 401 && refresh && !AUTH_TOKEN_PATHS.has(authPath)) {
     rotatedSession = await refreshSession(refresh);
@@ -163,13 +189,10 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     return response;
   }
 
-  const outHeaders = new Headers(upstream.headers);
-  outHeaders.delete("transfer-encoding");
-  outHeaders.delete("connection");
   const response = new NextResponse(upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,
-    headers: outHeaders,
+    headers: forwardedResponseHeaders(upstream),
   });
   if (rotatedSession) setSessionCookies(response, rotatedSession, csrf);
   return response;
