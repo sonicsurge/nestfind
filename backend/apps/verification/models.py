@@ -16,6 +16,11 @@ class VerificationStatus(models.TextChoices):
     REJECTED = "rejected", "Rejected"
 
 
+class VaultAccessDecision(models.TextChoices):
+    SERVED = "served", "Served"
+    DENIED = "denied", "Denied"
+
+
 class VerificationApplication(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(
@@ -67,3 +72,33 @@ class VerificationApplication(models.Model):
     @property
     def has_approval_letter(self) -> bool:
         return bool(self.approval_letter)
+
+
+class VerificationVaultAccessEvent(models.Model):
+    """Append-only, metadata-only evidence of private verification-file access."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    application = models.ForeignKey(
+        VerificationApplication, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="vault_access_events",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="verification_vault_access_events",
+    )
+    field = models.CharField(max_length=32)
+    decision = models.CharField(max_length=16, choices=VaultAccessDecision.choices)
+    request_id = models.UUIDField(default=uuid.uuid4, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["application", "created_at"])]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise RuntimeError("Verification vault access events are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise RuntimeError("Verification vault access events are immutable.")

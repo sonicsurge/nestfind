@@ -1,7 +1,10 @@
 
+import io
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -17,10 +20,11 @@ def api_client():
 
 
 def _png(name: str = "doc.png") -> SimpleUploadedFile:
-    # Minimal valid-ish PNG header bytes; content-type drives validation.
+    output = io.BytesIO()
+    Image.new("RGB", (2, 2), "white").save(output, format="PNG")
     return SimpleUploadedFile(
         name,
-        b"\x89PNG\r\n\x1a\n" + b"\x00" * 64,
+        output.getvalue(),
         content_type="image/png",
     )
 

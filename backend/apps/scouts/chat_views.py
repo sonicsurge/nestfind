@@ -1,13 +1,11 @@
-import mimetypes
-
 from django.core.exceptions import ValidationError
-from django.http import FileResponse
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.media import private_file_response
 from apps.core.throttles import ChatPollThrottle, ChatWriteThrottle
 from apps.scouts.chat_serializers import (
     ChatAttachmentCreateSerializer,
@@ -150,10 +148,4 @@ class BriefChatFileView(APIView):
                 {"detail": "File not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        content_type, _ = mimetypes.guess_type(message.attachment.name)
-        return FileResponse(
-            message.attachment.open("rb"),
-            as_attachment=True,
-            filename=message.attachment.name.rsplit("/", 1)[-1],
-            content_type=content_type or "application/octet-stream",
-        )
+        return private_file_response(message.attachment)

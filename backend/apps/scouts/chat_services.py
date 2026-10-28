@@ -5,6 +5,12 @@ from __future__ import annotations
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from apps.core.media import (
+    DOCUMENT_TYPES,
+    IMAGE_TYPES,
+    MediaValidationError,
+    validate_upload,
+)
 from apps.scouts.models import (
     ChatMessage,
     ChatMessageKind,
@@ -13,15 +19,6 @@ from apps.scouts.models import (
 )
 
 CHAT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
-ALLOWED_FILE_TYPES = {
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "text/plain",
-}
 
 
 def user_can_access_brief_chat(user, brief: ScoutBrief) -> bool:
@@ -140,14 +137,15 @@ def post_attachment_message(
         raise ValidationError("Attachment kind must be image or file.")
     if upload is None:
         raise ValidationError("File is required.")
-    size = getattr(upload, "size", 0) or 0
-    if size > CHAT_MAX_UPLOAD_BYTES:
+    if (getattr(upload, "size", 0) or 0) > CHAT_MAX_UPLOAD_BYTES:
         raise ValidationError("File must be 5 MB or smaller.")
-    content_type = getattr(upload, "content_type", "") or ""
-    if kind == ChatMessageKind.IMAGE and content_type not in ALLOWED_IMAGE_TYPES:
-        raise ValidationError("Use JPEG, PNG, or WebP images.")
-    if kind == ChatMessageKind.FILE and content_type not in ALLOWED_FILE_TYPES:
-        raise ValidationError("Unsupported document type.")
+    try:
+        validate_upload(
+            upload,
+            allowed_types=IMAGE_TYPES if kind == ChatMessageKind.IMAGE else DOCUMENT_TYPES,
+        )
+    except MediaValidationError as exc:
+        raise ValidationError(str(exc)) from exc
     reply = _validate_reply(thread, reply_to_id)
     return ChatMessage.objects.create(
         thread=thread,
