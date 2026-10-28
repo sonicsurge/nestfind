@@ -41,14 +41,29 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: pip
-          cache-dependency-path: backend/requirements-dev.txt
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/requirements-dev.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
           pip install -r requirements-dev.txt
+
+      - name: Python dependency audit
+        run: pip-audit -r requirements.lock
+
+      - name: Build Python runtime SBOM
+        run: pip-audit -r requirements.lock --format cyclonedx-json --output backend-runtime.cdx.json
+
+      - name: Upload Python runtime SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-runtime-sbom
+          path: backend/backend-runtime.cdx.json
 
       - name: Ruff
         run: ruff check .
@@ -82,3 +97,21 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Runtime dependency audit
+        run: npm audit --omit=dev
+
+      - name: Build frontend runtime SBOM
+        run: npm sbom --omit=dev --sbom-format=cyclonedx > frontend-runtime.cdx.json
+
+      - name: Upload frontend runtime SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-runtime-sbom
+          path: frontend/frontend-runtime.cdx.json
+
+      - name: Full dependency audit
+        run: npm audit

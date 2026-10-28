@@ -1,4 +1,4 @@
--r requirements.txt
-pytest>=8.0
-pytest-django>=4.8
-ruff>=0.6
+pytest>=8,<9
+pytest-django>=4.9,<5
+ruff>=0.9,<1
+pip-audit>=2.8,<3
