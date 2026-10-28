@@ -10,7 +10,10 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = BASE_DIR.parent
 
-load_dotenv(REPO_ROOT / ".env")
+# Test settings set this before importing the base module. Do not let a
+# repository dotenv file redirect test imports to a developer database.
+if os.getenv("NESTFIND_LOAD_DOTENV", "1") == "1":
+    load_dotenv(REPO_ROOT / ".env")
 
 SECRET_KEY = os.getenv(
     "SECRET_KEY",
