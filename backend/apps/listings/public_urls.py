@@ -4,6 +4,7 @@ from apps.listings.views import (
     PublicListingContactView,
     PublicListingDetailView,
     PublicListingListView,
+    PublicListingPhotoView,
     PublicListingReportView,
 )
 
@@ -13,6 +14,11 @@ urlpatterns = [
         "<uuid:listing_id>/",
         PublicListingDetailView.as_view(),
         name="public-listings-detail",
+    ),
+    path(
+        "<uuid:listing_id>/photos/<uuid:photo_id>/",
+        PublicListingPhotoView.as_view(),
+        name="public-listing-photo",
     ),
     path(
         "<uuid:listing_id>/contact/",

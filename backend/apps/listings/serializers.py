@@ -1,7 +1,8 @@
-from django.conf import settings
+from django.urls import reverse
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
+from apps.core.media import MediaValidationError, normalize_public_image
 from apps.listings.models import (
     Listing,
     ListingDisclosureGrant,
@@ -18,6 +19,8 @@ from apps.listings.services import (
     move_in_total,
     public_pin_payload,
     public_text_disclosure_findings,
+    publish_listing_media,
+    revoke_listing_media,
 )
 from apps.universities.models import University
 
@@ -38,12 +41,23 @@ class ListingPhotoSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_url(self, obj: ListingPhoto) -> str:
-        request = self.context.get("request")
-        if not obj.image:
+        audience = self.context.get("photo_audience", "owner")
+        if audience == "public":
+            if not obj.published_image:
+                return ""
+            url = reverse(
+                "public-listing-photo",
+                kwargs={"listing_id": obj.listing_id, "photo_id": obj.id},
+            )
+        elif not (obj.normalized_image or obj.quarantine_image or obj.image):
             return ""
-        url = obj.image.url
-        if request is not None:
-            return request.build_absolute_uri(url)
+        else:
+            url = reverse(
+                "poster-listing-photo-preview",
+                kwargs={"listing_id": obj.listing_id, "photo_id": obj.id},
+            )
+        # Keep the route same-origin so the Next BFF can attach its HttpOnly
+        # session cookie to protected preview requests.
         return url
 
 
@@ -121,7 +135,7 @@ class ListingSerializer(serializers.ModelSerializer):
 class PublicListingSerializer(serializers.ModelSerializer):
     """Public browse — fuzzed pin until unlock; never includes phones."""
 
-    photos = ListingPhotoSerializer(many=True, read_only=True)
+    photos = serializers.SerializerMethodField()
     property_type = PropertyTypeSerializer(read_only=True)
     property_type_id = serializers.UUIDField(read_only=True)
     university_id = serializers.UUIDField(allow_null=True, read_only=True)
@@ -178,6 +192,14 @@ class PublicListingSerializer(serializers.ModelSerializer):
 
     def get_pin_precision(self, obj: Listing) -> str:
         return self._pin(obj)["pin_precision"]
+
+    def get_photos(self, obj: Listing) -> list[dict]:
+        photos = [photo for photo in obj.photos.all() if photo.published_image]
+        return ListingPhotoSerializer(
+            photos,
+            many=True,
+            context={**self.context, "photo_audience": "public"},
+        ).data
 
 
 class ListingContactSerializer(serializers.Serializer):
@@ -496,6 +518,7 @@ class ListingWriteSerializer(serializers.Serializer):
                 )
 
             update_fields = ["updated_at"]
+            previous_status = instance.status
             if "viewing_scheduled_at" in self.initial_data:
                 instance.viewing_scheduled_at = validated_data.get(
                     "viewing_scheduled_at"
@@ -543,7 +566,14 @@ class ListingWriteSerializer(serializers.Serializer):
                             )
                         }
                     )
-            instance.save(update_fields=update_fields)
+            from django.db import transaction
+
+            with transaction.atomic():
+                instance.save(update_fields=update_fields)
+                if instance.status != ListingStatus.PUBLISHED:
+                    revoke_listing_media(instance)
+                elif previous_status != ListingStatus.PUBLISHED:
+                    publish_listing_media(instance)
             return instance
 
         user = self.context["request"].user
@@ -591,27 +621,16 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
     image = serializers.ImageField()
     sort_order = serializers.IntegerField(min_value=0, required=False)
 
-    def validate_image(self, value):
-        max_bytes = getattr(settings, "LISTING_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
-        if value.size > max_bytes:
-            raise serializers.ValidationError(
-                f"Image must be at most {max_bytes // (1024 * 1024)} MB."
-            )
-        content_type = getattr(value, "content_type", "") or ""
-        if content_type and content_type not in (
-            "image/jpeg",
-            "image/png",
-            "image/webp",
-        ):
-            raise serializers.ValidationError("Use JPEG, PNG, or WebP images.")
-        return value
-
     def validate(self, attrs):
         listing: Listing = self.context["listing"]
         if listing.photos.count() >= ListingPhoto.MAX_PHOTOS:
             raise serializers.ValidationError(
                 f"At most {ListingPhoto.MAX_PHOTOS} photos per listing."
             )
+        try:
+            attrs["normalized_image"] = normalize_public_image(attrs["image"])
+        except MediaValidationError as exc:
+            raise serializers.ValidationError({"image": str(exc)}) from exc
         return attrs
 
     def create(self, validated_data):
@@ -621,7 +640,8 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
             sort_order = listing.photos.count()
         return ListingPhoto.objects.create(
             listing=listing,
-            image=validated_data["image"],
+            quarantine_image=validated_data["image"],
+            normalized_image=validated_data["normalized_image"],
             sort_order=sort_order,
         )
 

@@ -16,7 +16,23 @@ from apps.listings.services import reject_listing
 class ListingPhotoInline(admin.TabularInline):
     model = ListingPhoto
     extra = 0
-    readonly_fields = ("id", "uploaded_at")
+    readonly_fields = (
+        "id",
+        "image",
+        "quarantine_image",
+        "normalized_image",
+        "published_image",
+        "sort_order",
+        "uploaded_at",
+    )
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        # Uploads must use the validated private-quarantine API path.
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(PropertyType)
@@ -162,7 +178,25 @@ class ListingAdmin(admin.ModelAdmin):
 @admin.register(ListingPhoto)
 class ListingPhotoAdmin(admin.ModelAdmin):
     list_display = ("id", "listing", "sort_order", "uploaded_at")
-    readonly_fields = ("id", "uploaded_at")
+    readonly_fields = (
+        "id",
+        "listing",
+        "image",
+        "quarantine_image",
+        "normalized_image",
+        "published_image",
+        "sort_order",
+        "uploaded_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(ListingDisclosureGrant)

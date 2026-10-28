@@ -6,11 +6,13 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
+from apps.core.media import safe_image_response
 from apps.core.throttles import ListingCreateThrottle, ListingPhotoThrottle
 from apps.listings.models import (
     DisclosureAccessDecision,
     Listing,
     ListingDisclosureGrant,
+    ListingPhoto,
     ListingStatus,
     PropertyType,
     Report,
@@ -118,6 +120,29 @@ class PublicListingDetailView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(serialize_public_listing(listing, request))
+
+
+class PublicListingPhotoView(APIView):
+    """Release only a derivative belonging to a currently public listing."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, listing_id, photo_id):
+        try:
+            photo = ListingPhoto.objects.select_related("listing").get(
+                id=photo_id,
+                listing_id=listing_id,
+                listing__status=ListingStatus.PUBLISHED,
+            )
+        except ListingPhoto.DoesNotExist:
+            return Response(
+                {"detail": "Listing photo not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        if not photo.published_image:
+            return Response(
+                {"detail": "Listing photo not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        return safe_image_response(photo.published_image)
 
 
 class PublicListingContactView(APIView):
@@ -300,6 +325,32 @@ class PosterListingPhotoView(APIView):
             ListingPhotoSerializer(photo, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class PosterListingPhotoPreviewView(APIView):
+    """Authorised poster/staff preview; never expose storage paths or originals."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, listing_id, photo_id):
+        try:
+            photo = ListingPhoto.objects.select_related("listing").get(
+                id=photo_id, listing_id=listing_id
+            )
+        except ListingPhoto.DoesNotExist:
+            return Response(
+                {"detail": "Listing photo not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        if not (request.user.is_staff or photo.listing.poster_id == request.user.id):
+            return Response(
+                {"detail": "Listing photo not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        preview = photo.normalized_image or photo.quarantine_image or photo.image
+        if not preview:
+            return Response(
+                {"detail": "Listing photo not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        return safe_image_response(preview)
 
 
 class PosterListingSubmitView(APIView):

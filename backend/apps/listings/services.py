@@ -5,6 +5,7 @@ import uuid
 from datetime import timedelta
 from decimal import ROUND_FLOOR, Decimal, InvalidOperation
 
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
@@ -66,39 +67,67 @@ def build_edit_snapshot(listing: Listing) -> dict:
             ),
         },
         "photos": [
-            {"image": photo.image.name, "sort_order": photo.sort_order}
+            {
+                "id": str(photo.id),
+                "image": photo.image.name,
+                "quarantine_image": photo.quarantine_image.name,
+                "normalized_image": photo.normalized_image.name,
+                "published_image": photo.published_image.name,
+                "sort_order": photo.sort_order,
+            }
             for photo in listing.photos.all()
-            if photo.image
         ],
     }
 
 
 def _restore_photos_from_snapshot(listing: Listing, photo_snaps: list) -> None:
-    desired = [
-        (entry.get("image") or "", int(entry.get("sort_order") or 0))
-        for entry in (photo_snaps or [])
-        if entry.get("image")
-    ]
-    desired_names = {name for name, _ in desired}
+    desired = [entry for entry in (photo_snaps or []) if entry.get("id")]
+    desired_ids = {entry["id"] for entry in desired}
     for photo in list(listing.photos.all()):
-        name = photo.image.name if photo.image else ""
-        if name not in desired_names:
+        if str(photo.id) not in desired_ids:
             photo.delete()
-    existing = {
-        photo.image.name: photo
-        for photo in listing.photos.all()
-        if photo.image
-    }
-    for name, sort_order in desired:
-        photo = existing.get(name)
-        if photo is not None:
-            if photo.sort_order != sort_order:
-                photo.sort_order = sort_order
-                photo.save(update_fields=["sort_order"])
+    existing = {str(photo.id): photo for photo in listing.photos.all()}
+    for entry in desired:
+        photo = existing.get(entry["id"])
+        if photo is None:
+            # The snapshot only restores rows that still exist. Keeping the
+            # private blob means PR-9.11 can later reconcile any orphan safely.
             continue
-        restored = ListingPhoto(listing=listing, sort_order=sort_order)
-        restored.image.name = name
-        restored.save()
+        photo.image.name = entry.get("image") or ""
+        photo.quarantine_image.name = entry.get("quarantine_image") or ""
+        photo.normalized_image.name = entry.get("normalized_image") or ""
+        photo.published_image.name = entry.get("published_image") or ""
+        photo.sort_order = int(entry.get("sort_order") or 0)
+        photo.save(
+            update_fields=[
+                "image",
+                "quarantine_image",
+                "normalized_image",
+                "published_image",
+                "sort_order",
+            ]
+        )
+
+
+def publish_listing_media(listing: Listing) -> None:
+    """Copy private normalized photos into the state-bound public projection."""
+    for photo in ListingPhoto.objects.select_for_update().filter(listing=listing):
+        if photo.published_image or not photo.normalized_image:
+            continue
+        photo.normalized_image.open("rb")
+        try:
+            derivative = ContentFile(photo.normalized_image.read(), name="approved.jpg")
+        finally:
+            photo.normalized_image.close()
+        photo.published_image.save("approved.jpg", derivative, save=False)
+        photo.save(update_fields=["published_image"])
+
+
+def revoke_listing_media(listing: Listing) -> None:
+    """Remove the public projection without deleting private retention blobs."""
+    ListingPhoto.objects.select_for_update().filter(
+        listing=listing, published_image__gt=""
+    ).update(published_image="")
 
 
 def cancel_listing_edit(listing: Listing) -> Listing:
@@ -150,8 +179,9 @@ def cancel_listing_edit(listing: Listing) -> Listing:
     listing.university = university
     listing.status = from_status
     listing.edit_snapshot = None
-    listing.save()
-    _restore_photos_from_snapshot(listing, snapshot.get("photos") or [])
+    with transaction.atomic():
+        listing.save()
+        _restore_photos_from_snapshot(listing, snapshot.get("photos") or [])
     return listing
 
 
@@ -237,16 +267,18 @@ def _validated_checklist(checklist: dict | None) -> dict:
 def approve_listing(
     listing: Listing, *, reviewer, checklist: dict | None = None, override_reason: str = ""
 ) -> Listing:
-    if listing.status != ListingStatus.PENDING_REVIEW:
-        raise ValueError("Only pending listings can be approved.")
-    checked = _validated_checklist(checklist)
-    findings = public_text_disclosure_findings(listing)
-    override_reason = (override_reason or "").strip()
-    if findings and len(override_reason) < 10:
-        raise ValueError(
-            "Flagged public text requires a moderator override reason of at least 10 characters."
-        )
     with transaction.atomic():
+        listing = Listing.objects.select_for_update().select_related("poster").get(pk=listing.pk)
+        if listing.status != ListingStatus.PENDING_REVIEW:
+            raise ValueError("Only pending listings can be approved.")
+        checked = _validated_checklist(checklist)
+        findings = public_text_disclosure_findings(listing)
+        override_reason = (override_reason or "").strip()
+        if findings and len(override_reason) < 10:
+            raise ValueError(
+                "Flagged public text requires a moderator override reason of at least 10 characters."
+            )
+        publish_listing_media(listing)
         listing.status = ListingStatus.PUBLISHED
         listing.published_at = timezone.now()
         listing.verification_badge = snapshot_verification_badge(listing.poster)
@@ -278,9 +310,11 @@ def approve_listing(
 
 
 def reject_listing(listing: Listing, *, reviewer, reason: str) -> Listing:
-    if listing.status != ListingStatus.PENDING_REVIEW:
-        raise ValueError("Only pending listings can be rejected.")
     with transaction.atomic():
+        listing = Listing.objects.select_for_update().get(pk=listing.pk)
+        if listing.status != ListingStatus.PENDING_REVIEW:
+            raise ValueError("Only pending listings can be rejected.")
+        revoke_listing_media(listing)
         listing.status = ListingStatus.REJECTED
         listing.rejection_reason = reason.strip()
         listing.save(update_fields=["status", "rejection_reason", "updated_at"])

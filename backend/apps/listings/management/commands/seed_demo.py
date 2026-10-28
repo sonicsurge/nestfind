@@ -1,11 +1,13 @@
 from io import BytesIO
 
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from PIL import Image, ImageDraw, ImageFont
 
 from apps.accounts.models import Role, User
+from apps.core.media import normalize_public_image
 from apps.listings.models import (
     Listing,
     ListingPhoto,
@@ -19,6 +21,22 @@ from apps.listings.models import (
 )
 from apps.universities.models import University
 from apps.verification.models import VerificationApplication, VerificationStatus
+
+
+def _store_seed_photo(listing: Listing, *, sort_order: int, payload: bytes) -> None:
+    source = SimpleUploadedFile("seed.png", payload, content_type="image/png")
+    normalized = normalize_public_image(source)
+    photo = ListingPhoto(listing=listing, sort_order=sort_order)
+    photo.quarantine_image.save("seed.upload", ContentFile(payload), save=False)
+    photo.normalized_image.save("seed.jpg", normalized, save=False)
+    if listing.status == ListingStatus.PUBLISHED:
+        photo.normalized_image.open("rb")
+        try:
+            derivative = ContentFile(photo.normalized_image.read())
+        finally:
+            photo.normalized_image.close()
+        photo.published_image.save("approved.jpg", derivative, save=False)
+    photo.save()
 
 SYSTEM_PROPERTY_TYPES = (
     "Bedsitter",
@@ -539,11 +557,10 @@ class Command(BaseCommand):
                 updated_count += 1
 
             if not listing.photos.exists():
-                photo = ListingPhoto(listing=listing, sort_order=0)
-                photo.image.save(
-                    f"seed-{listing.id.hex[:8]}.png",
-                    ContentFile(_demo_png_bytes(listing.title, color)),
-                    save=True,
+                _store_seed_photo(
+                    listing,
+                    sort_order=0,
+                    payload=_demo_png_bytes(listing.title, color),
                 )
 
         # Retire the original single pending demo title in favour of the batch below.
@@ -648,13 +665,10 @@ class Command(BaseCommand):
                 pending.save()
                 updated_count += 1
             if not pending.photos.exists():
-                photo = ListingPhoto(listing=pending, sort_order=0)
-                photo.image.save(
-                    f"seed-pending-{i + 1:02d}.png",
-                    ContentFile(
-                        _demo_png_bytes(pending.title, COLORS[i % len(COLORS)])
-                    ),
-                    save=True,
+                _store_seed_photo(
+                    pending,
+                    sort_order=0,
+                    payload=_demo_png_bytes(pending.title, COLORS[i % len(COLORS)]),
                 )
 
         report_listing = (

@@ -3,6 +3,7 @@ import uuid
 from datetime import timedelta
 
 from django.conf import settings
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import Role
@@ -56,13 +57,18 @@ def linked_listing_payload(must_haves, request=None) -> dict | None:
     else:
         title = title.strip()
     cover_url = None
-    photo = listing.photos.order_by("sort_order", "uploaded_at").first()
-    if photo is not None and photo.image:
-        url = photo.image.url
-        if request is not None:
-            cover_url = request.build_absolute_uri(url)
-        else:
-            cover_url = url
+    photo = (
+        listing.photos.filter(published_image__gt="")
+        .order_by("sort_order", "uploaded_at")
+        .first()
+    )
+    if photo is not None:
+        # Public guardian shares may show only the same approved derivative as
+        # public browse. Keep it same-origin for the Next BFF media route.
+        cover_url = reverse(
+            "public-listing-photo",
+            kwargs={"listing_id": listing.id, "photo_id": photo.id},
+        )
     return {"title": title, "cover_url": cover_url}
 
 
