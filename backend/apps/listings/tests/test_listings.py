@@ -13,6 +13,7 @@ from apps.listings.models import (
     Listing,
     ListingModerationAction,
     ListingModerationEvent,
+    ListingPhoto,
     ListingStatus,
     PropertyType,
 )
@@ -28,6 +29,17 @@ def _png(name: str = "photo.png") -> SimpleUploadedFile:
     buf = BytesIO()
     Image.new("RGB", (16, 16), color=(20, 120, 80)).save(buf, format="PNG")
     return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
+
+
+def _oriented_jpeg(name: str = "camera.jpg") -> SimpleUploadedFile:
+    buf = BytesIO()
+    exif = Image.Exif()
+    exif[274] = 6  # Rotate clockwise for display.
+    exif[315] = "Synthetic uploader metadata"
+    Image.new("RGB", (12, 20), color=(20, 120, 80)).save(
+        buf, format="JPEG", exif=exif
+    )
+    return SimpleUploadedFile(name, buf.getvalue(), content_type="image/jpeg")
 
 
 
@@ -241,6 +253,144 @@ class TestListingsFlow:
         assert reject.status_code == status.HTTP_200_OK
         assert reject.data["status"] == ListingStatus.REJECTED
         assert reject.data["rejection_reason"] == "Photos unclear"
+
+
+@pytest.mark.django_db
+class TestListingMediaLifecycle:
+    def _draft_with_photo(self, api_client, verified_poster, property_type):
+        data = _create_draft(api_client, verified_poster, property_type)
+        uploaded = api_client.post(
+            reverse("poster-listings-photos", kwargs={"listing_id": data["id"]}),
+            {"image": _png("private-name.png")},
+            format="multipart",
+        )
+        assert uploaded.status_code == status.HTTP_201_CREATED, uploaded.data
+        return data["id"], uploaded.data
+
+    def test_private_preview_and_public_derivative_follow_listing_state(
+        self, api_client, verified_poster, property_type, staff
+    ):
+        listing_id, uploaded = self._draft_with_photo(
+            api_client, verified_poster, property_type
+        )
+        photo = ListingPhoto.objects.get(listing_id=listing_id)
+        assert uploaded["url"].endswith("/preview/")
+        assert "private-name" not in photo.quarantine_image.name
+        assert photo.normalized_image.name.endswith(".jpg")
+        assert not photo.published_image
+
+        api_client.credentials()
+        anonymous_preview = api_client.get(uploaded["url"])
+        assert anonymous_preview.status_code == status.HTTP_401_UNAUTHORIZED
+        assert api_client.get(f"/media/{photo.quarantine_image.name}").status_code == 404
+
+        other = User.objects.create_user(
+            email="other-poster@example.com",
+            password="StrongPass123!",
+            role=Role.POSTER,
+            poster_type="landlord",
+        )
+        _auth_as(api_client, other)
+        assert api_client.get(uploaded["url"]).status_code == status.HTTP_404_NOT_FOUND
+
+        _auth_as(api_client, verified_poster)
+        owner_preview = api_client.get(uploaded["url"])
+        assert owner_preview.status_code == status.HTTP_200_OK
+        assert owner_preview["Cache-Control"] == "private, no-store"
+        assert owner_preview["X-Content-Type-Options"] == "nosniff"
+
+        assert api_client.post(
+            reverse("poster-listings-submit", kwargs={"listing_id": listing_id})
+        ).status_code == status.HTTP_200_OK
+        _auth_as(api_client, staff)
+        assert api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            APPROVE_PAYLOAD,
+            format="json",
+        ).status_code == status.HTTP_200_OK
+        photo.refresh_from_db()
+        assert photo.published_image
+
+        api_client.credentials()
+        public = api_client.get(reverse("public-listings-detail", kwargs={"listing_id": listing_id}))
+        assert public.status_code == status.HTTP_200_OK
+        public_url = public.data["photos"][0]["url"]
+        assert "/api/v1/listings/" in public_url
+        released = api_client.get(public_url)
+        assert released.status_code == status.HTTP_200_OK
+        assert released["Cache-Control"] == "private, no-store"
+
+        _auth_as(api_client, verified_poster)
+        archived = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"status": ListingStatus.ARCHIVED},
+            format="json",
+        )
+        assert archived.status_code == status.HTTP_200_OK
+        assert api_client.get(public_url).status_code == status.HTTP_404_NOT_FOUND
+        photo.refresh_from_db()
+        assert not photo.published_image
+        assert photo.normalized_image
+
+        restored = api_client.patch(
+            reverse("poster-listings-detail", kwargs={"listing_id": listing_id}),
+            {"status": ListingStatus.PUBLISHED},
+            format="json",
+        )
+        assert restored.status_code == status.HTTP_200_OK
+        photo.refresh_from_db()
+        assert photo.published_image
+        assert api_client.get(public_url).status_code == status.HTTP_200_OK
+
+    def test_upload_strips_metadata_and_applies_orientation(
+        self, api_client, verified_poster, property_type
+    ):
+        data = _create_draft(api_client, verified_poster, property_type)
+        uploaded = api_client.post(
+            reverse("poster-listings-photos", kwargs={"listing_id": data["id"]}),
+            {"image": _oriented_jpeg()},
+            format="multipart",
+        )
+        assert uploaded.status_code == status.HTTP_201_CREATED, uploaded.data
+        photo = ListingPhoto.objects.get(listing_id=data["id"])
+        photo.normalized_image.open("rb")
+        try:
+            with Image.open(photo.normalized_image) as normalized:
+                assert normalized.format == "JPEG"
+                assert normalized.size == (20, 12)
+                assert not normalized.getexif()
+        finally:
+            photo.normalized_image.close()
+
+    def test_legacy_reconciliation_is_dry_run_first(
+        self, api_client, verified_poster, property_type, capsys
+    ):
+        data = _create_draft(api_client, verified_poster, property_type)
+        listing = Listing.objects.get(pk=data["id"])
+        listing.status = ListingStatus.PUBLISHED
+        listing.save(update_fields=["status"])
+        legacy = ListingPhoto(listing=listing, sort_order=0)
+        legacy.image.save("legacy.png", _png("legacy.png"), save=True)
+
+        call_command("reconcile_listing_media")
+        legacy.refresh_from_db()
+        assert not legacy.quarantine_image
+        assert not legacy.normalized_image
+        assert "dry-run" in capsys.readouterr().out
+
+        call_command("reconcile_listing_media", "--apply")
+        legacy.refresh_from_db()
+        assert legacy.image  # The copy-only migration retains rollback material.
+        assert legacy.quarantine_image
+        assert legacy.normalized_image
+        assert legacy.published_image
+
+        call_command("reconcile_listing_media", "--apply", "--rollback")
+        legacy.refresh_from_db()
+        assert legacy.image
+        assert not legacy.quarantine_image
+        assert not legacy.normalized_image
+        assert not legacy.published_image
 
     def test_obfuscated_contact_requires_audited_override(
         self, api_client, verified_poster, property_type, staff

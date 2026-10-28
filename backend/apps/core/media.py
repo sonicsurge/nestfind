@@ -155,3 +155,15 @@ def private_file_response(file_field, *, content_type: str = "application/octet-
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Security-Policy"] = "sandbox; default-src 'none'"
     return response
+
+
+def safe_image_response(file_field) -> FileResponse:
+    """Stream an image after the caller has performed its object-level check."""
+    response = FileResponse(file_field.open("rb"), content_type="image/jpeg")
+    # Both authenticated previews and public derivatives are state-bound URLs.
+    # Do not let an intermediary continue serving a photo after revocation.
+    response["Cache-Control"] = "private, no-store"
+    response["Pragma"] = "no-cache"
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Content-Security-Policy"] = "sandbox; default-src 'none'"
+    return response

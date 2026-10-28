@@ -4,9 +4,23 @@ from django.conf import settings
 from django.db import models
 from django.utils.text import slugify
 
+from apps.verification.storage import private_media_storage
+
 
 def listing_photo_upload_to(instance, filename):
     return f"listings/{instance.listing_id}/{uuid.uuid4().hex}_{filename}"
+
+
+def listing_photo_quarantine_upload_to(instance, filename):
+    return f"listing-media/{instance.listing_id}/quarantine/{uuid.uuid4().hex}.upload"
+
+
+def listing_photo_normalized_upload_to(instance, filename):
+    return f"listing-media/{instance.listing_id}/normalized/{uuid.uuid4().hex}.jpg"
+
+
+def listing_photo_published_upload_to(instance, filename):
+    return f"listing-media/{instance.listing_id}/published/{uuid.uuid4().hex}.jpg"
 
 
 class PropertyType(models.Model):
@@ -253,7 +267,24 @@ class ListingPhoto(models.Model):
         on_delete=models.CASCADE,
         related_name="photos",
     )
-    image = models.ImageField(upload_to=listing_photo_upload_to)
+    # Kept temporarily as an unserved legacy source for the explicit migration
+    # command. New rows never write it; PR-9.11 owns later disposal.
+    image = models.ImageField(upload_to=listing_photo_upload_to, blank=True)
+    quarantine_image = models.FileField(
+        upload_to=listing_photo_quarantine_upload_to,
+        storage=private_media_storage,
+        blank=True,
+    )
+    normalized_image = models.ImageField(
+        upload_to=listing_photo_normalized_upload_to,
+        storage=private_media_storage,
+        blank=True,
+    )
+    published_image = models.ImageField(
+        upload_to=listing_photo_published_upload_to,
+        storage=private_media_storage,
+        blank=True,
+    )
     sort_order = models.PositiveSmallIntegerField(default=0)
     uploaded_at = models.DateTimeField(auto_now_add=True)
 

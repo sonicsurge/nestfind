@@ -4,6 +4,7 @@ from apps.listings.views import (
     PosterListingCancelEditView,
     PosterListingDetailView,
     PosterListingListCreateView,
+    PosterListingPhotoPreviewView,
     PosterListingPhotoView,
     PosterListingSubmitView,
 )
@@ -19,6 +20,11 @@ urlpatterns = [
         "<uuid:listing_id>/photos/",
         PosterListingPhotoView.as_view(),
         name="poster-listings-photos",
+    ),
+    path(
+        "<uuid:listing_id>/photos/<uuid:photo_id>/preview/",
+        PosterListingPhotoPreviewView.as_view(),
+        name="poster-listing-photo-preview",
     ),
     path(
         "<uuid:listing_id>/submit/",

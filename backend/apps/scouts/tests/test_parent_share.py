@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, User
+from apps.core.media import normalize_public_image
 from apps.listings.models import (
     Listing,
     ListingPhoto,
@@ -18,6 +19,7 @@ from apps.listings.models import (
     PropertyType,
     VerificationBadge,
 )
+from apps.listings.services import publish_listing_media
 from apps.scouts.models import ScoutBrief, ScoutStage
 
 
@@ -282,9 +284,14 @@ class TestParentShare:
             verification_badge=VerificationBadge.VERIFIED_POSTER,
             status=ListingStatus.PUBLISHED,
         )
+        source = _png()
         ListingPhoto.objects.create(
-            listing=listing, image=_png(), sort_order=0
+            listing=listing,
+            quarantine_image=source,
+            normalized_image=normalize_public_image(source),
+            sort_order=0,
         )
+        publish_listing_media(listing)
 
         _auth_as(api_client, seeker)
         created = api_client.post(
@@ -304,6 +311,7 @@ class TestParentShare:
         assert created.status_code == status.HTTP_201_CREATED
         assert created.data["linked_listing"]["title"] == "[Seed] Shared cover loft"
         assert created.data["linked_listing"]["cover_url"]
+        assert "/api/v1/listings/" in created.data["linked_listing"]["cover_url"]
         assert "listing_id" in (created.data["must_haves"] or {})
 
         brief_id = created.data["id"]
