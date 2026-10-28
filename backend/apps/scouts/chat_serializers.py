@@ -1,11 +1,11 @@
 from rest_framework import serializers
 
-from apps.scouts.models import ChatMessage, ChatMessageKind
+from apps.scouts.models import ChatMessage, ChatMessageKind, ChatQuoteSourceType
 
 
 class ChatMessageSerializer(serializers.ModelSerializer):
     sender_email = serializers.EmailField(source="sender.email", read_only=True)
-    reply_to = serializers.SerializerMethodField()
+    quote = serializers.SerializerMethodField()
     has_attachment = serializers.SerializerMethodField()
 
     class Meta:
@@ -16,7 +16,7 @@ class ChatMessageSerializer(serializers.ModelSerializer):
             "body",
             "sender",
             "sender_email",
-            "reply_to",
+            "quote",
             "has_attachment",
             "lat",
             "lng",
@@ -28,23 +28,35 @@ class ChatMessageSerializer(serializers.ModelSerializer):
     def get_has_attachment(self, obj: ChatMessage) -> bool:
         return bool(obj.attachment)
 
-    def get_reply_to(self, obj: ChatMessage) -> dict | None:
+    def get_quote(self, obj: ChatMessage) -> dict | None:
         parent = obj.reply_to
         if parent is not None:
             return {
-                "id": str(parent.id),
+                "source_type": ChatQuoteSourceType.CHAT_MESSAGE,
+                "state": "available",
                 "body": parent.body,
-                "sender_email": parent.sender.email if parent.sender_id else None,
+                "actor_email": parent.sender.email if parent.sender_id else None,
                 "kind": parent.kind,
             }
-        quote_body = (obj.quote_body or "").strip()
-        if not quote_body:
+        stage_log = obj.quoted_stage_log
+        if stage_log is not None:
+            return {
+                "source_type": ChatQuoteSourceType.STAGE_LOG,
+                "state": "available",
+                "body": stage_log.notes,
+                "actor_email": (
+                    stage_log.updated_by.email if stage_log.updated_by_id else None
+                ),
+                "kind": "stage_update",
+            }
+        if not obj.quote_source_type:
             return None
         return {
-            "id": "",
-            "body": quote_body,
-            "sender_email": (obj.quote_from or "").strip() or None,
-            "kind": ChatMessageKind.TEXT,
+            "source_type": obj.quote_source_type,
+            "state": "unavailable",
+            "body": "",
+            "actor_email": None,
+            "kind": "",
         }
 
 
@@ -55,11 +67,10 @@ class ChatTextCreateSerializer(serializers.Serializer):
         required=False,
     )
     body = serializers.CharField(required=False, allow_blank=True, default="")
-    reply_to = serializers.UUIDField(required=False, allow_null=True)
-    quote_body = serializers.CharField(required=False, allow_blank=True, default="")
-    quote_from = serializers.CharField(
-        required=False, allow_blank=True, default="", max_length=254
+    quote_source_type = serializers.ChoiceField(
+        choices=ChatQuoteSourceType.choices, required=False, allow_blank=True, default=""
     )
+    quote_source_id = serializers.UUIDField(required=False, allow_null=True)
     lat = serializers.DecimalField(
         max_digits=9, decimal_places=6, required=False, allow_null=True
     )
@@ -70,15 +81,34 @@ class ChatTextCreateSerializer(serializers.Serializer):
         required=False, allow_blank=True, default=""
     )
 
+    def validate(self, attrs):
+        retired = {"reply_to", "quote_body", "quote_from"}.intersection(
+            self.initial_data.keys()
+        )
+        if retired:
+            raise serializers.ValidationError(
+                "Use quote_source_type and quote_source_id for an attributed quote."
+            )
+        return attrs
+
 
 class ChatAttachmentCreateSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(
         choices=[ChatMessageKind.IMAGE, ChatMessageKind.FILE]
     )
     body = serializers.CharField(required=False, allow_blank=True, default="")
-    reply_to = serializers.UUIDField(required=False, allow_null=True)
-    quote_body = serializers.CharField(required=False, allow_blank=True, default="")
-    quote_from = serializers.CharField(
-        required=False, allow_blank=True, default="", max_length=254
+    quote_source_type = serializers.ChoiceField(
+        choices=ChatQuoteSourceType.choices, required=False, allow_blank=True, default=""
     )
+    quote_source_id = serializers.UUIDField(required=False, allow_null=True)
     file = serializers.FileField()
+
+    def validate(self, attrs):
+        retired = {"reply_to", "quote_body", "quote_from"}.intersection(
+            self.initial_data.keys()
+        )
+        if retired:
+            raise serializers.ValidationError(
+                "Use quote_source_type and quote_source_id for an attributed quote."
+            )
+        return attrs

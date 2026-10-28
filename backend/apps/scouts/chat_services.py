@@ -14,8 +14,10 @@ from apps.core.media import (
 from apps.scouts.models import (
     ChatMessage,
     ChatMessageKind,
+    ChatQuoteSourceType,
     ChatThread,
     ScoutBrief,
+    ScoutStageLog,
 )
 
 CHAT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -50,7 +52,13 @@ def get_or_create_thread(brief: ScoutBrief) -> ChatThread:
 
 
 def list_messages(thread: ChatThread, *, after_id=None, limit: int = 100):
-    qs = thread.messages.select_related("sender", "reply_to", "reply_to__sender")
+    qs = thread.messages.select_related(
+        "sender",
+        "reply_to",
+        "reply_to__sender",
+        "quoted_stage_log",
+        "quoted_stage_log__updated_by",
+    )
     if after_id:
         try:
             anchor = thread.messages.get(pk=after_id)
@@ -60,14 +68,42 @@ def list_messages(thread: ChatThread, *, after_id=None, limit: int = 100):
     return qs.order_by("created_at")[:limit]
 
 
-def _validate_reply(thread: ChatThread, reply_to_id) -> ChatMessage | None:
-    if not reply_to_id:
-        return None
-    try:
-        msg = thread.messages.get(pk=reply_to_id)
-    except ChatMessage.DoesNotExist as exc:
-        raise ValidationError("reply_to must be a message on this thread.") from exc
-    return msg
+def _resolve_quote_source(
+    thread: ChatThread, *, source_type: str = "", source_id=None
+) -> dict:
+    """Resolve a quote without revealing whether an inaccessible ID exists."""
+    if not source_type and not source_id:
+        return {
+            "quote_source_type": "",
+            "reply_to": None,
+            "quoted_stage_log": None,
+        }
+    if not source_type or not source_id:
+        raise ValidationError("quote_source_type and quote_source_id are required together.")
+
+    if source_type == ChatQuoteSourceType.CHAT_MESSAGE:
+        try:
+            reply_to = thread.messages.get(pk=source_id)
+        except ChatMessage.DoesNotExist as exc:
+            raise ValidationError("quote source is not accessible in this brief.") from exc
+        return {
+            "quote_source_type": ChatQuoteSourceType.CHAT_MESSAGE,
+            "reply_to": reply_to,
+            "quoted_stage_log": None,
+        }
+
+    if source_type == ChatQuoteSourceType.STAGE_LOG:
+        try:
+            stage_log = ScoutStageLog.objects.get(pk=source_id, brief_id=thread.brief_id)
+        except ScoutStageLog.DoesNotExist as exc:
+            raise ValidationError("quote source is not accessible in this brief.") from exc
+        return {
+            "quote_source_type": ChatQuoteSourceType.STAGE_LOG,
+            "reply_to": None,
+            "quoted_stage_log": stage_log,
+        }
+
+    raise ValidationError("Unsupported quote source type.")
 
 
 def post_text_message(
@@ -75,22 +111,21 @@ def post_text_message(
     thread: ChatThread,
     sender,
     body: str,
-    reply_to_id=None,
-    quote_body: str = "",
-    quote_from: str = "",
+    quote_source_type: str = "",
+    quote_source_id=None,
 ) -> ChatMessage:
     text = (body or "").strip()
     if not text:
         raise ValidationError("Message body is required.")
-    reply = _validate_reply(thread, reply_to_id)
+    quote_source = _resolve_quote_source(
+        thread, source_type=quote_source_type, source_id=quote_source_id
+    )
     return ChatMessage.objects.create(
         thread=thread,
         sender=sender,
         kind=ChatMessageKind.TEXT,
         body=text,
-        reply_to=reply,
-        quote_body=(quote_body or "").strip() if reply is None else "",
-        quote_from=(quote_from or "").strip() if reply is None else "",
+        **quote_source,
     )
 
 
@@ -101,13 +136,14 @@ def post_location_message(
     lat,
     lng,
     label: str = "",
-    reply_to_id=None,
-    quote_body: str = "",
-    quote_from: str = "",
+    quote_source_type: str = "",
+    quote_source_id=None,
 ) -> ChatMessage:
     if lat is None or lng is None:
         raise ValidationError("lat and lng are required for location messages.")
-    reply = _validate_reply(thread, reply_to_id)
+    quote_source = _resolve_quote_source(
+        thread, source_type=quote_source_type, source_id=quote_source_id
+    )
     return ChatMessage.objects.create(
         thread=thread,
         sender=sender,
@@ -116,9 +152,7 @@ def post_location_message(
         location_label=(label or "").strip(),
         lat=lat,
         lng=lng,
-        reply_to=reply,
-        quote_body=(quote_body or "").strip() if reply is None else "",
-        quote_from=(quote_from or "").strip() if reply is None else "",
+        **quote_source,
     )
 
 
@@ -129,9 +163,8 @@ def post_attachment_message(
     upload,
     kind: str,
     body: str = "",
-    reply_to_id=None,
-    quote_body: str = "",
-    quote_from: str = "",
+    quote_source_type: str = "",
+    quote_source_id=None,
 ) -> ChatMessage:
     if kind not in (ChatMessageKind.IMAGE, ChatMessageKind.FILE):
         raise ValidationError("Attachment kind must be image or file.")
@@ -146,14 +179,14 @@ def post_attachment_message(
         )
     except MediaValidationError as exc:
         raise ValidationError(str(exc)) from exc
-    reply = _validate_reply(thread, reply_to_id)
+    quote_source = _resolve_quote_source(
+        thread, source_type=quote_source_type, source_id=quote_source_id
+    )
     return ChatMessage.objects.create(
         thread=thread,
         sender=sender,
         kind=kind,
         body=(body or "").strip() or (getattr(upload, "name", "") or "attachment"),
         attachment=upload,
-        reply_to=reply,
-        quote_body=(quote_body or "").strip() if reply is None else "",
-        quote_from=(quote_from or "").strip() if reply is None else "",
+        **quote_source,
     )
