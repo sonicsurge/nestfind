@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Create encrypted, checksum-verified backup objects without retaining secrets
+# or a destination in this repository. Run only as the nestfind service user.
+set -euo pipefail
+umask 077
+
+: "${BACKEND_ENV_FILE:=/etc/nestfind/backend.env}"
+: "${BACKUP_ENV_FILE:=/etc/nestfind/backup.env}"
+
+if [[ ! -r "$BACKEND_ENV_FILE" || ! -r "$BACKUP_ENV_FILE" ]]; then
+  echo "backend and backup environment files must be readable" >&2
+  exit 1
+fi
+
+set -a
+# shellcheck disable=SC1090
+source "$BACKEND_ENV_FILE"
+# shellcheck disable=SC1090
+source "$BACKUP_ENV_FILE"
+set +a
+
+: "${DATABASE_URL:?DATABASE_URL is required}"
+: "${MEDIA_ROOT:?MEDIA_ROOT is required}"
+: "${PRIVATE_MEDIA_ROOT:?PRIVATE_MEDIA_ROOT is required}"
+: "${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT is required}"
+: "${BACKUP_DESTINATION:?BACKUP_DESTINATION is required}"
+: "${NESTFIND_BACKUP_CONFIRMED:?set NESTFIND_BACKUP_CONFIRMED=synthetic-staging}"
+
+if [[ "$NESTFIND_BACKUP_CONFIRMED" != "synthetic-staging" ]]; then
+  echo "refusing backup: explicit synthetic staging confirmation is required" >&2
+  exit 1
+fi
+
+for path in "$MEDIA_ROOT" "$PRIVATE_MEDIA_ROOT"; do
+  if [[ ! -d "$path" || "$path" == "/" ]]; then
+    echo "refusing unsafe media root: $path" >&2
+    exit 1
+  fi
+done
+
+for command in age pg_dump rclone sha256sum tar; do
+  command -v "$command" >/dev/null || {
+    echo "missing required command: $command" >&2
+    exit 1
+  }
+done
+
+workdir=$(mktemp -d)
+trap 'rm -rf -- "$workdir"' EXIT
+timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+archive="nestfind-${timestamp}"
+
+pg_dump --format=custom --no-owner --no-privileges --dbname="$DATABASE_URL" \
+  --file="$workdir/database.dump"
+tar --create --file="$workdir/public-media.tar" --directory="$MEDIA_ROOT" .
+tar --create --file="$workdir/private-media.tar" --directory="$PRIVATE_MEDIA_ROOT" .
+python /var/nestfind/backend/manage.py export_tombstone_ledger \
+  --output "$workdir/tombstone-ledger.json"
+
+(
+  cd "$workdir"
+  sha256sum database.dump public-media.tar private-media.tar tombstone-ledger.json > checksums.sha256
+  for payload in database.dump public-media.tar private-media.tar tombstone-ledger.json checksums.sha256; do
+    age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "${payload}.age" "$payload"
+    rclone copyto "${payload}.age" "${BACKUP_DESTINATION}/${archive}/${payload}.age"
+  done
+)
+
+echo "encrypted backup uploaded: ${archive}"
