@@ -32,7 +32,7 @@ def _https_origins(name: str) -> list[str]:
     return [value.rstrip("/") for value in values]
 
 
-def _production_media_root(name: str) -> Path:
+def _production_path(name: str) -> Path:
     raw = _required(name)
     path = Path(raw).resolve()
     if not path.is_absolute():
@@ -78,10 +78,16 @@ _required("PRIVACY_SUPPORT_EMAIL")
 _required("SECURITY_CACHE_URL")
 _required("TRUSTED_BFF_IPS")
 
-MEDIA_ROOT = _production_media_root("MEDIA_ROOT")
-PRIVATE_MEDIA_ROOT = _production_media_root("PRIVATE_MEDIA_ROOT")
-if MEDIA_ROOT == PRIVATE_MEDIA_ROOT or MEDIA_ROOT in PRIVATE_MEDIA_ROOT.parents or PRIVATE_MEDIA_ROOT in MEDIA_ROOT.parents:
-    raise RuntimeError("MEDIA_ROOT and PRIVATE_MEDIA_ROOT must be distinct, non-nested roots.")
+STATIC_ROOT = _production_path("STATIC_ROOT")
+MEDIA_ROOT = _production_path("MEDIA_ROOT")
+PRIVATE_MEDIA_ROOT = _production_path("PRIVATE_MEDIA_ROOT")
+_storage_roots = (STATIC_ROOT, MEDIA_ROOT, PRIVATE_MEDIA_ROOT)
+if any(
+    left == right or left in right.parents or right in left.parents
+    for index, left in enumerate(_storage_roots)
+    for right in _storage_roots[index + 1 :]
+):
+    raise RuntimeError("STATIC_ROOT, MEDIA_ROOT, and PRIVATE_MEDIA_ROOT must be distinct, non-nested roots.")
 
 SECURE_SSL_REDIRECT = True
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

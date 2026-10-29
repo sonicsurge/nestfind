@@ -1,0 +1,22 @@
+[Unit]
+Description=Nestfind Next.js BFF and frontend
+After=network-online.target nestfind-backend.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nestfind
+Group=nestfind
+UMask=0077
+WorkingDirectory=/var/nestfind/frontend
+EnvironmentFile=/etc/nestfind/frontend.env
+ExecStart=/usr/bin/npm run start -- --hostname 127.0.0.1 --port 3000
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

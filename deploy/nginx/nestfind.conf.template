@@ -1,0 +1,105 @@
+# Install as /etc/nginx/sites-available/nestfind.conf after replacing every
+# __STAGING_HOSTNAME__ value.  The backend and Next processes MUST bind only to
+# 127.0.0.1; Nginx is their only public listener.
+#
+# The TLS certificate paths below are Certbot's conventional locations. Do not
+# enable this server until a certificate for the hostname exists.
+
+upstream nestfind_next {
+    server 127.0.0.1:3000;
+    keepalive 32;
+}
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name __STAGING_HOSTNAME__;
+    server_tokens off;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name __STAGING_HOSTNAME__;
+    server_tokens off;
+
+    ssl_certificate /etc/letsencrypt/live/__STAGING_HOSTNAME__/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/__STAGING_HOSTNAME__/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_timeout 1d;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_tickets off;
+
+    client_max_body_size 6m;
+    client_body_timeout 15s;
+    client_header_timeout 15s;
+    keepalive_timeout 30s;
+    send_timeout 30s;
+
+    # Django also emits these. Keeping edge headers explicit means failures in
+    # an upstream process cannot weaken the browser-facing baseline.
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Permissions-Policy "geolocation=(self), camera=(), microphone=()" always;
+    # The public-map allowlist is deliberately limited to OpenStreetMap's
+    # public tile/embed endpoints. Exact and private locations never use them.
+    add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; connect-src 'self' https://*.tile.openstreetmap.org; frame-src https://www.openstreetmap.org" always;
+
+    location ^~ /static/ {
+        alias /var/nestfind/static/;
+        autoindex off;
+        try_files $uri =404;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        expires 7d;
+    }
+
+    # Private verification media has no public web-server route. It is only
+    # returned by the authorized Django domain action.
+    location = /media/private { return 404; }
+    location ^~ /media/private/ { return 404; }
+
+    # Only public listing media is served from disk. The trailing slash on
+    # alias is required; directory indexes and uploads are never listed.
+    location ^~ /media/ {
+        alias /var/nestfind/media/public/;
+        autoindex off;
+        try_files $uri =404;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        expires 1h;
+    }
+
+    location / {
+        proxy_pass http://nestfind_next;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP "";
+        proxy_set_header X-Forwarded-For "";
+        # Browser-supplied forwarding values are discarded. This is the sole
+        # source for the private BFF identity header consumed by Next/Django.
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Nestfind-Client-IP $remote_addr;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+}

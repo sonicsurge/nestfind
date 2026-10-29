@@ -1,0 +1,43 @@
+# Deployment templates
+
+These templates prepare a **synthetic-data staging** VPS only. They are not a
+production admission decision and are deliberately inert until an operator
+replaces the placeholders, installs certificates, provisions secret files, and
+performs the PR-10 re-audit.
+
+## Trust boundary
+
+`Nginx (public :443)` → `Next.js BFF (127.0.0.1:3000)` →
+`Gunicorn/Django (127.0.0.1:8000)`.
+
+Nginx overwrites `X-Nestfind-Client-IP` and `X-Forwarded-Proto`; the Next BFF
+forwards these restricted values to Django. Do not publish ports 3000 or 8000,
+and do not permit a second proxy to send these headers unless the design and
+`TRUSTED_BFF_IPS` have been reviewed.
+
+## Operator steps before PR-10
+
+1. Create a non-login `nestfind` service user and the `/var/nestfind` layout.
+   Make `/var/nestfind/media/private` readable only by that user; create a
+   distinct `/var/nestfind/static` root; never create a Nginx `alias` for
+   private media.
+2. Install locked backend dependencies, including Gunicorn, from
+   `backend/requirements.lock`; build the frontend with its lockfile. Copy the
+   systemd templates to `/etc/systemd/system/` without the `.template` suffix.
+3. Create `/etc/nestfind/backend.env` and `/etc/nestfind/frontend.env` from
+   `.env.production.example`, owned `root:nestfind` and mode `0640`. Keep all
+   database, Redis, and mail credentials out of the repository and shell
+   history. `API_ORIGIN` and `NESTFIND_EDGE_CLIENT_IP_HEADER` belong only in
+   the frontend file; Django settings belong in the backend file.
+4. Replace `__STAGING_HOSTNAME__` in the Nginx template, obtain the
+   certificate, run `nginx -t`, then enable the site. Bind PostgreSQL and Redis
+   to private service networks/loopback only; Nginx is the sole public app
+   listener.
+5. Start both services, run migrations and `collectstatic` as the service user,
+   then prove two Gunicorn workers use the shared Redis throttle. Do not run
+   `seed_demo` on staging. PR-10 supplies the authorized test matrix and the
+   evidence contract.
+
+The Nginx template serves `/static/` and `/media/` from distinct public roots.
+Verify the actual public-media publication rules during PR-10; a successful
+config test does not prove that an object is authorized for public delivery.
