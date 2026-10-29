@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
+from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -175,7 +176,10 @@ def create_brief(*, client, validated_data: dict) -> ScoutBrief:
     return brief
 
 
+@transaction.atomic
 def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
+    # Always decide from a locked row.  Admin requests can race across workers.
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     if brief.assigned_scout_id and brief.assigned_scout_id != scout.id:
         raise ValueError("Brief already has an assigned scout.")
     if getattr(scout, "role", None) != Role.SCOUT or not scout.is_active:
@@ -196,13 +200,15 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
             notes=f"Scout assigned: {scout.email}",
             updated_by=assigned_by,
         )
-        send_scout_assigned_email(brief)
-        send_stage_advanced_email(
-            brief, notes=f"Scout {scout.email} has been assigned."
+        transaction.on_commit(lambda: send_scout_assigned_email(brief))
+        transaction.on_commit(
+            lambda: send_stage_advanced_email(
+                brief, notes=f"Scout {scout.email} has been assigned."
+            )
         )
     else:
         brief.save(update_fields=["assigned_scout", "updated_at"])
-        send_scout_assigned_email(brief)
+        transaction.on_commit(lambda: send_scout_assigned_email(brief))
     ScoutAuditEvent.objects.create(
         brief=brief,
         actor=assigned_by,
@@ -213,6 +219,7 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
     return brief
 
 
+@transaction.atomic
 def update_brief_stage(
     brief: ScoutBrief,
     *,
@@ -221,6 +228,7 @@ def update_brief_stage(
     updated_by,
     guardian_note=_UNSET,
 ) -> ScoutBrief:
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     if brief.assigned_scout_id is None:
         raise ValueError("Brief has no assigned scout.")
     if brief.assigned_scout_id != updated_by.id and not getattr(
@@ -289,7 +297,7 @@ def update_brief_stage(
         notes=(notes or "").strip(),
         updated_by=updated_by,
     )
-    send_stage_advanced_email(brief, notes=notes or "")
+    transaction.on_commit(lambda: send_stage_advanced_email(brief, notes=notes or ""))
     ScoutAuditEvent.objects.create(
         brief=brief,
         actor=updated_by,
@@ -312,9 +320,11 @@ def update_brief_stage(
     return brief
 
 
+@transaction.atomic
 def record_viewing(
     *, brief, actor, completed: bool, evidence_note: str = ""
 ) -> ViewingRecord:
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     if actor != brief.assigned_scout and not actor.is_staff:
         raise ValueError("Only the assigned scout can record a viewing.")
     viewing = ViewingRecord.objects.create(
@@ -333,7 +343,9 @@ def record_viewing(
     return viewing
 
 
+@transaction.atomic
 def confirm_viewing(*, viewing, client) -> ViewingRecord:
+    viewing = ViewingRecord.objects.select_for_update().select_related("brief").get(pk=viewing.pk)
     if (
         viewing.brief.client_id != client.id
         or viewing.status != ViewingStatus.COMPLETED
@@ -361,9 +373,11 @@ def _require_admin_reason(*, actor, reason: str) -> str:
     return value
 
 
+@transaction.atomic
 def set_service_fee_quote(
     brief: ScoutBrief, *, amount, actor, reason: str
 ) -> ScoutBrief:
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     reason = _require_admin_reason(actor=actor, reason=reason)
     old = brief.service_fee_quoted_ksh
     brief.service_fee_quoted_ksh = amount
@@ -379,13 +393,21 @@ def set_service_fee_quote(
     return brief
 
 
+@transaction.atomic
 def set_service_fee_paid(
-    brief: ScoutBrief, *, paid: bool, actor, reason: str
+    brief: ScoutBrief, *, paid: bool, actor, reason: str, override: bool = False
 ) -> ScoutBrief:
     reason = _require_admin_reason(actor=actor, reason=reason)
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     confirmed = ViewingRecord.objects.filter(
         brief=brief, status=ViewingStatus.COMPLETED, client_confirmed_at__isnull=False
     ).exists()
+    if paid and not confirmed:
+        if not override or len(reason) < 20:
+            raise ValueError(
+                "A client-confirmed completed viewing is required before recording payment; "
+                "a detailed 20-character admin override is required otherwise."
+            )
     old = brief.service_fee_paid
     brief.service_fee_paid = paid
     brief.save(update_fields=["service_fee_paid", "updated_at"])
@@ -394,16 +416,22 @@ def set_service_fee_paid(
         actor=actor,
         action="service_fee_paid",
         old_value={"paid": old},
-        new_value={"paid": paid, "client_confirmed_viewing": confirmed},
+        new_value={
+            "paid": paid,
+            "client_confirmed_viewing": confirmed,
+            "admin_override": bool(paid and not confirmed),
+        },
         reason=reason,
     )
     return brief
 
 
+@transaction.atomic
 def set_lease_confirmed(
     brief: ScoutBrief, *, confirmed: bool, actor, reason: str = ""
 ) -> ScoutBrief:
     reason = _require_admin_reason(actor=actor, reason=reason)
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     old = brief.lease_confirmed
     brief.lease_confirmed = confirmed
     brief.save(update_fields=["lease_confirmed", "updated_at"])
@@ -418,10 +446,12 @@ def set_lease_confirmed(
     return brief
 
 
+@transaction.atomic
 def update_commission(
     brief: ScoutBrief, *, actor, amount=_UNSET, paid=_UNSET, reason: str = ""
 ) -> ScoutBrief:
     reason = _require_admin_reason(actor=actor, reason=reason)
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     if (amount is not _UNSET or paid is not _UNSET) and not brief.lease_confirmed:
         raise ValueError("Confirm the lease before recording commission.")
     next_amount = brief.commission_amount_ksh if amount is _UNSET else amount

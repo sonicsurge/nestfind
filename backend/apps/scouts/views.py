@@ -326,6 +326,7 @@ class AdminBriefPatchView(APIView):
                         paid=data["service_fee_paid"],
                         actor=request.user,
                         reason=data.get("reason", ""),
+                        override=data.get("viewing_override", False),
                     )
                 if "lease_confirmed" in data:
                     set_lease_confirmed(

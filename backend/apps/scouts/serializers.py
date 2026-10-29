@@ -170,6 +170,7 @@ class AdminBriefPatchSerializer(serializers.Serializer):
         min_value=0, required=False, allow_null=True
     )
     commission_paid = serializers.BooleanField(required=False)
+    viewing_override = serializers.BooleanField(required=False, default=False)
     reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
     def validate(self, attrs):

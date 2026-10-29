@@ -59,7 +59,9 @@ function AdminReportsBody() {
   async function onResolve(id: string, status: Exclude<ReportStatus, "open">) {
     const reason = (reasons[id] ?? "").trim();
     if (reason.length < 10) {
-      setError("Give a reason of at least 10 characters before enforcing a report.");
+      setError(
+        "Give a reason of at least 10 characters before enforcing a report.",
+      );
       return;
     }
     setError(null);
@@ -81,104 +83,116 @@ function AdminReportsBody() {
         onLogout={() => void onLogout()}
         showBrandBar={false}
       >
-      <AdminNav />
-      <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
-        Open listing reports from seekers. Record a reason before warning, taking down, or dismissing a report.
-      </p>
-      {user ? (
-        <p className="mt-4 font-[family-name:var(--font-sans)] text-sm">
-          Signed in as <strong>{user.email}</strong>
+        <AdminNav />
+        <p className="mt-3 font-[family-name:var(--font-sans)] text-[var(--muted)]">
+          Open listing reports from seekers. Record a reason before warning,
+          taking down, or dismissing a report.
         </p>
-      ) : null}
-      {error ? (
-        <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
-          {error}
-        </p>
-      ) : null}
-      {message ? (
-        <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]">
-          {message}
-        </p>
-      ) : null}
+        {user ? (
+          <p className="mt-4 font-[family-name:var(--font-sans)] text-sm">
+            Signed in as <strong>{user.email}</strong>
+          </p>
+        ) : null}
+        {error ? (
+          <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-red-700">
+            {error}
+          </p>
+        ) : null}
+        {message ? (
+          <p className="mt-6 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]">
+            {message}
+          </p>
+        ) : null}
 
-      <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
-        Open reports
-      </h2>
-      {reports.length === 0 ? (
-        <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
-          No open reports.
-        </p>
-      ) : (
-        <ul className="mt-4 space-y-4 font-[family-name:var(--font-sans)] text-sm">
-          {reports.map((report) => (
-            <li
-              key={report.id}
-              className="rounded border border-[var(--muted)]/25 px-4 py-3"
-            >
-              <p>
-                <strong>{report.listing_title ?? report.listing_id}</strong>
-              </p>
-              <p className="mt-1 text-[var(--muted)]">
-                {reasonLabel(report.reason)} · reported by{" "}
-                {report.reporter_email ?? report.reporter_id}
-              </p>
-              {report.details ? (
-                <p className="mt-2">{report.details}</p>
-              ) : null}
-              <label className="mt-3 flex max-w-xl flex-col gap-1 text-xs text-[var(--muted)]">
-                Enforcement reason
-                <textarea
-                  required
-                  minLength={10}
-                  value={reasons[report.id] ?? ""}
-                  onChange={(event) =>
-                    setReasons((previous) => ({
-                      ...previous,
-                      [report.id]: event.target.value,
-                    }))
-                  }
-                  className="min-h-20 rounded border border-[var(--muted)]/30 bg-transparent px-2 py-1 text-sm text-[var(--foreground)]"
-                />
-              </label>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void onResolve(report.id, "warned")}
-                  className="rounded bg-[var(--accent)] px-3 py-1 text-white"
-                >
-                  Warn poster
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void onResolve(report.id, "taken_down")}
-                  className="rounded bg-red-700 px-3 py-1 text-white"
-                >
-                  Take down listing
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void onResolve(report.id, "dismissed")}
-                  className="rounded border border-[var(--muted)]/40 px-3 py-1"
-                >
-                  Dismiss
-                </button>
-                <Link
-                  href={`/listings/${report.listing_id}`}
-                  className="rounded border border-[var(--accent)] px-3 py-1 text-[var(--accent)]"
-                >
-                  View listing
-                </Link>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Link
-        href="/"
-        className="mt-10 inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-      >
-        Browse house listings by myself
-      </Link>
+        <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
+          Open reports
+        </h2>
+        {reports.length === 0 ? (
+          <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+            No open reports.
+          </p>
+        ) : (
+          <ul className="mt-4 space-y-4 font-[family-name:var(--font-sans)] text-sm">
+            {reports.map((report) => (
+              <li
+                key={report.id}
+                className="rounded border border-[var(--muted)]/25 px-4 py-3"
+              >
+                <p>
+                  <strong>{report.listing_title ?? report.listing_id}</strong>
+                </p>
+                <p className="mt-1 text-[var(--muted)]">
+                  {reasonLabel(report.reason)} · reported by{" "}
+                  {report.reporter_email ?? report.reporter_id}
+                </p>
+                {report.details ? (
+                  <p className="mt-2">{report.details}</p>
+                ) : null}
+                {report.prior_enforcement.length > 0 ? (
+                  <p className="mt-2 text-xs text-[var(--muted)]">
+                    Prior poster enforcement (review context only):{" "}
+                    {report.prior_enforcement
+                      .map(
+                        (event) =>
+                          `${event.action.replace("_", " ")} · ${new Date(event.created_at).toLocaleDateString()}`,
+                      )
+                      .join("; ")}
+                  </p>
+                ) : null}
+                <label className="mt-3 flex max-w-xl flex-col gap-1 text-xs text-[var(--muted)]">
+                  Enforcement reason
+                  <textarea
+                    required
+                    minLength={10}
+                    value={reasons[report.id] ?? ""}
+                    onChange={(event) =>
+                      setReasons((previous) => ({
+                        ...previous,
+                        [report.id]: event.target.value,
+                      }))
+                    }
+                    className="min-h-20 rounded border border-[var(--muted)]/30 bg-transparent px-2 py-1 text-sm text-[var(--foreground)]"
+                  />
+                </label>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void onResolve(report.id, "warned")}
+                    className="rounded bg-[var(--accent)] px-3 py-1 text-white"
+                  >
+                    Warn poster
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onResolve(report.id, "taken_down")}
+                    className="rounded bg-red-700 px-3 py-1 text-white"
+                  >
+                    Take down listing
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onResolve(report.id, "dismissed")}
+                    className="rounded border border-[var(--muted)]/40 px-3 py-1"
+                  >
+                    Dismiss
+                  </button>
+                  <Link
+                    href={`/listings/${report.listing_id}`}
+                    className="rounded border border-[var(--accent)] px-3 py-1 text-[var(--accent)]"
+                  >
+                    View listing
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Link
+          href="/"
+          className="mt-10 inline-flex items-center rounded border border-[var(--accent)] px-3.5 py-1.5 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)] transition hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
+          Browse house listings by myself
+        </Link>
       </DashboardChrome>
     </div>
   );

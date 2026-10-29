@@ -131,7 +131,9 @@ export async function createSeekerBrief(input: {
   return body as unknown as ScoutBrief;
 }
 
-export async function listScoutBriefs(stage?: ScoutStage): Promise<ScoutBrief[]> {
+export async function listScoutBriefs(
+  stage?: ScoutStage,
+): Promise<ScoutBrief[]> {
   const qs = stage ? `?stage=${encodeURIComponent(stage)}` : "";
   const res = await fetch(apiUrl(`/api/v1/scout/briefs/${qs}`), {
     headers: authHeaders(false),
@@ -219,6 +221,7 @@ export async function patchAdminBrief(
   input: {
     service_fee_quoted_ksh?: number | null;
     service_fee_paid?: boolean;
+    viewing_override?: boolean;
     lease_confirmed?: boolean;
     commission_amount_ksh?: number | null;
     commission_paid?: boolean;

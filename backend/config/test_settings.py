@@ -46,6 +46,7 @@ os.environ["EMAIL_BACKEND"] = "django.core.mail.backends.locmem.EmailBackend"
 os.environ["SECURITY_CACHE_URL"] = ""
 os.environ["CORS_ORIGINS"] = "http://testserver"
 os.environ["FRONTEND_URL"] = "http://testserver"
+os.environ["PRIVACY_SUPPORT_EMAIL"] = "privacy-test@invalid.nestfind"
 os.environ["ALLOWED_HOSTS"] = "testserver,localhost,127.0.0.1"
 os.environ["DEBUG"] = "false"
 

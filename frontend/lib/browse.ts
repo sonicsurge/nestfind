@@ -35,7 +35,8 @@ export type ListingContact = {
 };
 
 export type ReportReason = "pay_before_viewing" | "fake_listing" | "other";
-export type ReportStatus = "open" | "warned" | "taken_down" | "dismissed" | "restored";
+export type ReportStatus =
+  "open" | "warned" | "taken_down" | "dismissed" | "restored";
 
 export type ListingReport = {
   id: string;
@@ -48,6 +49,10 @@ export type ListingReport = {
   status: ReportStatus;
   resolved_by_id: string | null;
   created_at: string;
+  prior_enforcement: Array<{
+    action: "warned" | "taken_down";
+    created_at: string;
+  }>;
 };
 
 type ApiErrorBody = {

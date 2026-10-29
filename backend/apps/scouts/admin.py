@@ -1,6 +1,19 @@
 from django.contrib import admin
 
-from apps.scouts.models import ScoutBrief, ScoutStageLog
+from apps.scouts.models import ScoutAuditEvent, ScoutBrief, ScoutStageLog, ViewingRecord
+
+
+class ReadOnlyAdmin(admin.ModelAdmin):
+    """Operational history is reviewed here; domain actions live in the admin API."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class ScoutStageLogInline(admin.TabularInline):
@@ -11,7 +24,7 @@ class ScoutStageLogInline(admin.TabularInline):
 
 
 @admin.register(ScoutBrief)
-class ScoutBriefAdmin(admin.ModelAdmin):
+class ScoutBriefAdmin(ReadOnlyAdmin):
     list_display = (
         "id",
         "client",
@@ -44,8 +57,25 @@ class ScoutBriefAdmin(admin.ModelAdmin):
 
 
 @admin.register(ScoutStageLog)
-class ScoutStageLogAdmin(admin.ModelAdmin):
+class ScoutStageLogAdmin(ReadOnlyAdmin):
     list_display = ("id", "brief", "stage", "updated_by", "created_at")
     list_filter = ("stage",)
     search_fields = ("brief__id", "notes", "updated_by__email")
-    readonly_fields = ("id", "created_at")
+    readonly_fields = ("id", "brief", "stage", "notes", "updated_by", "created_at")
+
+
+@admin.register(ViewingRecord)
+class ViewingRecordAdmin(ReadOnlyAdmin):
+    list_display = ("id", "brief", "status", "completed_at", "client_confirmed_at", "created_at")
+    search_fields = ("brief__id", "completed_by__email", "client_confirmed_by__email")
+    readonly_fields = (
+        "id", "brief", "status", "completed_at", "completed_by", "client_confirmed_at",
+        "client_confirmed_by", "evidence_note", "created_at",
+    )
+
+
+@admin.register(ScoutAuditEvent)
+class ScoutAuditEventAdmin(ReadOnlyAdmin):
+    list_display = ("id", "brief", "action", "actor", "created_at")
+    search_fields = ("brief__id", "actor__email", "action")
+    readonly_fields = ("id", "brief", "actor", "action", "old_value", "new_value", "reason", "created_at")

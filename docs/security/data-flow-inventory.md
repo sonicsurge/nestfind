@@ -2,11 +2,11 @@
 
 Owner: Nestfind privacy support owner. Review this inventory whenever a sensitive field, storage backend, or third-party provider changes.
 
-- Accounts and session cookies: PostgreSQL plus host-only BFF cookies; password resets use one-time Django tokens.
-- Verification documents, chat attachments, and listing working media: private storage; staff-only authenticated access; lifecycle expiry/erasure controls apply.
+- Accounts and session cookies: PostgreSQL plus host-only BFF cookies; browser session/local storage holds only the short-lived client state required by the BFF. Password resets use one-time Django tokens; reset query credentials and guardian capability paths are no-store/no-referrer and redacted from configured request/error logs.
+- Verification documents, chat attachments, and listing working media: private storage; verification reviewers and authorised staff only; lifecycle expiry/erasure controls apply. Verification media is retained for 90 days after final decision; deleted chat/listing media for 30 days.
 - Published listing derivatives: normalized metadata-free images only, served while publication is active.
-- Briefs and guardian shares: capability hash/prefix, expiry, and a narrow guardian-safe projection; never raw capability storage, contact, payment, chat, or internal notes.
-- Locations: public coarsened pins; exact pins require an active viewing grant. OpenStreetMap tiles and Nominatim search receive only user-entered public search terms and approved precision.
-- Operational events: moderation, access, lifecycle, and financial events retain only the fields required for operation and are subject to documented retention.
+- Briefs, private chat, and guardian shares: guardian capability hash/prefix, expiry, and a narrow guardian-safe projection; never raw capability storage, contact, payment, chat, or internal notes. Private chat locations stay inside Nestfind and are rendered as text.
+- Locations: public coarsened pins only may use OpenStreetMap tiles/embed and the browser sends no referrer. Exact pins require an active viewing grant and never render an external map. Nestfind does not use Nominatim for private chat or exact-location flows.
+- Operational events: moderation, access, lifecycle, and financial events retain only fields required for operation. Audit events retain for two years; backups expire within 30 days. Password-confirmed authenticated erasure uses `/api/v1/auth/erasure/`, anonymised tombstones, and expiry-dated legal holds.
 
-The public privacy notice is engineering documentation, not legal certification. Production support contact is `PRIVACY_SUPPORT_EMAIL` / `NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL`.
+The public privacy notice is engineering documentation, not legal certification. Production requires accountable `PRIVACY_SUPPORT_EMAIL` and `NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL`; development explicitly uses `privacy@nestfind.local` when the backend address is omitted.

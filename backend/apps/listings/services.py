@@ -374,18 +374,23 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
         raise ValueError("An enforcement reason of at least 10 characters is required.")
     with transaction.atomic():
         report = Report.objects.select_for_update().select_related("listing").get(pk=report.pk)
+        # Reports against the same listing must serialize so a take-down and a
+        # restore cannot publish/revoke media out of order.
+        listing = Listing.objects.select_for_update().get(pk=report.listing_id)
         if report.status != ReportStatus.OPEN and status != ReportStatus.RESTORED:
             raise ValueError("This report has already been resolved.")
         if status == ReportStatus.TAKEN_DOWN:
-            revoke_listing_media(report.listing)
-            report.listing.status = ListingStatus.ARCHIVED
-            report.listing.save(update_fields=["status", "updated_at"])
+            if listing.status != ListingStatus.PUBLISHED:
+                raise ValueError("Only a published listing can be taken down.")
+            revoke_listing_media(listing)
+            listing.status = ListingStatus.ARCHIVED
+            listing.save(update_fields=["status", "updated_at"])
         if status == ReportStatus.RESTORED:
-            if report.listing.status != ListingStatus.ARCHIVED:
+            if report.status != ReportStatus.TAKEN_DOWN or listing.status != ListingStatus.ARCHIVED:
                 raise ValueError("Only an archived listing can be restored.")
-            report.listing.status = ListingStatus.PUBLISHED
-            publish_listing_media(report.listing)
-            report.listing.save(update_fields=["status", "updated_at"])
+            listing.status = ListingStatus.PUBLISHED
+            publish_listing_media(listing)
+            listing.save(update_fields=["status", "updated_at"])
         report.status = status
         report.resolved_by = reviewer
         report.save(update_fields=["status", "resolved_by"])
@@ -684,8 +689,8 @@ def fuzz_coordinates(lat: Decimal, lng: Decimal) -> tuple[Decimal, Decimal]:
 def public_pin_payload(listing: Listing, viewer) -> dict:
     """
     Public map payload. Exact coords only when exact_pin_allowed passes.
-    Poster/staff always unlock; seekers with viewing_scheduled_at get exact;
-    others get fuzzed approximate pins.
+    Poster/staff and active grant holders unlock; all other viewers get a
+    fuzzed approximate pin.
     """
     if listing.lat is None or listing.lng is None:
         return {"lat": None, "lng": None, "pin_precision": "none"}

@@ -9,8 +9,22 @@ from apps.listings.models import (
     ListingStatus,
     PropertyType,
     Report,
+    ReportEnforcementEvent,
 )
 from apps.listings.services import reject_listing
+
+
+class ReadOnlyAdmin(admin.ModelAdmin):
+    """Events and reports are reviewed in Django Admin, never mutated there."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class ListingPhotoInline(admin.TabularInline):
@@ -218,7 +232,7 @@ class ListingPhotoAdmin(admin.ModelAdmin):
 
 
 @admin.register(ListingDisclosureGrant)
-class ListingDisclosureGrantAdmin(admin.ModelAdmin):
+class ListingDisclosureGrantAdmin(ReadOnlyAdmin):
     list_display = (
         "listing",
         "seeker",
@@ -242,13 +256,13 @@ class ListingDisclosureGrantAdmin(admin.ModelAdmin):
 
 
 @admin.register(ListingDisclosureAccessEvent)
-class ListingDisclosureAccessEventAdmin(admin.ModelAdmin):
+class ListingDisclosureAccessEventAdmin(ReadOnlyAdmin):
     list_display = ("listing", "actor", "grant", "decision", "created_at")
     readonly_fields = ("id", "listing", "actor", "grant", "decision", "created_at")
 
 
 @admin.register(ListingModerationEvent)
-class ListingModerationEventAdmin(admin.ModelAdmin):
+class ListingModerationEventAdmin(ReadOnlyAdmin):
     list_display = ("listing", "reviewer", "action", "created_at")
     readonly_fields = (
         "id",
@@ -263,18 +277,8 @@ class ListingModerationEventAdmin(admin.ModelAdmin):
         "created_at",
     )
 
-    def has_add_permission(self, request):
-        return False
-
-    def has_change_permission(self, request, obj=None):
-        return request.method in ("GET", "HEAD")
-
-    def has_delete_permission(self, request, obj=None):
-        return False
-
-
 @admin.register(Report)
-class ReportAdmin(admin.ModelAdmin):
+class ReportAdmin(ReadOnlyAdmin):
     list_display = (
         "id",
         "listing",
@@ -285,5 +289,13 @@ class ReportAdmin(admin.ModelAdmin):
     )
     list_filter = ("status", "reason")
     search_fields = ("listing__title", "reporter__email", "details")
-    readonly_fields = ("id", "created_at")
-    raw_id_fields = ("listing", "reporter", "resolved_by")
+    readonly_fields = (
+        "id", "listing", "reporter", "reason", "details", "status", "resolved_by", "created_at",
+    )
+
+
+@admin.register(ReportEnforcementEvent)
+class ReportEnforcementEventAdmin(ReadOnlyAdmin):
+    list_display = ("id", "report", "actor", "action", "created_at")
+    search_fields = ("report__listing__title", "actor__email", "action")
+    readonly_fields = ("id", "report", "actor", "action", "reason", "created_at")
