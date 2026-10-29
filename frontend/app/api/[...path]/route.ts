@@ -121,6 +121,13 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  // Nginx overwrites this header at the TLS edge. Forward only its tightly
+  // constrained value to the loopback Django upstream so SECURE_SSL_REDIRECT
+  // can distinguish the production HTTPS path without trusting a browser.
+  const forwardedProto = req.headers.get("x-forwarded-proto");
+  if (forwardedProto === "https" || forwardedProto === "http") {
+    headers.set("x-forwarded-proto", forwardedProto);
+  }
   const clientIp = edgeClientIp(req);
   if (clientIp) headers.set("x-nestfind-client-ip", clientIp);
   let body: BodyInit | undefined;

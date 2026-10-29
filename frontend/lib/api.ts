@@ -1,6 +1,10 @@
 /** Absolute origin used by Next.js rewrites (server) and non-browser callers. */
 export const API_ORIGIN =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
+  process.env.API_ORIGIN?.replace(/\/$/, "") ??
+  // Compatibility for existing local setups. Production uses the server-only
+  // API_ORIGIN variable so the browser bundle never needs a backend address.
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
+  "http://127.0.0.1:8000";
 
 /**
  * Browser calls go same-origin (`/api/...`) so Next can proxy to Django.
