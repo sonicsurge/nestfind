@@ -3,6 +3,8 @@ from io import BytesIO
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import override_settings
 from django.urls import reverse
 from PIL import Image
 from rest_framework import status
@@ -18,6 +20,12 @@ from apps.listings.models import (
     PropertyType,
 )
 from apps.universities.models import University
+
+
+def test_seed_demo_refuses_non_debug_non_test_environment(monkeypatch):
+    monkeypatch.delenv("NESTFIND_TESTING", raising=False)
+    with override_settings(DEBUG=False), pytest.raises(CommandError):
+        call_command("seed_demo")
 
 
 @pytest.fixture

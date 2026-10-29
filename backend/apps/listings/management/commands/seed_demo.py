@@ -1,8 +1,10 @@
+import os
 from io import BytesIO
 
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 from PIL import Image, ImageDraw, ImageFont
 
@@ -195,6 +197,10 @@ class Command(BaseCommand):
     help = "Seed Nairobi/Kiambu universities, property types, and published demo listings."
 
     def handle(self, *args, **options):
+        if not settings.DEBUG and not os.getenv("NESTFIND_TESTING") == "1":
+            raise CommandError(
+                "seed_demo is restricted to an explicitly isolated development or test environment."
+            )
         for name in SYSTEM_PROPERTY_TYPES:
             PropertyType.objects.get_or_create(
                 slug=name.lower().replace(" ", "-"),
