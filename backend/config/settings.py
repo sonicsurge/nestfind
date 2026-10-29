@@ -230,6 +230,11 @@ LOGGING = {
             "()": "apps.core.middleware.SensitiveURLLogFilter",
         },
     },
+    "formatters": {
+        "safe_json": {
+            "()": "apps.core.middleware.SensitiveJSONFormatter",
+        },
+    },
     "loggers": {
         "django.request": {
             "handlers": ["console"],
@@ -246,6 +251,7 @@ LOGGING = {
         "console": {
             "class": "logging.StreamHandler",
             "filters": ["redact_sensitive_urls"],
+            "formatter": "safe_json",
         },
     },
 }

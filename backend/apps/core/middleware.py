@@ -1,7 +1,9 @@
 """Trusted BFF identity boundary and secret-safe request logging helpers."""
 
+import json
 import logging
 import re
+import time
 
 from django.conf import settings
 
@@ -44,6 +46,26 @@ class SensitiveURLLogFilter(logging.Filter):
             record.msg = redacted
             record.args = ()
         return True
+
+
+class SensitiveJSONFormatter(logging.Formatter):
+    """Emit a minimal structured record without serializing exception/request data."""
+
+    converter = time.gmtime
+
+    def format(self, record):
+        return json.dumps(
+            {
+                "timestamp": self.formatTime(record, "%Y-%m-%dT%H:%M:%SZ"),
+                "level": record.levelname,
+                "logger": record.name,
+                "message": record.getMessage(),
+                "exception_type": (
+                    record.exc_info[0].__name__ if record.exc_info else None
+                ),
+            },
+            sort_keys=True,
+        )
 
 
 class SensitiveResponseHeadersMiddleware:
