@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Download, decrypt, and verify a backup into an empty isolated restore folder.
+# This script never calls dropdb, pg_restore, or writes media roots.
+set -euo pipefail
+umask 077
+
+: "${BACKUP_ENV_FILE:=/etc/nestfind/backup.env}"
+if [[ ! -r "$BACKUP_ENV_FILE" ]]; then
+  echo "backup environment file must be readable" >&2
+  exit 1
+fi
+set -a
+# shellcheck disable=SC1090
+source "$BACKUP_ENV_FILE"
+set +a
+
+: "${BACKUP_DESTINATION:?BACKUP_DESTINATION is required}"
+: "${BACKUP_AGE_IDENTITY_FILE:?BACKUP_AGE_IDENTITY_FILE is required}"
+: "${BACKUP_ARCHIVE:?set BACKUP_ARCHIVE to the exact archive name}"
+: "${RESTORE_STAGE_DIR:?RESTORE_STAGE_DIR is required}"
+: "${NESTFIND_RESTORE_TARGET:?set NESTFIND_RESTORE_TARGET=isolated-synthetic}"
+
+if [[ "$NESTFIND_RESTORE_TARGET" != "isolated-synthetic" ]]; then
+  echo "refusing restore staging: isolated synthetic target confirmation is required" >&2
+  exit 1
+fi
+if [[ ! -r "$BACKUP_AGE_IDENTITY_FILE" || ! -d "$RESTORE_STAGE_DIR" ]]; then
+  echo "restore identity or staging directory is unavailable" >&2
+  exit 1
+fi
+if [[ -n "$(find "$RESTORE_STAGE_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+  echo "restore staging directory must be empty" >&2
+  exit 1
+fi
+
+for command in age rclone sha256sum; do
+  command -v "$command" >/dev/null || {
+    echo "missing required command: $command" >&2
+    exit 1
+  }
+done
+
+for payload in database.dump public-media.tar private-media.tar tombstone-ledger.json checksums.sha256; do
+  encrypted="${payload}.age"
+  rclone copyto "${BACKUP_DESTINATION}/${BACKUP_ARCHIVE}/${encrypted}" "$RESTORE_STAGE_DIR/$encrypted"
+  age --decrypt --identity "$BACKUP_AGE_IDENTITY_FILE" --output "$RESTORE_STAGE_DIR/$payload" \
+    "$RESTORE_STAGE_DIR/$encrypted"
+done
+
+(
+  cd "$RESTORE_STAGE_DIR"
+  sha256sum --check checksums.sha256
+)
+echo "restore payload staged and verified; follow deploy/backup/RESTORE-DRILL.md"
