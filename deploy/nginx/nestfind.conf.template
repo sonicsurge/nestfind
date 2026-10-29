@@ -15,11 +15,23 @@ map $http_upgrade $connection_upgrade {
     '' close;
 }
 
+# Request queries are never logged. Capability and reset pages are excluded
+# entirely because their path/query components are bearer credentials.
+map $uri $nestfind_log_request {
+    default 1;
+    ~^/brief-share/ 0;
+    /password-reset/confirm 0;
+}
+
+log_format nestfind_json escape=json '{"timestamp":"$time_iso8601","remote_addr":"$remote_addr","method":"$request_method","uri":"$uri","status":$status,"bytes":$body_bytes_sent,"request_time":$request_time}';
+
 server {
     listen 80;
     listen [::]:80;
     server_name __STAGING_HOSTNAME__;
     server_tokens off;
+    access_log /var/log/nginx/nestfind-access.log nestfind_json if=$nestfind_log_request;
+    error_log /var/log/nginx/nestfind-error.log warn;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -35,6 +47,8 @@ server {
     listen [::]:443 ssl http2;
     server_name __STAGING_HOSTNAME__;
     server_tokens off;
+    access_log /var/log/nginx/nestfind-access.log nestfind_json if=$nestfind_log_request;
+    error_log /var/log/nginx/nestfind-error.log warn;
 
     ssl_certificate /etc/letsencrypt/live/__STAGING_HOSTNAME__/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/__STAGING_HOSTNAME__/privkey.pem;

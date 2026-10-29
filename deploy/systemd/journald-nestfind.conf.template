@@ -1,0 +1,9 @@
+# Install as /etc/systemd/journald.conf.d/nestfind.conf only after approving
+# the retention budget for this VPS. This affects the host journal, not just
+# Nestfind; do not apply it blindly on a shared server.
+[Journal]
+Storage=persistent
+Compress=yes
+Seal=yes
+MaxRetentionSec=30day
+SystemMaxUse=1G

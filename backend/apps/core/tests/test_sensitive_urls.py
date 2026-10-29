@@ -1,6 +1,11 @@
+import json
 import logging
 
-from apps.core.middleware import SensitiveURLLogFilter, redact_sensitive_url
+from apps.core.middleware import (
+    SensitiveJSONFormatter,
+    SensitiveURLLogFilter,
+    redact_sensitive_url,
+)
 
 
 def test_redact_sensitive_url_hides_guardian_capability_and_reset_credentials():
@@ -27,3 +32,21 @@ def test_log_filter_redacts_rendered_message_before_handler_receives_it():
     assert SensitiveURLLogFilter().filter(record) is True
     assert "guardian-secret" not in record.getMessage()
     assert "reset-secret" not in record.getMessage()
+
+
+def test_safe_json_formatter_omits_exception_detail_after_url_redaction():
+    record = logging.LogRecord(
+        "django.request",
+        logging.ERROR,
+        __file__,
+        1,
+        "GET /brief-share/%s?token=%s",
+        ("guardian-secret", "reset-secret"),
+        (ValueError, ValueError("chat content must not be logged"), None),
+    )
+    SensitiveURLLogFilter().filter(record)
+    rendered = json.loads(SensitiveJSONFormatter().format(record))
+    assert rendered["exception_type"] == "ValueError"
+    assert "guardian-secret" not in rendered["message"]
+    assert "reset-secret" not in rendered["message"]
+    assert "chat content" not in json.dumps(rendered)
