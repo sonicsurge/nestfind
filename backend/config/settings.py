@@ -48,6 +48,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "apps.core.middleware.TrustedBFFClientIPMiddleware",
+    "apps.core.middleware.SensitiveResponseHeadersMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -143,6 +144,12 @@ CORS_ALLOWED_ORIGINS = [
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "noreply@nestfind.local")
+PRIVACY_SUPPORT_EMAIL = os.getenv("PRIVACY_SUPPORT_EMAIL", "").strip()
+if not PRIVACY_SUPPORT_EMAIL:
+    if DEBUG:
+        PRIVACY_SUPPORT_EMAIL = "privacy@nestfind.local"
+    else:
+        raise RuntimeError("PRIVACY_SUPPORT_EMAIL is required when DEBUG is false.")
 EMAIL_BACKEND = os.getenv(
     "EMAIL_BACKEND",
     "django.core.mail.backends.console.EmailBackend",
@@ -210,4 +217,35 @@ SIMPLE_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": False,
+}
+
+# Django's development/server and request exception loggers can include a full
+# request URL.  Capability path segments and reset query credentials are bearer
+# secrets, so redact them before any configured handler receives the record.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "redact_sensitive_urls": {
+            "()": "apps.core.middleware.SensitiveURLLogFilter",
+        },
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "django.server": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "filters": ["redact_sensitive_urls"],
+        },
+    },
 }

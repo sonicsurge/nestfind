@@ -309,7 +309,7 @@ class TestContactAndReport:
         assert detail.data["pin_precision"] == "approximate"
         assert str(detail.data["lat"]) != str(listing.lat)
 
-    def test_listing_wide_pin_unlock_does_not_unlock_contact(
+    def test_scheduled_viewing_without_grant_does_not_unlock_pin_or_contact(
         self, api_client, poster, property_type, university, seeker
     ):
         listing = _publish(
@@ -333,9 +333,9 @@ class TestContactAndReport:
         detail = api_client.get(
             reverse("public-listings-detail", kwargs={"listing_id": listing.id})
         )
-        assert detail.data["pin_precision"] == "exact"
-        assert float(detail.data["lat"]) == float(listing.lat)
-        assert float(detail.data["lng"]) == float(listing.lng)
+        assert detail.data["pin_precision"] == "approximate"
+        assert float(detail.data["lat"]) != float(listing.lat)
+        assert float(detail.data["lng"]) != float(listing.lng)
         assert detail.data["move_in_total"] == 22000
         assert detail.data["deposit_ksh"] == 10000
         assert detail.data["advance_ksh"] is None

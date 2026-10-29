@@ -617,7 +617,7 @@ class AdminReportListView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             qs = qs.filter(status=status_filter)
-        return Response(ReportSerializer(qs, many=True).data)
+        return Response(ReportSerializer(qs, many=True, context={"moderator": True}).data)
 
 
 class AdminReportResolveView(APIView):
@@ -650,4 +650,4 @@ class AdminReportResolveView(APIView):
         report = Report.objects.select_related(
             "listing", "reporter", "resolved_by"
         ).get(pk=report.pk)
-        return Response(ReportSerializer(report).data)
+        return Response(ReportSerializer(report, context={"moderator": True}).data)

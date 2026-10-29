@@ -30,7 +30,9 @@ function bedsLabel(bedrooms: number): string {
     : "Bedsitter";
 }
 
-function utilityPills(utilities: Record<string, boolean> | undefined): string[] {
+function utilityPills(
+  utilities: Record<string, boolean> | undefined,
+): string[] {
   if (!utilities) return [];
   const pills: string[] = [];
   for (const [key, label] of Object.entries(UTILITY_LABELS)) {
@@ -47,7 +49,7 @@ function StaticMap({ lat, lng }: { lat: string; lng: string }) {
       src={src}
       className="mt-3 h-56 w-full rounded-xl border-0"
       loading="lazy"
-      referrerPolicy="no-referrer-when-downgrade"
+      referrerPolicy="no-referrer"
     />
   );
 }
@@ -95,7 +97,9 @@ function CostPanel({
             <h2 className="font-[family-name:var(--font-display)] text-lg text-[var(--foreground)]">
               Scout
             </h2>
-            <p className="mt-1 text-sm text-[var(--muted)]">{SCOUT_REQUEST_HINT}</p>
+            <p className="mt-1 text-sm text-[var(--muted)]">
+              {SCOUT_REQUEST_HINT}
+            </p>
             <button
               type="button"
               onClick={onRequestScout}
@@ -246,9 +250,21 @@ export function ListingPublicView({
                   Approximate location — exact pin after viewing is scheduled
                 </p>
               ) : listing.pin_precision === "exact" ? (
-                <p className="mt-2 text-sm text-[var(--muted)]">Exact location</p>
+                <p className="mt-2 text-sm text-[var(--muted)]">
+                  Exact location
+                </p>
               ) : null}
-              <StaticMap lat={String(listing.lat)} lng={String(listing.lng)} />
+              {listing.pin_precision === "approximate" ? (
+                <StaticMap
+                  lat={String(listing.lat)}
+                  lng={String(listing.lng)}
+                />
+              ) : (
+                <p className="mt-3 rounded-xl border border-[color-mix(in_srgb,var(--accent)_16%,transparent)] p-4 text-sm text-[var(--muted)]">
+                  Exact location is available for your viewing, but Nestfind
+                  does not send exact pins to an external map provider.
+                </p>
+              )}
             </section>
           ) : null}
 
@@ -275,7 +291,11 @@ export function ListingPublicView({
                 {contact.caretaker_name || contact.caretaker_phone ? (
                   <div>
                     <dt className="text-[var(--muted)]">Caretaker</dt>
-                    <dd>{[contact.caretaker_name, contact.caretaker_phone].filter(Boolean).join(" · ")}</dd>
+                    <dd>
+                      {[contact.caretaker_name, contact.caretaker_phone]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </dd>
                   </div>
                 ) : null}
               </dl>
@@ -288,8 +308,8 @@ export function ListingPublicView({
                 {badge}
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
-                Every listing on Nestfind comes from a verified poster. If anyone
-                asks for money before a viewing, report it.
+                Every listing on Nestfind comes from a verified poster. If
+                anyone asks for money before a viewing, report it.
               </p>
             </section>
           ) : null}

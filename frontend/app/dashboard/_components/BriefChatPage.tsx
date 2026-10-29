@@ -24,10 +24,6 @@ import {
 import { getStoredUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
 
-function mapLink(lat: string, lng: string): string {
-  return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
-}
-
 function MessageBubble({
   message,
   mine,
@@ -40,9 +36,7 @@ function MessageBubble({
   onReply: (m: ChatMessage) => void;
 }) {
   return (
-    <li
-      className={`flex ${mine ? "justify-end" : "justify-start"}`}
-    >
+    <li className={`flex ${mine ? "justify-end" : "justify-start"}`}>
       <div
         className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
           mine
@@ -51,14 +45,18 @@ function MessageBubble({
         }`}
       >
         {!mine ? (
-          <p className={`mb-1 text-xs ${mine ? "text-white/80" : "text-[var(--muted)]"}`}>
+          <p
+            className={`mb-1 text-xs ${mine ? "text-white/80" : "text-[var(--muted)]"}`}
+          >
             {message.sender_email}
           </p>
         ) : null}
         {message.quote ? (
           <div
             className={`mb-2 border-l-2 pl-2 text-xs ${
-              mine ? "border-white/50 text-white/85" : "border-[var(--accent)] text-[var(--muted)]"
+              mine
+                ? "border-white/50 text-white/85"
+                : "border-[var(--accent)] text-[var(--muted)]"
             }`}
           >
             <p className="font-medium">
@@ -76,14 +74,15 @@ function MessageBubble({
           </div>
         ) : null}
         {message.kind === "location" && message.lat && message.lng ? (
-          <a
-            href={mapLink(String(message.lat), String(message.lng))}
-            target="_blank"
-            rel="noreferrer"
-            className={`underline ${mine ? "text-white" : "text-[var(--accent)]"}`}
-          >
+          <p>
             📍 {message.location_label || message.body || "Shared location"}
-          </a>
+            <span
+              className={`block text-xs ${mine ? "text-white/75" : "text-[var(--muted)]"}`}
+            >
+              Coordinates shared privately in this chat: {message.lat},{" "}
+              {message.lng}
+            </span>
+          </p>
         ) : message.kind === "image" || message.kind === "file" ? (
           <button
             type="button"
@@ -160,7 +159,10 @@ function ChatBody({
       : `/dashboard/${role}/briefs/${briefId}`;
 
   const replyBanner = quoteSource
-    ? { from: quoteSource.label, body: "This server-attributed source will be quoted." }
+    ? {
+        from: quoteSource.label,
+        body: "This server-attributed source will be quoted.",
+      }
     : null;
 
   const lastId = useMemo(
@@ -198,7 +200,8 @@ function ChatBody({
 
   useEffect(() => {
     if (quoteParamsStripped.current) return;
-    if (!searchParams.has("quoteSource") && !searchParams.has("quoteId")) return;
+    if (!searchParams.has("quoteSource") && !searchParams.has("quoteId"))
+      return;
     quoteParamsStripped.current = true;
     router.replace(chatPath);
   }, [chatPath, router, searchParams]);
@@ -331,8 +334,8 @@ function ChatBody({
         </div>
         <p className="mt-2 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
           Private thread with your{" "}
-          {role === "scout" ? "client" : "assigned scout"}. Voice calls stay
-          off this page.
+          {role === "scout" ? "client" : "assigned scout"}. Voice calls stay off
+          this page.
         </p>
 
         {error ? (

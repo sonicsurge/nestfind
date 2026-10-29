@@ -10,6 +10,7 @@ from apps.listings.models import (
     ListingVisibility,
     PropertyType,
     Report,
+    ReportEnforcementEvent,
     ReportReason,
     ReportStatus,
     VerificationBadge,
@@ -125,6 +126,29 @@ def _pending(poster, property_type):
 
 @pytest.mark.django_db
 class TestAdminReports:
+    def test_prior_enforcement_is_minimised_reviewer_context(
+        self, api_client, poster, property_type, seeker, staff
+    ):
+        listing = _publish(poster, property_type)
+        previous = Report.objects.create(
+            listing=listing, reporter=seeker, reason=ReportReason.FAKE_LISTING
+        )
+        ReportEnforcementEvent.objects.create(
+            report=previous,
+            actor=staff,
+            action=ReportStatus.WARNED,
+            reason="A prior warning with enough detail.",
+        )
+        current = Report.objects.create(
+            listing=listing, reporter=seeker, reason=ReportReason.OTHER
+        )
+        _auth_as(api_client, staff)
+        response = api_client.get(reverse("admin-reports-list"))
+        payload = next(item for item in response.data if item["id"] == str(current.id))
+        assert payload["prior_enforcement"]
+        assert payload["prior_enforcement"][0]["action"] == ReportStatus.WARNED
+        assert set(payload["prior_enforcement"][0]) == {"action", "created_at"}
+
     def test_staff_lists_and_resolves_report(
         self, api_client, poster, property_type, university, seeker, staff
     ):

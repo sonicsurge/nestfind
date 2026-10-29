@@ -30,7 +30,12 @@ function AdminDashboardBody() {
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [feeQuotes, setFeeQuotes] = useState<Record<string, string>>({});
   const [commissions, setCommissions] = useState<Record<string, string>>({});
-  const [financialReasons, setFinancialReasons] = useState<Record<string, string>>({});
+  const [financialReasons, setFinancialReasons] = useState<
+    Record<string, string>
+  >({});
+  const [viewingOverrides, setViewingOverrides] = useState<
+    Record<string, boolean>
+  >({});
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -42,7 +47,10 @@ function AdminDashboardBody() {
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      const [all, s] = await Promise.all([listAdminBriefs(), listAdminScouts()]);
+      const [all, s] = await Promise.all([
+        listAdminBriefs(),
+        listAdminScouts(),
+      ]);
       setAllBriefs(all);
       setScouts(s);
       setAssignments((prev) => {
@@ -79,7 +87,9 @@ function AdminDashboardBody() {
         return next;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load admin data.");
+      setError(
+        err instanceof Error ? err.message : "Could not load admin data.",
+      );
     }
   }, []);
 
@@ -96,7 +106,9 @@ function AdminDashboardBody() {
   function financialReason(briefId: string): string | null {
     const reason = (financialReasons[briefId] ?? "").trim();
     if (reason.length < 10) {
-      setError("Give a detailed reason of at least 10 characters before changing financial records.");
+      setError(
+        "Give a detailed reason of at least 10 characters before changing financial records.",
+      );
       return null;
     }
     return reason;
@@ -134,9 +146,20 @@ function AdminDashboardBody() {
   async function onMarkFeePaid(briefId: string, paid: boolean) {
     const reason = financialReason(briefId);
     if (!reason) return;
+    const override = viewingOverrides[briefId] === true;
+    if (paid && override && reason.length < 20) {
+      setError(
+        "A viewing override needs a detailed reason of at least 20 characters.",
+      );
+      return;
+    }
     setError(null);
     try {
-      await patchAdminBrief(briefId, { service_fee_paid: paid, reason });
+      await patchAdminBrief(briefId, {
+        service_fee_paid: paid,
+        viewing_override: override,
+        reason,
+      });
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Fee update failed.");
@@ -162,7 +185,9 @@ function AdminDashboardBody() {
       setMessage("Service fee quote saved (manual / offline).");
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save fee quote.");
+      setError(
+        err instanceof Error ? err.message : "Could not save fee quote.",
+      );
     }
   }
 
@@ -185,7 +210,9 @@ function AdminDashboardBody() {
       setMessage("Commission amount saved (manual — no M-Pesa STK).");
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save commission.");
+      setError(
+        err instanceof Error ? err.message : "Could not save commission.",
+      );
     }
   }
 
@@ -197,7 +224,9 @@ function AdminDashboardBody() {
       await patchAdminBrief(briefId, { commission_paid: paid, reason });
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Commission update failed.");
+      setError(
+        err instanceof Error ? err.message : "Commission update failed.",
+      );
     }
   }
 
@@ -223,8 +252,8 @@ function AdminDashboardBody() {
               <dd>
                 One list for the full offline workflow. Unassigned cards show
                 Assign scout; every card has lease, service fee quote, and
-                landlord commission. Mark fee paid stays locked until the brief
-                reaches viewings.
+                landlord commission. Mark fee paid requires a client-confirmed
+                completed viewing, unless an administrator records an override.
               </dd>
             </div>
           </dl>
@@ -339,23 +368,29 @@ function AdminDashboardBody() {
                         ? "Clear lease confirmed"
                         : "Mark lease confirmed"}
                     </button>
-                    {b.payment_allowed ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void onMarkFeePaid(b.id, !b.service_fee_paid)
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void onMarkFeePaid(b.id, !b.service_fee_paid)
+                      }
+                      className="rounded border border-[var(--muted)]/40 px-3 py-1"
+                    >
+                      {b.service_fee_paid ? "Clear fee paid" : "Mark fee paid"}
+                    </button>
+                    <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
+                      <input
+                        type="checkbox"
+                        checked={viewingOverrides[b.id] === true}
+                        onChange={(event) =>
+                          setViewingOverrides((previous) => ({
+                            ...previous,
+                            [b.id]: event.target.checked,
+                          }))
                         }
-                        className="rounded border border-[var(--muted)]/40 px-3 py-1"
-                      >
-                        {b.service_fee_paid
-                          ? "Clear fee paid"
-                          : "Mark fee paid"}
-                      </button>
-                    ) : (
-                      <span className="text-[var(--muted)]">
-                        Fee paid locked until viewings
-                      </span>
-                    )}
+                      />
+                      Override missing client viewing confirmation (reason ≥20
+                      characters)
+                    </label>
                   </div>
                   <div className="mt-3 flex flex-wrap items-end gap-2">
                     <label className="flex flex-col gap-1">

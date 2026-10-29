@@ -313,6 +313,7 @@ class ReportSerializer(serializers.ModelSerializer):
     reporter_id = serializers.UUIDField(read_only=True)
     reporter_email = serializers.EmailField(source="reporter.email", read_only=True)
     resolved_by_id = serializers.UUIDField(allow_null=True, read_only=True)
+    prior_enforcement = serializers.SerializerMethodField()
 
     class Meta:
         model = Report
@@ -327,8 +328,25 @@ class ReportSerializer(serializers.ModelSerializer):
             "status",
             "resolved_by_id",
             "created_at",
+            "prior_enforcement",
         )
         read_only_fields = fields
+
+    def get_prior_enforcement(self, obj):
+        """Moderator context only: no reporter or report-detail disclosure."""
+        if not self.context.get("moderator"):
+            return []
+        from apps.listings.models import ReportEnforcementEvent, ReportStatus
+
+        return list(
+            ReportEnforcementEvent.objects.filter(
+                report__listing__poster_id=obj.listing.poster_id,
+                action__in=(ReportStatus.WARNED, ReportStatus.TAKEN_DOWN),
+            )
+            .exclude(report_id=obj.id)
+            .order_by("-created_at")
+            .values("action", "created_at")[:20]
+        )
 
 
 class ReportResolveSerializer(serializers.Serializer):
