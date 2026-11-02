@@ -733,3 +733,17 @@ class TestSeedDemo:
         assert all(
             row["status"] == ListingStatus.PUBLISHED for row in response.data["results"]
         )
+
+        house = Listing.objects.get(title="[Seed] Six-photo 2BR house in Kilimani")
+        assert house.status == ListingStatus.PUBLISHED
+        assert list(house.photos.values_list("sort_order", flat=True)) == list(range(6))
+
+        detail = api_client.get(
+            reverse("public-listings-detail", kwargs={"listing_id": house.id})
+        )
+        assert detail.status_code == status.HTTP_200_OK
+        assert [photo["sort_order"] for photo in detail.data["photos"]] == list(range(6))
+
+        call_command("seed_demo")
+        house.refresh_from_db()
+        assert house.photos.count() == 6

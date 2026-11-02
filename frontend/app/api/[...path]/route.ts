@@ -53,6 +53,21 @@ function edgeClientIp(req: Request): string | null {
   return value;
 }
 
+function trustedRequestOrigin(req: Request, incoming: URL): string {
+  // The loopback Nginx adapter overwrites this header at the public HTTPS edge.
+  // Next otherwise sees its own HTTP listener and would reject same-origin
+  // browser POSTs as cross-origin.
+  const forwardedProto = req.headers.get("x-forwarded-proto");
+  const protocol = forwardedProto === "https" || forwardedProto === "http"
+    ? forwardedProto
+    : incoming.protocol.slice(0, -1);
+  // Next's Request URL describes its loopback listener, while Nginx preserves
+  // the public Host header. Prefer that public host for the browser-origin
+  // comparison and fall back only for direct local development requests.
+  const host = req.headers.get("host") ?? incoming.host;
+  return `${protocol}://${host}`;
+}
+
 type AuthPayload = { access?: string; refresh?: string; user?: unknown };
 
 function setSessionCookies(response: NextResponse, payload: AuthPayload, csrf: string | undefined) {
@@ -106,7 +121,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
 
   if (isUnsafe(req.method)) {
     const origin = req.headers.get("origin");
-    if (origin && origin !== incoming.origin) {
+    if (origin && origin !== trustedRequestOrigin(req, incoming)) {
       return NextResponse.json({ detail: "Cross-origin request denied." }, { status: 403 });
     }
     if ((access || refresh) && !AUTH_TOKEN_PATHS.has(authPath)) {

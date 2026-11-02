@@ -1,0 +1,22 @@
+[Unit]
+Description=Mailpit synthetic-mail sink for Nestfind rehearsal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nestfind
+Group=nestfind
+UMask=0077
+ExecStart=/usr/local/bin/mailpit --listen 127.0.0.1:8025 --smtp 127.0.0.1:1025
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/nestfind/mailpit
+WorkingDirectory=/var/nestfind/mailpit
+
+[Install]
+WantedBy=multi-user.target

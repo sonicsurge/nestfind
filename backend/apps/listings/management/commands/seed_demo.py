@@ -525,6 +525,44 @@ class Command(BaseCommand):
                 }
             )
 
+        # A deliberately photo-rich public fixture for the listing detail gallery.
+        # Six images exercise the desktop mosaic (hero + four tiles) and the
+        # remaining image in the "Show all photos" dialog.
+        demos.append(
+            {
+                "title": "[Seed] Six-photo 2BR house in Kilimani",
+                "description": (
+                    "Synthetic gallery demo: a furnished two-bedroom house in "
+                    "Kilimani with six labelled views."
+                ),
+                "property_type": types["2-bedroom"],
+                "rent_ksh": 52000,
+                "deposit_ksh": 52000,
+                "advance_ksh": 10000,
+                "bedrooms": 2,
+                "is_furnished": True,
+                "utilities": {"wifi": True, "water": True, "power": True, "garbage": True},
+                "location_text": "Kilimani, Nairobi",
+                "lat": "-1.2890",
+                "lng": "36.7860",
+                "visibility": ListingVisibility.GENERAL,
+                "university": None,
+                "verification_badge": VerificationBadge.VERIFIED_POSTER,
+                "caretaker_name": "Kilimani caretaker",
+                "caretaker_phone": "+254700999999",
+                "viewing_scheduled_at": None,
+                "color": COLORS[0],
+                "photos": (
+                    ("Kilimani house exterior", COLORS[0]),
+                    ("Kilimani house living room", COLORS[1]),
+                    ("Kilimani house kitchen", COLORS[2]),
+                    ("Kilimani house main bedroom", COLORS[3]),
+                    ("Kilimani house second bedroom", COLORS[4]),
+                    ("Kilimani house balcony", COLORS[5]),
+                ),
+            }
+        )
+
         # Retire legacy mixed-visibility demo titles so dashboards stay separated.
         Listing.objects.filter(
             poster=poster,
@@ -540,6 +578,7 @@ class Command(BaseCommand):
         for demo in demos:
             color = demo.pop("color")
             badge = demo.pop("verification_badge")
+            photo_specs = demo.pop("photos", ((demo["title"], color),))
             listing, was_created = Listing.objects.get_or_create(
                 poster=poster,
                 title=demo["title"],
@@ -562,12 +601,14 @@ class Command(BaseCommand):
                 listing.save()
                 updated_count += 1
 
-            if not listing.photos.exists():
-                _store_seed_photo(
-                    listing,
-                    sort_order=0,
-                    payload=_demo_png_bytes(listing.title, color),
-                )
+            existing_orders = set(listing.photos.values_list("sort_order", flat=True))
+            for sort_order, (photo_title, photo_color) in enumerate(photo_specs):
+                if sort_order not in existing_orders:
+                    _store_seed_photo(
+                        listing,
+                        sort_order=sort_order,
+                        payload=_demo_png_bytes(photo_title, photo_color),
+                    )
 
         # Retire the original single pending demo title in favour of the batch below.
         Listing.objects.filter(

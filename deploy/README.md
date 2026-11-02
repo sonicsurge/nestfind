@@ -1,8 +1,13 @@
-# Deployment templates
+# Direct VPS deployment templates
 
-These templates prepare a **synthetic-data staging** VPS only. They are not a
-production admission decision and are deliberately inert until an operator
-replaces the placeholders, installs certificates, provisions secret files, and
+The active synthetic staging target is the persistent QEMU guest documented in
+[`qemu/README.md`](qemu/README.md). From the Fedora host, use
+`./deploy/qemu/staging.sh start` to launch it with approved synthetic demo data
+and a temporary test URL, then `./deploy/qemu/staging.sh stop` to revoke it.
+
+This directory's templates instead prepare a future **direct-public VPS**.
+They are not a production admission decision and remain inert until an operator
+replaces placeholders, installs certificates, provisions secret files, and
 performs the PR-10 re-audit.
 
 ## Trust boundary
@@ -15,7 +20,7 @@ forwards these restricted values to Django. Do not publish ports 3000 or 8000,
 and do not permit a second proxy to send these headers unless the design and
 `TRUSTED_BFF_IPS` have been reviewed.
 
-## Operator steps before PR-10
+## Deferred direct-VPS operator steps
 
 1. Create a non-login `nestfind` service user and the `/var/nestfind` layout.
    Make `/var/nestfind/media/private` readable only by that user; create a
@@ -35,8 +40,8 @@ and do not permit a second proxy to send these headers unless the design and
    listener.
 5. Start both services, run migrations and `collectstatic` as the service user,
    then prove two Gunicorn workers use the shared Redis throttle. Do not run
-   `seed_demo` on staging. PR-10 supplies the authorized test matrix and the
-   evidence contract.
+   `seed_demo` on a direct VPS. PR-10 supplies the authorized test matrix and
+   the evidence contract.
 
 The Nginx template serves `/static/` and `/media/` from distinct public roots.
 Verify the actual public-media publication rules during PR-10; a successful

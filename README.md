@@ -8,23 +8,28 @@ Student housing near Kenyan universities. Monorepo: Django REST API + Next.js + 
 - Node.js 20+
 - Docker + Docker Compose
 
-## Quick start
+## Run locally
+
+Start the complete local development stack from the repository root:
 
 ```bash
-# 1. Environment
-cp .env.example .env
+./scripts/local.sh start
+```
 
-# 2. Postgres
-docker compose up -d
+It creates missing local dependencies and `.env`, starts Docker PostgreSQL and
+Redis, migrates, seeds the Nairobi/Kiambu demo data, then starts Django and
+Next.js. Visit [http://localhost:3000](http://localhost:3000).
 
-# 3. Backend
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-python manage.py migrate
-python manage.py seed_demo   # Nairobi/Kiambu unis + published demo listings
-python manage.py runserver
+Stop it without deleting your local database volume:
+
+```bash
+./scripts/local.sh stop
+```
+
+Inspect its process and Docker state, including the log directory, with:
+
+```bash
+./scripts/local.sh status
 ```
 
 Demo accounts from seed:
@@ -36,14 +41,8 @@ Demo accounts from seed:
 - Student: `demo.student@nestfind.local` / `DemoStudent123!` (unassigned brief)
 - Admin: `demo.admin@nestfind.local` / `DemoAdmin123!` (staff; Next.js `/dashboard/admin` incl. **Poster verification**, Django `/admin/` backup; ~30 pending listings)
 
-In another terminal:
-
-```bash
-# 4. Frontend
-cd frontend
-npm install
-npm run dev
-```
+The public seed includes **[Seed] Six-photo 2BR house in Kilimani**, a synthetic
+six-image gallery fixture for testing listing-detail image layouts.
 
 - API health: [http://127.0.0.1:8000/api/v1/health/](http://127.0.0.1:8000/api/v1/health/) → `{"status":"ok"}`
 - App: [http://localhost:3000](http://localhost:3000)
@@ -52,11 +51,50 @@ npm run dev
 - Register: [http://localhost:3000/register](http://localhost:3000/register)
 - Login: [http://localhost:3000/login](http://localhost:3000/login)
 
-The browser talks to the Next.js app only. App Router handlers under `/api` and `/media` proxy to Django (`NEXT_PUBLIC_API_URL`, default `http://127.0.0.1:8000`). Keep Django running while you use browse.
+The browser talks to the Next.js app only. App Router handlers under `/api` and `/media` proxy to Django (`NEXT_PUBLIC_API_URL`, default `http://127.0.0.1:8000`). The launcher keeps Django running while you use browse.
 
 ```bash
 curl -s http://127.0.0.1:8000/api/v1/health/
 ```
+
+## Run the disposable QEMU staging VM
+
+Use this from the Fedora host when you need the production-shaped, public
+synthetic staging environment rather than localhost. It resets the named VM to
+its clean snapshot, packages the current safe workspace files, deploys them,
+loads the README demo seed, verifies the guest boundary, and prints a newly
+generated Cloudflare URL.
+
+```bash
+./deploy/qemu/staging.sh start
+```
+
+The command may prompt for the SSH key passphrase and then the guest `sudo`
+password. They are interactive only and are never written to the repository or
+the launcher. Its public URL is deliberately **unprotected** for this approved
+synthetic-data-only test path: keep it private and do not use it with real data.
+The chosen QEMU clean snapshot must already contain the staging public SSH key;
+the one-time setup and safe new-snapshot procedure are in
+[`deploy/qemu/README.md`](deploy/qemu/README.md#required-one-time-ssh-baseline-setup).
+
+When you are finished, shut the guest down and revoke the temporary tunnel:
+
+```bash
+./deploy/qemu/staging.sh stop
+```
+
+After a laptop restart, run these commands before `start`:
+
+```bash
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/nestfind-qemu-staging
+./deploy/qemu/staging.sh start
+```
+
+See
+[`deploy/qemu/README.md`](deploy/qemu/README.md) for prerequisites, manual
+recovery, and the protected-tunnel alternative. Direct public-VPS templates are
+intentionally deferred and documented in [`deploy/README.md`](deploy/README.md).
 
 ### Auth (PR-01)
 
