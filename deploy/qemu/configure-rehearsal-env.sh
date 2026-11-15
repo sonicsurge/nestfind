@@ -94,4 +94,15 @@ if [[ "${NESTFIND_QEMU_DEMO_SEED:-}" == "1" ]]; then
 fi
 runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py collectstatic --noinput
 systemctl restart nestfind-backend nestfind-frontend
+for service in nestfind-backend nestfind-frontend; do
+  for _ in $(seq 1 30); do
+    systemctl is-active --quiet "$service" && break
+    sleep 1
+  done
+  if ! systemctl is-active --quiet "$service"; then
+    echo "Service did not become active: $service" >&2
+    systemctl --no-pager --full status "$service" >&2 || true
+    exit 1
+  fi
+done
 echo "Configured ${hostname}. QEMU demo data is not persisted as a service setting."
