@@ -24,19 +24,46 @@ readonly release_script_dir="$(dirname "${BASH_SOURCE[0]}")"
 readonly tunnel_log="/var/nestfind/logs/cloudflared-staging.log"
 readonly tunnel_pid_file="/var/nestfind/logs/cloudflared-staging.pid"
 tunnel_pid=""
+previous_release=""
+
+if [[ -L /var/nestfind/current ]]; then
+  previous_release="$(readlink -f /var/nestfind/current)"
+fi
 
 cleanup_failed_tunnel() {
   if [[ -n "$tunnel_pid" ]] && kill -0 "$tunnel_pid" 2>/dev/null; then
     kill "$tunnel_pid" || true
   fi
 }
-trap cleanup_failed_tunnel ERR
+restore_previous_release() {
+  cleanup_failed_tunnel
+  if [[ -n "$previous_release" && -f "$previous_release/.nestfind-release-ready" ]]; then
+    ln -s "$previous_release" /var/nestfind/current.rollback
+    mv -Tf /var/nestfind/current.rollback /var/nestfind/current
+    systemctl restart nestfind-backend nestfind-frontend || true
+  else
+    rm -f /var/nestfind/current
+  fi
+}
+trap restore_previous_release ERR
 
 "$release_script_dir/install-release.sh"
 systemctl start nginx
 
+if [[ -n "${NESTFIND_ALLOWED_MAIL:-}" && "${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}" == "1" ]]; then
+  echo "Choose protected NESTFIND_ALLOWED_MAIL or unprotected synthetic mode, not both." >&2
+  exit 1
+fi
+if [[ -z "${NESTFIND_ALLOWED_MAIL:-}" && "${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}" != "1" ]]; then
+  echo "Set NESTFIND_ALLOWED_MAIL for protected rehearsal access." >&2
+  exit 1
+fi
+
 rm -f "$tunnel_log" "$tunnel_pid_file"
-runuser --user=nestfind -- bash -c '
+runuser --user=nestfind -- env \
+  NESTFIND_ALLOWED_MAIL="${NESTFIND_ALLOWED_MAIL:-}" \
+  NESTFIND_UNPROTECTED_SYNTHETIC_TEST="${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}" \
+  bash -c '
   nohup "$1" > "$2" 2>&1 < /dev/null &
   printf "%s\n" "$!" > "$3"
 ' bash \
@@ -72,10 +99,17 @@ grep -Fq 'Registered tunnel connection' "$tunnel_log" || {
   exit 1
 }
 
-NESTFIND_PUBLIC_URL="$public_url" \
-NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1 \
-NESTFIND_QEMU_DEMO_SEED=1 \
-  /var/nestfind/current/deploy/qemu/configure-rehearsal-env.sh
+if [[ -n "${NESTFIND_ALLOWED_MAIL:-}" ]]; then
+  NESTFIND_PUBLIC_URL="$public_url" \
+  NESTFIND_ALLOWED_MAIL="$NESTFIND_ALLOWED_MAIL" \
+  NESTFIND_QEMU_DEMO_SEED=1 \
+    /var/nestfind/current/deploy/qemu/configure-rehearsal-env.sh
+else
+  NESTFIND_PUBLIC_URL="$public_url" \
+  NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1 \
+  NESTFIND_QEMU_DEMO_SEED=1 \
+    /var/nestfind/current/deploy/qemu/configure-rehearsal-env.sh
+fi
 /var/nestfind/current/deploy/qemu/verify-local-boundary.sh
 
 # The host performs the external public-URL check. A guest can have a healthy
@@ -83,4 +117,8 @@ NESTFIND_QEMU_DEMO_SEED=1 \
 # temporary hostname.
 trap - ERR
 echo "QEMU synthetic staging is locally ready: $public_url"
-echo "Access-control gap: this unprotected URL is for private synthetic testing only."
+if [[ -n "${NESTFIND_ALLOWED_MAIL:-}" ]]; then
+  echo "Protected access: Cloudflare email-PIN gate is configured for the approved operator email."
+else
+  echo "Access-control gap: this unprotected URL is for private synthetic testing only."
+fi

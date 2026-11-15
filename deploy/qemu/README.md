@@ -19,11 +19,11 @@ approval, synthetic data, private URL handling, and a recorded access-control ga
 
 ## Launch it day to day
 
-Once the guest bootstrap and `clean-os-hardened` snapshot exist, this is the
+Once the guest bootstrap and `clean-os-hardened-v2-ssh` snapshot exist, this is the
 normal operator workflow from the Fedora host:
 
 ```bash
-./deploy/qemu/staging.sh start
+NESTFIND_ALLOWED_MAIL='reviewer@example.com' ./deploy/qemu/staging.sh start
 # use the printed private synthetic-test URL
 ./deploy/qemu/staging.sh stop
 ```
@@ -33,9 +33,10 @@ current safe workspace bundle, seeds the README demo data, starts all services,
 runs the local-boundary verification, and prints a fresh Quick Tunnel URL. It
 does not store or accept passwords: the SSH key passphrase and guest `sudo`
 password are prompted interactively when required. The default tunnel is
-unprotected by explicit approval, so it is for private synthetic testing only;
-the output records that access-control gap. `stop` gracefully powers off the
-guest, revoking the temporary tunnel.
+protected by Cloudflare email PIN. An unprotected tunnel requires the exact
+one-shot `NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1` override, is only for private
+synthetic testing, and cannot satisfy a closure gate. `stop` gracefully powers
+off the guest, revoking the temporary tunnel.
 
 After a host restart, start the SSH agent and add the existing staging key if
 necessary, then run the same command:
@@ -63,19 +64,20 @@ ssh -i ~/.ssh/nestfind-qemu-staging -o PasswordAuthentication=no \
   VM_USER@VM_ADDRESS 'hostname; id'
 ```
 
-If the existing `clean-os-hardened` snapshot predates that setup, preserve it
-and create a new baseline after the verification succeeds:
+Preserve existing snapshots. Rebuild a new baseline with the reviewed bootstrap
+after verifying Node 20, npm, the protected tunnel capability, and key-only
+SSH. The normal launcher defaults to this new snapshot:
 
 ```bash
 ./deploy/qemu/staging.sh stop
-NESTFIND_VM_SNAPSHOT=clean-os-hardened-ssh \
+NESTFIND_VM_SNAPSHOT=clean-os-hardened-v2 \
   ./deploy/qemu/host-snapshot.sh create
-NESTFIND_QEMU_SNAPSHOT=clean-os-hardened-ssh \
-  ./deploy/qemu/staging.sh start
+NESTFIND_QEMU_SNAPSHOT=clean-os-hardened-v2-ssh \
+  NESTFIND_ALLOWED_MAIL='reviewer@example.com' ./deploy/qemu/staging.sh start
 ```
 
-Use a different name if `clean-os-hardened-ssh` already exists. This avoids
-deleting or overwriting the original clean snapshot.
+Create the `-ssh` child only after key-only authentication is confirmed. Never
+delete or overwrite the original snapshots.
 
 ## 1. Build the clean guest
 
@@ -114,28 +116,30 @@ deploy/qemu/host-snapshot.sh revert
 
 ## 2. Transfer an approved release
 
-The current approved source is `origin/main` revision
-`7de73c9cbf24ee51635441ed6e7558762847c2c6`. Make a host-side Git archive from
-that exact revision, hash it, copy it privately into the guest, then verify the
-same hash inside the guest. A Git archive contains no GitHub credential and is
-more reproducible than a mutable checkout.
+Choose an explicitly reviewed revision from `origin/main` or the active
+corrective PR. Make a host-side Git archive from that exact revision, hash it,
+copy it privately into the guest, then verify the same hash inside the guest.
+A Git archive contains no GitHub credential and is more reproducible than a
+mutable checkout.
 
 ```bash
 git fetch origin main
-test "$(git rev-parse origin/main)" = 7de73c9cbf24ee51635441ed6e7558762847c2c6
-git archive --format=tar.gz --output /tmp/nestfind-7de73c9.tar.gz origin/main
-sha256sum /tmp/nestfind-7de73c9.tar.gz
+release_ref=origin/main
+release_revision="$(git rev-parse "$release_ref")"
+git archive --format=tar.gz --output "/tmp/nestfind-${release_revision}.tar.gz" "$release_ref"
+sha256sum "/tmp/nestfind-${release_revision}.tar.gz"
 
 # In the guest, after copying the archive to /root:
-NESTFIND_RELEASE_ARCHIVE=/root/nestfind-7de73c9.tar.gz \
+NESTFIND_RELEASE_ARCHIVE="/root/nestfind-${release_revision}.tar.gz" \
 NESTFIND_RELEASE_SHA256='<host-output>' \
-NESTFIND_RELEASE_REVISION=7de73c9cbf24ee51635441ed6e7558762847c2c6 \
+NESTFIND_RELEASE_REVISION="$release_revision" \
   deploy/qemu/install-release.sh
 ```
 
-The installer creates a versioned release and makes `/var/nestfind/current` a
-symlink only after locked Python dependencies and the locked frontend build
-succeed. It does not create fixture accounts or start the web app.
+The installer creates a versioned release with its own virtualenv and makes
+`/var/nestfind/current` a symlink only after locked Python dependencies and the
+locked frontend build succeed. It does not create fixture accounts or start the
+web app.
 
 ## 3. Open, bind, then expose the temporary URL
 

@@ -164,6 +164,19 @@ COLORS = (
     (55, 85, 105),
 )
 
+# This command creates predictable, privileged fixture identities.  Treat a
+# collision with *any* of them as a reused database rather than mutating an
+# account that a person (or another fixture) may already control.
+RESERVED_DEMO_EMAILS = (
+    "demo.admin@nestfind.local",
+    "demo.poster@nestfind.local",
+    "demo.scout@nestfind.local",
+    "demo.seeker@nestfind.local",
+    "demo.student@nestfind.local",
+    "demo.poster.pending@nestfind.local",
+    "demo.poster.letter@nestfind.local",
+)
+
 
 def _demo_png_bytes(title: str, color: tuple[int, int, int]) -> bytes:
     img = Image.new("RGB", (640, 480), color=color)
@@ -201,6 +214,16 @@ class Command(BaseCommand):
             raise CommandError(
                 "seed_demo is restricted to an explicitly isolated development or test environment."
             )
+
+        if any(
+            User.objects.filter(email__iexact=email).exists()
+            for email in RESERVED_DEMO_EMAILS
+        ):
+            raise CommandError(
+                "Refusing to seed: a reserved demo identity already exists. "
+                "Use a fresh isolated database."
+            )
+
         for name in SYSTEM_PROPERTY_TYPES:
             PropertyType.objects.get_or_create(
                 slug=name.lower().replace(" ", "-"),
@@ -263,24 +286,10 @@ class Command(BaseCommand):
             seeker.role = Role.SEEKER
             seeker.save(update_fields=["role"])
 
-        # Signup cannot create admin. Next.js checks role=admin; DRF IsAdminUser
-        # checks is_staff. Both flags are required to exercise /dashboard/admin.
-        admin_user, admin_created = User.objects.get_or_create(
+        admin_user = User.objects.create_superuser(
             email="demo.admin@nestfind.local",
-            defaults={
-                "role": Role.ADMIN,
-                "is_staff": True,
-                "is_superuser": True,
-            },
+            password="DemoAdmin123!",
         )
-        if admin_created:
-            admin_user.set_password("DemoAdmin123!")
-            admin_user.save()
-        else:
-            admin_user.role = Role.ADMIN
-            admin_user.is_staff = True
-            admin_user.is_superuser = True
-            admin_user.save(update_fields=["role", "is_staff", "is_superuser"])
 
         student, student_created = User.objects.get_or_create(
             email="demo.student@nestfind.local",

@@ -71,6 +71,10 @@ jobs:
       - name: Pytest
         run: pytest
 
+      - name: QEMU helper safety checks
+        working-directory: .
+        run: bash deploy/qemu/tests/test-qemu-safety.sh
+
   frontend:
     name: Frontend lint & typecheck
     runs-on: ubuntu-latest

@@ -85,13 +85,13 @@ set -a
 . /etc/nestfind/backend.env
 set +a
 
-runuser --user=nestfind -- /var/nestfind/venv/bin/python /var/nestfind/current/backend/manage.py check --deploy
-runuser --user=nestfind -- /var/nestfind/venv/bin/python /var/nestfind/current/backend/manage.py migrate --noinput
+runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py check --deploy
+runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py migrate --noinput
 if [[ "${NESTFIND_QEMU_DEMO_SEED:-}" == "1" ]]; then
   echo "Seeding approved synthetic QEMU staging demo data; the testing flag is scoped to this command." >&2
   runuser --user=nestfind -- env NESTFIND_TESTING=1 \
-    /var/nestfind/venv/bin/python /var/nestfind/current/backend/manage.py seed_demo
+    /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py seed_demo
 fi
-runuser --user=nestfind -- /var/nestfind/venv/bin/python /var/nestfind/current/backend/manage.py collectstatic --noinput
+runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py collectstatic --noinput
 systemctl restart nestfind-backend nestfind-frontend
 echo "Configured ${hostname}. QEMU demo data is not persisted as a service setting."

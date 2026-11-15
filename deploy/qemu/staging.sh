@@ -6,7 +6,7 @@ set -euo pipefail
 readonly action="${1:-}"
 readonly repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly vm_name="${NESTFIND_QEMU_VM:-nestfind-pr10-rehearsal}"
-readonly snapshot_name="${NESTFIND_QEMU_SNAPSHOT:-clean-os-hardened}"
+readonly snapshot_name="${NESTFIND_QEMU_SNAPSHOT:-clean-os-hardened-v2-ssh}"
 readonly guest_user="${NESTFIND_QEMU_GUEST_USER:-sonic}"
 readonly host_user="$(id -un)"
 readonly host_home="$(getent passwd "$host_user" | cut -d: -f6)"
@@ -31,15 +31,18 @@ trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
-Usage: deploy/qemu/staging.sh start|stop
+Usage: deploy/qemu/staging.sh start|stop|archive
 
-start: revert the disposable VM to clean-os-hardened, deploy the current safe
-       workspace bundle, seed demo data, start an unprotected synthetic tunnel,
-       verify boundaries, and print its new private URL.
+start: revert the disposable VM to the selected clean snapshot, deploy the
+       current safe workspace bundle, seed demo data, start a protected
+       synthetic tunnel, verify boundaries, and print its new private URL.
 stop:  gracefully stop the VM, which also revokes the temporary tunnel.
+archive: print the verified tracked-file release manifest without starting a VM.
 
 Optional overrides: NESTFIND_QEMU_VM, NESTFIND_QEMU_SNAPSHOT,
-NESTFIND_QEMU_GUEST_USER, and NESTFIND_QEMU_SSH_KEY.
+NESTFIND_QEMU_GUEST_USER, NESTFIND_QEMU_SSH_KEY, and NESTFIND_ALLOWED_MAIL.
+Set NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1 only for explicitly approved,
+private synthetic testing; it cannot provide closure evidence.
 EOF
 }
 
@@ -107,16 +110,51 @@ build_archive() {
   archive_tar="${archive_dir}/release.tar"
   archive="${archive_dir}/release.tar.gz"
 
-  # Include the exact current content of tracked files, but never ambient .env,
-  # media, node_modules, Git metadata, or arbitrary untracked files. QEMU
-  # helpers are deliberately included while they remain a newly added tree.
+  # Include only regular tracked files from one NUL-delimited manifest. This
+  # deliberately excludes ambient secrets, media, Git metadata and arbitrary
+  # untracked content, including future files beneath deploy/qemu.
   (
     cd "$repo_root"
-    git ls-files -z -- . ':(exclude)deploy/qemu/**' | tar --null --files-from=- -cf "$archive_tar"
-    tar -rf "$archive_tar" deploy/qemu
+    while IFS= read -r -d '' path; do
+      [[ "$path" != /* && ! "$path" =~ (^|/)\.\.(/|$) ]] || {
+        echo "Unsafe tracked archive path: $path" >&2
+        exit 1
+      }
+      [[ -f "$path" && ! -L "$path" ]] || {
+        echo "Release archives require regular tracked files: $path" >&2
+        exit 1
+      }
+    done < <(git ls-files -z -- . ':(exclude).env' ':(exclude).env/**' \
+      ':(exclude)docs/credentials.txt' ':(exclude)backend/media/**' \
+      ':(exclude)backend/private_media/**')
+    git ls-files -z -- . ':(exclude).env' ':(exclude).env/**' \
+      ':(exclude)docs/credentials.txt' ':(exclude)backend/media/**' \
+      ':(exclude)backend/private_media/**' \
+      | tar --null --verbatim-files-from --no-recursion --files-from=- -cf "$archive_tar"
   )
   gzip -n -f "$archive_tar"
   release_archive_hash="$(sha256sum "$archive" | awk '{print $1}')"
+}
+
+require_tunnel_mode() {
+  local allowed_mail="${NESTFIND_ALLOWED_MAIL:-}"
+  local unprotected="${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}"
+  if [[ -n "$allowed_mail" && "$unprotected" == "1" ]]; then
+    echo "Choose protected NESTFIND_ALLOWED_MAIL or unprotected synthetic mode, not both." >&2
+    exit 1
+  fi
+  if [[ -z "$allowed_mail" && "$unprotected" != "1" ]]; then
+    echo "Set NESTFIND_ALLOWED_MAIL for protected rehearsal access." >&2
+    exit 1
+  fi
+  if [[ -n "$allowed_mail" && ! "$allowed_mail" =~ ^[A-Za-z0-9@._,+-]+$ ]]; then
+    echo "NESTFIND_ALLOWED_MAIL contains unsupported characters." >&2
+    exit 1
+  fi
+  if [[ -n "$unprotected" && "$unprotected" != "1" ]]; then
+    echo "NESTFIND_UNPROTECTED_SYNTHETIC_TEST must be exactly 1 when set." >&2
+    exit 1
+  fi
 }
 
 stop_vm() {
@@ -139,7 +177,8 @@ stop_vm() {
 }
 
 start_vm() {
-  local archive_hash release_id ip remote_archive remote_tools public_url
+  local archive_hash release_id ip remote_archive remote_tools public_url tunnel_env
+  require_tunnel_mode
   build_archive
   archive_hash="$release_archive_hash"
   # This is a content-addressed workspace bundle ID, not necessarily a Git
@@ -169,9 +208,14 @@ start_vm() {
   ssh "${ssh_options[@]}" "${guest_user}@${ip}" \
     "umask 077; rm -rf '${remote_tools}'; mkdir -p '${remote_tools}'; tar -xzf '${remote_archive}' -C '${remote_tools}' deploy/qemu/guest-stage-launch.sh deploy/qemu/install-release.sh; chmod 700 '${remote_tools}/deploy/qemu/'*.sh"
 
+  if [[ -n "${NESTFIND_ALLOWED_MAIL:-}" ]]; then
+    tunnel_env="NESTFIND_ALLOWED_MAIL=$(printf '%q' "$NESTFIND_ALLOWED_MAIL")"
+  else
+    tunnel_env="NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1"
+  fi
   echo "Enter the guest sudo password when prompted; it is never stored."
   if ! ssh -tt "${ssh_options[@]}" "${guest_user}@${ip}" \
-    "sudo env NESTFIND_RELEASE_ARCHIVE='${remote_archive}' NESTFIND_RELEASE_SHA256='${archive_hash}' NESTFIND_RELEASE_REVISION='${release_id}' /bin/bash '${remote_tools}/deploy/qemu/guest-stage-launch.sh'" \
+    "sudo env ${tunnel_env} NESTFIND_RELEASE_ARCHIVE='${remote_archive}' NESTFIND_RELEASE_SHA256='${archive_hash}' NESTFIND_RELEASE_REVISION='${release_id}' /bin/bash '${remote_tools}/deploy/qemu/guest-stage-launch.sh'" \
     | tee "$launch_output"; then
     exit 1
   fi
@@ -196,6 +240,13 @@ case "$action" in
     require_host_tools
     ensure_ssh_agent
     start_vm
+    ;;
+  archive)
+    command -v git >/dev/null || { echo "Missing host command: git" >&2; exit 1; }
+    command -v tar >/dev/null || { echo "Missing host command: tar" >&2; exit 1; }
+    command -v gzip >/dev/null || { echo "Missing host command: gzip" >&2; exit 1; }
+    build_archive
+    tar -tzf "$archive"
     ;;
   stop)
     command -v virsh >/dev/null || { echo "Missing host command: virsh" >&2; exit 1; }

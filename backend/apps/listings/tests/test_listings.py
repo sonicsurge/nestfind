@@ -744,6 +744,37 @@ class TestSeedDemo:
         assert detail.status_code == status.HTTP_200_OK
         assert [photo["sort_order"] for photo in detail.data["photos"]] == list(range(6))
 
-        call_command("seed_demo")
+        with pytest.raises(CommandError, match="reserved demo identity"):
+            call_command("seed_demo")
         house.refresh_from_db()
         assert house.photos.count() == 6
+
+    def test_seed_refuses_to_mutate_a_preclaimed_demo_admin(self):
+        preclaimed = User.objects.create_user(
+            email="demo.admin@nestfind.local",
+            password="AttackerChosen123!",
+            role=Role.SEEKER,
+        )
+
+        with pytest.raises(CommandError, match="reserved demo identity"):
+            call_command("seed_demo")
+
+        preclaimed.refresh_from_db()
+        assert preclaimed.role == Role.SEEKER
+        assert preclaimed.is_staff is False
+        assert preclaimed.is_superuser is False
+
+    def test_seed_refuses_to_mutate_a_preclaimed_demo_poster(self):
+        preclaimed = User.objects.create_user(
+            email="demo.poster@nestfind.local",
+            password="AttackerChosen123!",
+            role=Role.SEEKER,
+        )
+
+        with pytest.raises(CommandError, match="reserved demo identity"):
+            call_command("seed_demo")
+
+        preclaimed.refresh_from_db()
+        assert preclaimed.role == Role.SEEKER
+        assert preclaimed.is_verified_poster is False
+        assert preclaimed.check_password("AttackerChosen123!")
