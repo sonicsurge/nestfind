@@ -33,6 +33,9 @@ if grep -Fqx "$sentinel" <<<"$manifest"; then
   exit 1
 fi
 grep -Fqx 'deploy/qemu/staging.sh' <<<"$manifest"
+grep -Fq 'systemctl daemon-reload' deploy/qemu/install-release.sh
+grep -Fq '/var/nestfind/current/.venv/bin/gunicorn' \
+  deploy/qemu/systemd/nestfind-backend.service.template
 
 if env -u NESTFIND_ALLOWED_MAIL -u NESTFIND_UNPROTECTED_SYNTHETIC_TEST \
   bash deploy/qemu/start-quick-tunnel.sh >"$tunnel_gate_output" 2>&1; then

@@ -56,6 +56,12 @@ if [[ ! -f "$release_dir/.nestfind-release-ready" ]]; then
   trap - EXIT
 fi
 
+install -m 0644 "$release_dir/deploy/qemu/systemd/nestfind-backend.service.template" \
+  /etc/systemd/system/nestfind-backend.service
+install -m 0644 "$release_dir/deploy/qemu/systemd/nestfind-frontend.service.template" \
+  /etc/systemd/system/nestfind-frontend.service
+systemctl daemon-reload
+
 ln -s "$release_dir" /var/nestfind/current.new
 mv -Tf /var/nestfind/current.new /var/nestfind/current
 echo "Installed release $NESTFIND_RELEASE_REVISION. Configure the temporary hostname before starting app services."
