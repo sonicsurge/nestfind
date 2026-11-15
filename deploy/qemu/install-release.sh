@@ -43,16 +43,16 @@ if [[ ! -f "$release_dir/.nestfind-release-ready" ]]; then
     echo "The rehearsal guest must provide npm." >&2
     exit 1
   }
-  runuser --user=nestfind -- python3 -m venv "$stage_dir/.venv"
-  runuser --user=nestfind -- "$stage_dir/.venv/bin/pip" install --require-hashes -r "$stage_dir/backend/requirements.lock"
   runuser --user=nestfind -- npm --prefix "$stage_dir/frontend" ci
   runuser --user=nestfind -- env NODE_ENV=production API_ORIGIN=http://127.0.0.1:8000 \
     NESTFIND_EDGE_CLIENT_IP_HEADER=X-Nestfind-Client-IP \
     NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL=privacy-rehearsal@example.invalid \
     npm --prefix "$stage_dir/frontend" run build
-  touch "$stage_dir/.nestfind-release-ready"
-  chown nestfind:nestfind "$stage_dir/.nestfind-release-ready"
   mv "$stage_dir" "$release_dir"
+  runuser --user=nestfind -- python3 -m venv "$release_dir/.venv"
+  runuser --user=nestfind -- "$release_dir/.venv/bin/pip" install --require-hashes -r "$release_dir/backend/requirements.lock"
+  touch "$release_dir/.nestfind-release-ready"
+  chown nestfind:nestfind "$release_dir/.nestfind-release-ready"
   trap - EXIT
 fi
 
