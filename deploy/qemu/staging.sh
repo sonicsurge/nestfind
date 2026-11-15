@@ -11,6 +11,7 @@ readonly guest_user="${NESTFIND_QEMU_GUEST_USER:-sonic}"
 readonly host_user="$(id -un)"
 readonly host_home="$(getent passwd "$host_user" | cut -d: -f6)"
 readonly ssh_key="${NESTFIND_QEMU_SSH_KEY:-${host_home}/.ssh/nestfind-qemu-staging}"
+readonly sudo_askpass="${NESTFIND_QEMU_SUDO_ASKPASS:-/usr/bin/ksshaskpass}"
 
 archive=""
 archive_dir=""
@@ -55,6 +56,10 @@ require_host_tools() {
   done
   [[ -r "$ssh_key" ]] || {
     echo "SSH key not found: $ssh_key" >&2
+    exit 1
+  }
+  [[ -x "$sudo_askpass" ]] || {
+    echo "Guest sudo askpass program is not executable: $sudo_askpass" >&2
     exit 1
   }
   [[ "$guest_user" =~ ^[a-z_][a-z0-9_-]*$ ]] || {
@@ -213,9 +218,10 @@ start_vm() {
   else
     tunnel_env="NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1"
   fi
-  echo "Enter the guest sudo password when prompted; it is never stored."
-  if ! ssh -tt "${ssh_options[@]}" "${guest_user}@${ip}" \
-    "sudo env ${tunnel_env} NESTFIND_RELEASE_ARCHIVE='${remote_archive}' NESTFIND_RELEASE_SHA256='${archive_hash}' NESTFIND_RELEASE_REVISION='${release_id}' /bin/bash '${remote_tools}/deploy/qemu/guest-stage-launch.sh'" \
+  echo "A graphical prompt will request the guest sudo password; it is never stored."
+  if ! "$sudo_askpass" "Nestfind QEMU guest sudo password:" \
+    | ssh -tt "${ssh_options[@]}" "${guest_user}@${ip}" \
+      "sudo -S -p '' env ${tunnel_env} NESTFIND_RELEASE_ARCHIVE='${remote_archive}' NESTFIND_RELEASE_SHA256='${archive_hash}' NESTFIND_RELEASE_REVISION='${release_id}' /bin/bash '${remote_tools}/deploy/qemu/guest-stage-launch.sh'" \
     | tee "$launch_output"; then
     exit 1
   fi
