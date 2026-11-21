@@ -70,3 +70,23 @@ def test_env_production_example_lists_required_keys():
         "TRUSTED_BFF_IPS",
     ):
         assert key in text
+
+
+def test_ci_runs_full_and_runtime_npm_audit():
+    """NF-SEC-047: CI must keep both npm audit gates as committed regressions."""
+    workflow = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "npm audit --omit=dev" in workflow
+    assert re.search(r"(?m)^\s+run:\s+npm audit\s*$", workflow)
+    assert "pip-audit -r requirements.lock" in workflow
+
+
+def test_presentation_compose_binds_postgres_to_loopback():
+    """NF-SEC-017 rehearsal half: presentation Postgres must not bind all interfaces."""
+    compose = (
+        REPO_ROOT
+        / "docs/presentations/nestfind-development-progress/docker-compose.presentation.yml"
+    ).read_text(encoding="utf-8")
+    assert "127.0.0.1:55432:5432" in compose
+    assert re.search(r'(?m)^\s*-\s*"55432:5432"\s*$', compose) is None
+    root = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "127.0.0.1:5432:5432" in root
