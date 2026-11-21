@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 from apps.verification.storage import private_media_storage
 
@@ -23,6 +24,13 @@ STAGE_ORDER = (
     ScoutStage.DOCUMENTATION,
     ScoutStage.COMPLETED,
 )
+
+
+class ViewingStatus(models.TextChoices):
+    SCHEDULED = "scheduled", "Scheduled"
+    ATTENDED = "attended", "Attended"
+    COMPLETED = "completed", "Completed"
+    CANCELLED = "cancelled", "Cancelled"
 
 
 class ScoutBrief(models.Model):
@@ -64,18 +72,32 @@ class ScoutBrief(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            # Commission amount only after lease; paid only with a positive amount.
+            models.CheckConstraint(
+                condition=Q(commission_amount_ksh__isnull=True)
+                | Q(lease_confirmed=True),
+                name="scout_brief_commission_requires_lease",
+            ),
+            models.CheckConstraint(
+                condition=Q(commission_paid=False)
+                | (
+                    Q(commission_paid=True)
+                    & Q(lease_confirmed=True)
+                    & Q(commission_amount_ksh__isnull=False)
+                    & Q(commission_amount_ksh__gt=0)
+                ),
+                name="scout_brief_commission_paid_requires_amount",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Brief {self.id} ({self.current_stage})"
 
     @property
     def payment_allowed(self) -> bool:
-        try:
-            return STAGE_ORDER.index(self.current_stage) >= STAGE_ORDER.index(
-                ScoutStage.VIEWINGS
-            )
-        except ValueError:
-            return False
+        """Fee eligibility comes from a completed viewing, never stage name (ADR-016)."""
+        return self.viewings.filter(status=ViewingStatus.COMPLETED).exists()
 
 
 class ScoutStageLog(models.Model):
@@ -102,12 +124,6 @@ class ScoutStageLog(models.Model):
         return f"{self.brief_id} @ {self.stage}"
 
 
-class ViewingStatus(models.TextChoices):
-    SCHEDULED = "scheduled", "Scheduled"
-    COMPLETED = "completed", "Completed"
-    CANCELLED = "cancelled", "Cancelled"
-
-
 class ViewingRecord(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     brief = models.ForeignKey(
@@ -120,6 +136,14 @@ class ViewingRecord(models.Model):
         max_length=16, choices=ViewingStatus.choices, default=ViewingStatus.SCHEDULED
     )
     scheduled_for = models.DateTimeField(null=True, blank=True)
+    attended_at = models.DateTimeField(null=True, blank=True)
+    attended_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attended_viewings",
+    )
     completed_at = models.DateTimeField(null=True, blank=True)
     completed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -136,8 +160,40 @@ class ViewingRecord(models.Model):
         blank=True,
         related_name="confirmed_viewings",
     )
+    staff_override_at = models.DateTimeField(null=True, blank=True)
+    staff_override_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="override_completed_viewings",
+    )
+    staff_override_reason = models.TextField(blank=True, default="")
     evidence_note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(status=ViewingStatus.ATTENDED)
+                | (
+                    Q(attended_at__isnull=False)
+                    & ~Q(evidence_note="")
+                ),
+                name="viewing_attended_requires_evidence",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status=ViewingStatus.COMPLETED)
+                | (
+                    Q(attended_at__isnull=False)
+                    & (
+                        Q(client_confirmed_at__isnull=False)
+                        | ~Q(staff_override_reason="")
+                    )
+                ),
+                name="viewing_completed_requires_confirm_or_override",
+            ),
+        ]
 
 
 class ScoutAuditEvent(models.Model):

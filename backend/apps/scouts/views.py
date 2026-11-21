@@ -1,4 +1,3 @@
-from django.db import transaction
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
@@ -6,32 +5,43 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
 from apps.core.throttles import BriefCreateThrottle
-from apps.scouts.models import ScoutBrief, ScoutStage
+from apps.scouts.models import ScoutBrief, ScoutStage, ViewingRecord
 from apps.scouts.permissions import IsScout, IsSeekerOrStudent
 from apps.scouts.serializers import (
-    AdminBriefPatchSerializer,
+    AdminFinanceReasonSerializer,
     AdminScoutBriefSerializer,
     AssignScoutSerializer,
     BriefShareLinkSerializer,
+    CommissionAmountSerializer,
     PublicBriefShareSerializer,
     ScoutBriefCreateSerializer,
     ScoutBriefSerializer,
     ScoutStageUpdateSerializer,
-    ViewingSerializer,
+    ServiceFeeQuoteSerializer,
+    ViewingAttendanceSerializer,
+    ViewingScheduleSerializer,
+    ViewingStaffOverrideSerializer,
 )
 from apps.scouts.services import (
     assign_scout,
+    clear_commission_amount,
+    confirm_lease,
     confirm_viewing,
     create_or_rotate_share,
     get_active_brief_by_share_token,
-    record_viewing,
+    mark_commission_paid,
+    mark_service_fee_paid,
+    quote_service_fee,
+    record_viewing_attendance,
+    reverse_commission_paid,
+    reverse_lease,
+    reverse_service_fee_paid,
     revoke_share,
-    set_lease_confirmed,
-    set_service_fee_paid,
-    set_service_fee_quote,
+    schedule_viewing,
+    set_commission_amount,
     share_public_url,
+    staff_override_complete_viewing,
     update_brief_stage,
-    update_commission,
 )
 
 
@@ -40,7 +50,7 @@ def _brief_response(
 ) -> Response:
     brief = (
         ScoutBrief.objects.select_related("client", "assigned_scout")
-        .prefetch_related("stage_logs__updated_by")
+        .prefetch_related("stage_logs__updated_by", "viewings")
         .get(pk=brief.pk)
     )
     return Response(serializer_class(brief, context={"request": request}).data)
@@ -54,7 +64,7 @@ class SeekerBriefListCreateView(APIView):
         qs = (
             ScoutBrief.objects.filter(client=request.user)
             .select_related("client", "assigned_scout")
-            .prefetch_related("stage_logs__updated_by")
+            .prefetch_related("stage_logs__updated_by", "viewings")
         )
         return Response(
             ScoutBriefSerializer(qs, many=True, context={"request": request}).data
@@ -68,7 +78,7 @@ class SeekerBriefListCreateView(APIView):
         brief = serializer.save()
         brief = (
             ScoutBrief.objects.select_related("client", "assigned_scout")
-            .prefetch_related("stage_logs__updated_by")
+            .prefetch_related("stage_logs__updated_by", "viewings")
             .get(pk=brief.pk)
         )
         return Response(
@@ -84,7 +94,7 @@ class SeekerBriefDetailView(APIView):
         try:
             brief = (
                 ScoutBrief.objects.select_related("client", "assigned_scout")
-                .prefetch_related("stage_logs__updated_by")
+                .prefetch_related("stage_logs__updated_by", "viewings")
                 .get(pk=brief_id, client=request.user)
             )
         except ScoutBrief.DoesNotExist:
@@ -159,7 +169,7 @@ class ScoutBriefListView(APIView):
         qs = (
             ScoutBrief.objects.filter(assigned_scout=request.user)
             .select_related("client", "assigned_scout")
-            .prefetch_related("stage_logs__updated_by")
+            .prefetch_related("stage_logs__updated_by", "viewings")
         )
         stage = request.query_params.get("stage")
         if stage:
@@ -202,6 +212,8 @@ class ScoutBriefStageUpdateView(APIView):
 
 
 class ScoutViewingCreateView(APIView):
+    """Schedule only — attendance and completion are separate actions (ADR-016)."""
+
     permission_classes = [IsAuthenticated, IsScout]
 
     def post(self, request, brief_id):
@@ -211,29 +223,57 @@ class ScoutViewingCreateView(APIView):
             return Response(
                 {"detail": "Brief not found."}, status=status.HTTP_404_NOT_FOUND
             )
-        serializer = ViewingSerializer(data=request.data)
+        serializer = ViewingScheduleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            viewing = record_viewing(
+            viewing = schedule_viewing(
                 brief=brief,
                 actor=request.user,
-                completed=serializer.validated_data["completed"],
-                evidence_note=serializer.validated_data.get("evidence_note", ""),
+                listing_id=serializer.validated_data["listing_id"],
+                scheduled_for=serializer.validated_data["scheduled_for"],
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(
-            {"id": str(viewing.id), "status": viewing.status},
+            {
+                "id": str(viewing.id),
+                "status": viewing.status,
+                "listing_id": str(viewing.listing_id),
+                "scheduled_for": viewing.scheduled_for,
+            },
             status=status.HTTP_201_CREATED,
         )
+
+
+class ScoutViewingAttendView(APIView):
+    permission_classes = [IsAuthenticated, IsScout]
+
+    def post(self, request, brief_id, viewing_id):
+        try:
+            viewing = ViewingRecord.objects.select_related("brief").get(
+                pk=viewing_id, brief_id=brief_id, brief__assigned_scout=request.user
+            )
+        except ViewingRecord.DoesNotExist:
+            return Response(
+                {"detail": "Viewing not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        serializer = ViewingAttendanceSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            viewing = record_viewing_attendance(
+                viewing=viewing,
+                actor=request.user,
+                evidence_note=serializer.validated_data["evidence_note"],
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"id": str(viewing.id), "status": viewing.status})
 
 
 class SeekerViewingConfirmView(APIView):
     permission_classes = [IsAuthenticated, IsSeekerOrStudent]
 
     def post(self, request, brief_id, viewing_id):
-        from apps.scouts.models import ViewingRecord
-
         try:
             viewing = ViewingRecord.objects.select_related("brief").get(
                 pk=viewing_id, brief_id=brief_id, brief__client=request.user
@@ -245,7 +285,34 @@ class SeekerViewingConfirmView(APIView):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response({"id": str(viewing.id), "confirmed": True})
+        return Response(
+            {"id": str(viewing.id), "status": viewing.status, "confirmed": True}
+        )
+
+
+class AdminViewingOverrideCompleteView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, brief_id, viewing_id):
+        try:
+            viewing = ViewingRecord.objects.select_related("brief").get(
+                pk=viewing_id, brief_id=brief_id
+            )
+        except ViewingRecord.DoesNotExist:
+            return Response(
+                {"detail": "Viewing not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        serializer = ViewingStaffOverrideSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            viewing = staff_override_complete_viewing(
+                viewing=viewing,
+                actor=request.user,
+                reason=serializer.validated_data["reason"],
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"id": str(viewing.id), "status": viewing.status})
 
 
 class AdminUnassignedBriefListView(APIView):
@@ -257,7 +324,7 @@ class AdminUnassignedBriefListView(APIView):
                 assigned_scout__isnull=True, current_stage=ScoutStage.BRIEF
             )
             .select_related("client", "assigned_scout")
-            .prefetch_related("stage_logs__updated_by")
+            .prefetch_related("stage_logs__updated_by", "viewings")
         )
         return Response(
             AdminScoutBriefSerializer(qs, many=True, context={"request": request}).data
@@ -271,7 +338,7 @@ class AdminBriefListView(APIView):
         qs = (
             ScoutBrief.objects.all()
             .select_related("client", "assigned_scout")
-            .prefetch_related("stage_logs__updated_by")
+            .prefetch_related("stage_logs__updated_by", "viewings")
         )
         return Response(
             AdminScoutBriefSerializer(qs, many=True, context={"request": request}).data
@@ -304,57 +371,153 @@ class AdminAssignScoutView(APIView):
         return _brief_response(brief, request)
 
 
-class AdminBriefPatchView(APIView):
+def _admin_brief_or_404(brief_id):
+    try:
+        return ScoutBrief.objects.get(pk=brief_id)
+    except ScoutBrief.DoesNotExist:
+        return None
+
+
+def _run_finance_action(request, brief_id, serializer_class, action):
+    brief = _admin_brief_or_404(brief_id)
+    if brief is None:
+        return Response(
+            {"detail": "Brief not found."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    serializer = serializer_class(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    try:
+        brief = action(brief, actor=request.user, **serializer.validated_data)
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    return _brief_response(brief, request, AdminScoutBriefSerializer)
+
+
+class AdminQuoteServiceFeeView(APIView):
     permission_classes = [IsAdminUser]
 
-    def patch(self, request, brief_id):
-        try:
-            brief = ScoutBrief.objects.get(pk=brief_id)
-        except ScoutBrief.DoesNotExist:
-            return Response(
-                {"detail": "Brief not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        serializer = AdminBriefPatchSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-        try:
-            with transaction.atomic():
-                if "service_fee_paid" in data:
-                    set_service_fee_paid(
-                        brief,
-                        paid=data["service_fee_paid"],
-                        actor=request.user,
-                        reason=data.get("reason", ""),
-                        override=data.get("viewing_override", False),
-                    )
-                if "lease_confirmed" in data:
-                    set_lease_confirmed(
-                        brief,
-                        confirmed=data["lease_confirmed"],
-                        actor=request.user,
-                        reason=data.get("reason", ""),
-                    )
-                if "service_fee_quoted_ksh" in data:
-                    set_service_fee_quote(
-                        brief,
-                        amount=data["service_fee_quoted_ksh"],
-                        actor=request.user,
-                        reason=data.get("reason", ""),
-                    )
-                if "commission_amount_ksh" in data or "commission_paid" in data:
-                    kwargs = {"actor": request.user, "reason": data["reason"]}
-                    if "commission_amount_ksh" in data:
-                        kwargs["amount"] = data["commission_amount_ksh"]
-                    if "commission_paid" in data:
-                        kwargs["paid"] = data["commission_paid"]
-                    update_commission(brief, **kwargs)
-        except ValueError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        return _brief_response(brief, request, AdminScoutBriefSerializer)
+    def post(self, request, brief_id):
+        return _run_finance_action(
+            request,
+            brief_id,
+            ServiceFeeQuoteSerializer,
+            lambda brief, actor, amount, reason: quote_service_fee(
+                brief, amount=amount, actor=actor, reason=reason
+            ),
+        )
+
+
+class AdminMarkServiceFeePaidView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, brief_id):
+        return _run_finance_action(
+            request,
+            brief_id,
+            AdminFinanceReasonSerializer,
+            lambda brief, actor, reason: mark_service_fee_paid(
+                brief, actor=actor, reason=reason
+            ),
+        )
+
+
+class AdminReverseServiceFeePaidView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, brief_id):
+        return _run_finance_action(
+            request,
+            brief_id,
+            AdminFinanceReasonSerializer,
+            lambda brief, actor, reason: reverse_service_fee_paid(
+                brief, actor=actor, reason=reason
+            ),
+        )
+
+
+class AdminConfirmLeaseView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, brief_id):
+        return _run_finance_action(
+            request,
+            brief_id,
+            AdminFinanceReasonSerializer,
+            lambda brief, actor, reason: confirm_lease(
+                brief, actor=actor, reason=reason
+            ),
+        )
+
+
+class AdminReverseLeaseView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, brief_id):
+        return _run_finance_action(
+            request,
+            brief_id,
+            AdminFinanceReasonSerializer,
+            lambda brief, actor, reason: reverse_lease(
+                brief, actor=actor, reason=reason
+            ),
+        )
+
+
+class AdminSetCommissionAmountView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, brief_id):
+        return _run_finance_action(
+            request,
+            brief_id,
+            CommissionAmountSerializer,
+            lambda brief, actor, amount, reason: set_commission_amount(
+                brief, amount=amount, actor=actor, reason=reason
+            ),
+        )
+
+
+class AdminClearCommissionAmountView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, brief_id):
+        return _run_finance_action(
+            request,
+            brief_id,
+            AdminFinanceReasonSerializer,
+            lambda brief, actor, reason: clear_commission_amount(
+                brief, actor=actor, reason=reason
+            ),
+        )
+
+
+class AdminMarkCommissionPaidView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, brief_id):
+        return _run_finance_action(
+            request,
+            brief_id,
+            AdminFinanceReasonSerializer,
+            lambda brief, actor, reason: mark_commission_paid(
+                brief, actor=actor, reason=reason
+            ),
+        )
+
+
+class AdminReverseCommissionPaidView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, brief_id):
+        return _run_finance_action(
+            request,
+            brief_id,
+            AdminFinanceReasonSerializer,
+            lambda brief, actor, reason: reverse_commission_paid(
+                brief, actor=actor, reason=reason
+            ),
+        )
 
 
 class AdminScoutListView(APIView):

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import { RequireAuth } from "@/lib/require-auth";
 import {
+  confirmViewing,
   createOrRotateBriefShare,
   getSeekerBrief,
   revokeBriefShare,
@@ -151,6 +152,7 @@ function TrackerBody({
 }) {
   const [brief, setBrief] = useState<ScoutBrief | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setError(null);
@@ -196,6 +198,47 @@ function TrackerBody({
           <>
             <StageStepper current={brief.current_stage} />
             <BriefSummary brief={brief} />
+            {(brief.viewings ?? []).length > 0 ? (
+              <section className="mt-8 border-t border-[var(--muted)]/20 pt-8">
+                <h2 className="font-[family-name:var(--font-display)] text-xl">
+                  Viewings
+                </h2>
+                <ul className="mt-4 space-y-3 font-[family-name:var(--font-sans)] text-sm">
+                  {(brief.viewings ?? []).map((viewing) => (
+                    <li key={viewing.id}>
+                      <p>
+                        {viewing.status}
+                        {viewing.scheduled_for
+                          ? ` · ${new Date(viewing.scheduled_for).toLocaleString()}`
+                          : ""}
+                      </p>
+                      {viewing.status === "attended" ? (
+                        <button
+                          type="button"
+                          disabled={confirmingId === viewing.id}
+                          onClick={() => {
+                            setConfirmingId(viewing.id);
+                            void confirmViewing(brief.id, viewing.id)
+                              .then(() => refresh())
+                              .catch((err) =>
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Could not confirm viewing.",
+                                ),
+                              )
+                              .finally(() => setConfirmingId(null));
+                          }}
+                          className="mt-2 rounded bg-[var(--accent)] px-3 py-1 text-white disabled:opacity-60"
+                        >
+                          Confirm accompanied viewing
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             <ParentSharePanel briefId={brief.id} />
             <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
               Scout notes

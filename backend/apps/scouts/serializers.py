@@ -3,7 +3,7 @@ import re
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
-from apps.scouts.models import ScoutBrief, ScoutStage, ScoutStageLog
+from apps.scouts.models import ScoutBrief, ScoutStage, ScoutStageLog, ViewingRecord
 from apps.scouts.services import (
     create_brief,
     linked_listing_payload,
@@ -29,12 +29,31 @@ class ScoutStageLogSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class ViewingRecordSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ViewingRecord
+        fields = (
+            "id",
+            "listing_id",
+            "status",
+            "scheduled_for",
+            "attended_at",
+            "completed_at",
+            "client_confirmed_at",
+            "staff_override_at",
+            "evidence_note",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
 class ScoutBriefSerializer(serializers.ModelSerializer):
     client_email = serializers.EmailField(source="client.email", read_only=True)
     assigned_scout_email = serializers.EmailField(
         source="assigned_scout.email", read_only=True, allow_null=True
     )
     stage_logs = ScoutStageLogSerializer(many=True, read_only=True)
+    viewings = ViewingRecordSerializer(many=True, read_only=True)
     payment_allowed = serializers.BooleanField(read_only=True)
     linked_listing = serializers.SerializerMethodField()
 
@@ -55,6 +74,7 @@ class ScoutBriefSerializer(serializers.ModelSerializer):
             "payment_allowed",
             "linked_listing",
             "stage_logs",
+            "viewings",
             "created_at",
             "updated_at",
         )
@@ -73,6 +93,7 @@ class ScoutBriefSerializer(serializers.ModelSerializer):
             "payment_allowed",
             "linked_listing",
             "stage_logs",
+            "viewings",
             "created_at",
             "updated_at",
         )
@@ -160,41 +181,29 @@ class AssignScoutSerializer(serializers.Serializer):
         return value
 
 
-class AdminBriefPatchSerializer(serializers.Serializer):
-    service_fee_quoted_ksh = serializers.IntegerField(
-        min_value=0, required=False, allow_null=True
-    )
-    service_fee_paid = serializers.BooleanField(required=False)
-    lease_confirmed = serializers.BooleanField(required=False)
-    commission_amount_ksh = serializers.IntegerField(
-        min_value=0, required=False, allow_null=True
-    )
-    commission_paid = serializers.BooleanField(required=False)
-    viewing_override = serializers.BooleanField(required=False, default=False)
-    reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
-
-    def validate(self, attrs):
-        financial_fields = {
-            "service_fee_quoted_ksh",
-            "service_fee_paid",
-            "lease_confirmed",
-            "commission_amount_ksh",
-            "commission_paid",
-        }
-        if not financial_fields.intersection(attrs):
-            raise serializers.ValidationError("Provide a financial field to update.")
-        if len((attrs.get("reason") or "").strip()) < 10:
-            raise serializers.ValidationError(
-                {"reason": "Provide a detailed reason of at least 10 characters."}
-            )
-        return attrs
+class AdminFinanceReasonSerializer(serializers.Serializer):
+    reason = serializers.CharField(min_length=10, max_length=2000)
 
 
-class ViewingSerializer(serializers.Serializer):
-    completed = serializers.BooleanField(default=True)
-    evidence_note = serializers.CharField(
-        required=False, allow_blank=True, max_length=2000
-    )
+class ServiceFeeQuoteSerializer(AdminFinanceReasonSerializer):
+    amount = serializers.IntegerField(min_value=0)
+
+
+class CommissionAmountSerializer(AdminFinanceReasonSerializer):
+    amount = serializers.IntegerField(min_value=1)
+
+
+class ViewingScheduleSerializer(serializers.Serializer):
+    listing_id = serializers.UUIDField()
+    scheduled_for = serializers.DateTimeField()
+
+
+class ViewingAttendanceSerializer(serializers.Serializer):
+    evidence_note = serializers.CharField(min_length=10, max_length=2000)
+
+
+class ViewingStaffOverrideSerializer(serializers.Serializer):
+    reason = serializers.CharField(min_length=20, max_length=2000)
 
 
 class PublicShareStageNoteSerializer(serializers.Serializer):

@@ -8,7 +8,9 @@ import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
 import {
+  attendViewing,
   listScoutBriefs,
+  scheduleViewing,
   updateScoutBriefStage,
   SCOUT_STAGES,
   type ScoutBrief,
@@ -34,6 +36,11 @@ function ScoutDashboardBody() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [stage, setStage] = useState<ScoutStage>("scouting");
+  const [listingId, setListingId] = useState("");
+  const [scheduledFor, setScheduledFor] = useState("");
+  const [evidenceNotes, setEvidenceNotes] = useState<Record<string, string>>(
+    {},
+  );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -83,6 +90,49 @@ function ScoutDashboardBody() {
       setNotes("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update stage.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function onScheduleViewing(e: FormEvent) {
+    e.preventDefault();
+    if (!selected) return;
+    setPending(true);
+    setError(null);
+    try {
+      await scheduleViewing(selected.id, {
+        listing_id: listingId.trim(),
+        scheduled_for: new Date(scheduledFor).toISOString(),
+      });
+      setListingId("");
+      setScheduledFor("");
+      await refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not schedule viewing.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function onAttend(viewingId: string) {
+    if (!selected) return;
+    const note = (evidenceNotes[viewingId] ?? "").trim();
+    if (note.length < 10) {
+      setError("Attendance evidence must be at least 10 characters.");
+      return;
+    }
+    setPending(true);
+    setError(null);
+    try {
+      await attendViewing(selected.id, viewingId, note);
+      await refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not record attendance.",
+      );
     } finally {
       setPending(false);
     }
@@ -255,6 +305,83 @@ function ScoutDashboardBody() {
                 {pending ? "Saving…" : "Save update"}
               </button>
             </form>
+            {selected.current_stage === "viewings" ? (
+              <section className="mt-8 space-y-4 border-t border-[var(--muted)]/20 pt-8">
+                <h2 className="font-[family-name:var(--font-display)] text-xl">
+                  Schedule viewing
+                </h2>
+                <form
+                  onSubmit={(e) => void onScheduleViewing(e)}
+                  className="space-y-3"
+                >
+                  <label className="block font-[family-name:var(--font-sans)] text-sm">
+                    Published listing ID
+                    <input
+                      className={field}
+                      value={listingId}
+                      onChange={(e) => setListingId(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="block font-[family-name:var(--font-sans)] text-sm">
+                    Scheduled for
+                    <input
+                      type="datetime-local"
+                      className={field}
+                      value={scheduledFor}
+                      onChange={(e) => setScheduledFor(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={pending}
+                    className="rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-white disabled:opacity-60"
+                  >
+                    Schedule viewing
+                  </button>
+                </form>
+                <ul className="space-y-4 font-[family-name:var(--font-sans)] text-sm">
+                  {(selected.viewings ?? []).map((viewing) => (
+                    <li
+                      key={viewing.id}
+                      className="border-t border-[var(--muted)]/20 pt-3"
+                    >
+                      <p>
+                        {viewing.status} ·{" "}
+                        {viewing.scheduled_for
+                          ? new Date(viewing.scheduled_for).toLocaleString()
+                          : "unscheduled"}
+                      </p>
+                      {viewing.status === "scheduled" ? (
+                        <div className="mt-2 space-y-2">
+                          <textarea
+                            className={field}
+                            rows={2}
+                            placeholder="Attendance evidence (≥10 characters)"
+                            value={evidenceNotes[viewing.id] ?? ""}
+                            onChange={(e) =>
+                              setEvidenceNotes((prev) => ({
+                                ...prev,
+                                [viewing.id]: e.target.value,
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() => void onAttend(viewing.id)}
+                            className="rounded border border-[var(--accent)] px-3 py-1 text-[var(--accent)] disabled:opacity-60"
+                          >
+                            Record attendance
+                          </button>
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             <Link
               href={`/dashboard/scout/briefs/${selected.id}/chat`}
               className="mt-4 inline-flex rounded border border-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]"

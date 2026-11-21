@@ -9,9 +9,18 @@ import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
 import {
   assignScout,
+  clearCommissionAmount,
+  confirmLease,
   listAdminBriefs,
   listAdminScouts,
-  patchAdminBrief,
+  markCommissionPaid,
+  markServiceFeePaid,
+  overrideCompleteViewing,
+  quoteServiceFee,
+  reverseCommissionPaid,
+  reverseLease,
+  reverseServiceFeePaid,
+  setCommissionAmount,
   type AdminScoutBrief,
   type ScoutUser,
 } from "@/lib/scouts";
@@ -33,8 +42,8 @@ function AdminDashboardBody() {
   const [financialReasons, setFinancialReasons] = useState<
     Record<string, string>
   >({});
-  const [viewingOverrides, setViewingOverrides] = useState<
-    Record<string, boolean>
+  const [overrideReasons, setOverrideReasons] = useState<
+    Record<string, string>
   >({});
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -136,7 +145,8 @@ function AdminDashboardBody() {
     if (!reason) return;
     setError(null);
     try {
-      await patchAdminBrief(briefId, { lease_confirmed: confirmed, reason });
+      if (confirmed) await confirmLease(briefId, reason);
+      else await reverseLease(briefId, reason);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Update failed.");
@@ -146,20 +156,10 @@ function AdminDashboardBody() {
   async function onMarkFeePaid(briefId: string, paid: boolean) {
     const reason = financialReason(briefId);
     if (!reason) return;
-    const override = viewingOverrides[briefId] === true;
-    if (paid && override && reason.length < 20) {
-      setError(
-        "A viewing override needs a detailed reason of at least 20 characters.",
-      );
-      return;
-    }
     setError(null);
     try {
-      await patchAdminBrief(briefId, {
-        service_fee_paid: paid,
-        viewing_override: override,
-        reason,
-      });
+      if (paid) await markServiceFeePaid(briefId, reason);
+      else await reverseServiceFeePaid(briefId, reason);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Fee update failed.");
@@ -168,8 +168,8 @@ function AdminDashboardBody() {
 
   async function onSaveFeeQuote(briefId: string) {
     const raw = (feeQuotes[briefId] ?? "").trim();
-    const value = raw === "" ? null : Number(raw);
-    if (raw !== "" && (!Number.isFinite(value) || (value as number) < 0)) {
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) {
       setError("Fee quote must be a non-negative number.");
       return;
     }
@@ -178,10 +178,7 @@ function AdminDashboardBody() {
     setError(null);
     setMessage(null);
     try {
-      await patchAdminBrief(briefId, {
-        service_fee_quoted_ksh: value,
-        reason,
-      });
+      await quoteServiceFee(briefId, value, reason);
       setMessage("Service fee quote saved (manual / offline).");
       await refresh();
     } catch (err) {
@@ -193,21 +190,23 @@ function AdminDashboardBody() {
 
   async function onSaveCommission(briefId: string) {
     const raw = (commissions[briefId] ?? "").trim();
-    const value = raw === "" ? null : Number(raw);
-    if (raw !== "" && (!Number.isFinite(value) || (value as number) < 0)) {
-      setError("Commission amount must be a non-negative number.");
-      return;
-    }
     const reason = financialReason(briefId);
     if (!reason) return;
     setError(null);
     setMessage(null);
     try {
-      await patchAdminBrief(briefId, {
-        commission_amount_ksh: value,
-        reason,
-      });
-      setMessage("Commission amount saved (manual — no M-Pesa STK).");
+      if (raw === "") {
+        await clearCommissionAmount(briefId, reason);
+        setMessage("Commission amount cleared.");
+      } else {
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value <= 0) {
+          setError("Commission amount must be a positive number.");
+          return;
+        }
+        await setCommissionAmount(briefId, value, reason);
+        setMessage("Commission amount saved (manual — no M-Pesa STK).");
+      }
       await refresh();
     } catch (err) {
       setError(
@@ -221,12 +220,30 @@ function AdminDashboardBody() {
     if (!reason) return;
     setError(null);
     try {
-      await patchAdminBrief(briefId, { commission_paid: paid, reason });
+      if (paid) await markCommissionPaid(briefId, reason);
+      else await reverseCommissionPaid(briefId, reason);
       await refresh();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Commission update failed.",
       );
+    }
+  }
+
+  async function onOverrideViewing(briefId: string, viewingId: string) {
+    const reason = (overrideReasons[viewingId] ?? "").trim();
+    if (reason.length < 20) {
+      setError(
+        "Staff viewing completion override needs at least 20 characters.",
+      );
+      return;
+    }
+    setError(null);
+    try {
+      await overrideCompleteViewing(briefId, viewingId, reason);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Override failed.");
     }
   }
 
@@ -252,8 +269,9 @@ function AdminDashboardBody() {
               <dd>
                 One list for the full offline workflow. Unassigned cards show
                 Assign scout; every card has lease, service fee quote, and
-                landlord commission. Mark fee paid requires a client-confirmed
-                completed viewing, unless an administrator records an override.
+                landlord commission. Mark fee paid requires a completed
+                accompanied viewing. Staff may override viewing completion only
+                after attendance.
               </dd>
             </div>
           </dl>
@@ -377,21 +395,39 @@ function AdminDashboardBody() {
                     >
                       {b.service_fee_paid ? "Clear fee paid" : "Mark fee paid"}
                     </button>
-                    <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                      <input
-                        type="checkbox"
-                        checked={viewingOverrides[b.id] === true}
-                        onChange={(event) =>
-                          setViewingOverrides((previous) => ({
-                            ...previous,
-                            [b.id]: event.target.checked,
-                          }))
-                        }
-                      />
-                      Override missing client viewing confirmation (reason ≥20
-                      characters)
-                    </label>
                   </div>
+                  {(b.viewings ?? [])
+                    .filter((viewing) => viewing.status === "attended")
+                    .map((viewing) => (
+                      <div
+                        key={viewing.id}
+                        className="mt-3 flex max-w-xl flex-col gap-2 border-t border-[var(--muted)]/20 pt-3"
+                      >
+                        <p className="text-xs text-[var(--muted)]">
+                          Attended viewing {viewing.id.slice(0, 8)} — staff
+                          completion override
+                        </p>
+                        <textarea
+                          minLength={20}
+                          value={overrideReasons[viewing.id] ?? ""}
+                          onChange={(event) =>
+                            setOverrideReasons((previous) => ({
+                              ...previous,
+                              [viewing.id]: event.target.value,
+                            }))
+                          }
+                          className="min-h-16 rounded border border-[var(--muted)]/30 bg-transparent px-2 py-1 text-sm"
+                          placeholder="Immutable reason (≥20 characters)"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void onOverrideViewing(b.id, viewing.id)}
+                          className="w-fit rounded border border-[var(--accent)] px-3 py-1 text-[var(--accent)]"
+                        >
+                          Override complete viewing
+                        </button>
+                      </div>
+                    ))}
                   <div className="mt-3 flex flex-wrap items-end gap-2">
                     <label className="flex flex-col gap-1">
                       <span className="text-xs text-[var(--muted)]">

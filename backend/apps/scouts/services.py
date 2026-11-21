@@ -176,20 +176,43 @@ def create_brief(*, client, validated_data: dict) -> ScoutBrief:
     return brief
 
 
+def _cancel_future_scheduled_viewings(brief: ScoutBrief, *, actor) -> int:
+    """Cancel open future schedules; attended/completed rows stay immutable."""
+    now = timezone.now()
+    cancelled = 0
+    for viewing in ViewingRecord.objects.select_for_update().filter(
+        brief=brief,
+        status=ViewingStatus.SCHEDULED,
+        scheduled_for__gt=now,
+    ):
+        viewing.status = ViewingStatus.CANCELLED
+        viewing.save(update_fields=["status"])
+        ScoutAuditEvent.objects.create(
+            brief=brief,
+            actor=actor,
+            action="viewing_cancelled_on_reassign",
+            new_value={"viewing": str(viewing.id)},
+        )
+        cancelled += 1
+    return cancelled
+
+
 @transaction.atomic
 def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
     # Always decide from a locked row.  Admin requests can race across workers.
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
-    if brief.assigned_scout_id and brief.assigned_scout_id != scout.id:
-        raise ValueError("Brief already has an assigned scout.")
     if getattr(scout, "role", None) != Role.SCOUT or not scout.is_active:
         raise ValueError("Assigned user must have the scout role.")
-    if brief.current_stage != ScoutStage.BRIEF and not brief.assigned_scout_id:
+    if brief.assigned_scout_id is None and brief.current_stage != ScoutStage.BRIEF:
         raise ValueError("Only briefs in the brief stage can be assigned.")
-    if brief.current_stage not in (ScoutStage.BRIEF, ScoutStage.SCOUTING):
-        raise ValueError("Cannot reassign after scouting has progressed.")
+    if brief.assigned_scout_id == scout.id:
+        return brief
 
     old = str(brief.assigned_scout_id or "")
+    was_reassign = brief.assigned_scout_id is not None
+    if was_reassign:
+        _cancel_future_scheduled_viewings(brief, actor=assigned_by)
+
     brief.assigned_scout = scout
     if brief.current_stage == ScoutStage.BRIEF:
         brief.current_stage = ScoutStage.SCOUTING
@@ -212,7 +235,7 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
     ScoutAuditEvent.objects.create(
         brief=brief,
         actor=assigned_by,
-        action="assign_scout",
+        action="reassign_scout" if was_reassign else "assign_scout",
         old_value={"assigned_scout": old},
         new_value={"assigned_scout": str(scout.id)},
     )
@@ -243,6 +266,18 @@ def update_brief_stage(
         raise ValueError("Cannot move a brief backward.")
     if target_idx > current_idx + 1:
         raise ValueError("Skipping stages requires an admin override (not in v1).")
+
+    # Leaving viewings requires at least one completed accompanied viewing.
+    if (
+        brief.current_stage == ScoutStage.VIEWINGS
+        and target_idx > current_idx
+        and not ViewingRecord.objects.filter(
+            brief=brief, status=ViewingStatus.COMPLETED
+        ).exists()
+    ):
+        raise ValueError(
+            "Complete at least one accompanied viewing before leaving the viewings stage."
+        )
 
     if stage == ScoutStage.VIEWINGS and brief.current_stage == ScoutStage.SCOUTING:
         if not _has_substantive_scouting_note(brief):
@@ -320,24 +355,79 @@ def update_brief_stage(
     return brief
 
 
+def _require_assigned_scout_or_staff(*, brief, actor) -> None:
+    if actor != brief.assigned_scout and not getattr(actor, "is_staff", False):
+        raise ValueError("Only the assigned scout can update this viewing.")
+
+
 @transaction.atomic
-def record_viewing(
-    *, brief, actor, completed: bool, evidence_note: str = ""
+def schedule_viewing(
+    *, brief, actor, listing_id, scheduled_for
 ) -> ViewingRecord:
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
-    if actor != brief.assigned_scout and not actor.is_staff:
-        raise ValueError("Only the assigned scout can record a viewing.")
+    _require_assigned_scout_or_staff(brief=brief, actor=actor)
+    if brief.current_stage != ScoutStage.VIEWINGS:
+        raise ValueError("Viewings can only be scheduled in the viewings stage.")
+    try:
+        listing = Listing.objects.select_for_update().get(pk=listing_id)
+    except Listing.DoesNotExist as exc:
+        raise ValueError("Listing not found.") from exc
+    if listing.status != ListingStatus.PUBLISHED:
+        raise ValueError("Only published listings can be scheduled for a viewing.")
+    if scheduled_for is None:
+        raise ValueError("scheduled_for is required.")
     viewing = ViewingRecord.objects.create(
         brief=brief,
-        status=ViewingStatus.COMPLETED if completed else ViewingStatus.SCHEDULED,
-        completed_at=timezone.now() if completed else None,
-        completed_by=actor if completed else None,
-        evidence_note=evidence_note.strip(),
+        listing=listing,
+        status=ViewingStatus.SCHEDULED,
+        scheduled_for=scheduled_for,
     )
     ScoutAuditEvent.objects.create(
         brief=brief,
         actor=actor,
-        action="viewing_completed" if completed else "viewing_scheduled",
+        action="viewing_scheduled",
+        new_value={
+            "viewing": str(viewing.id),
+            "listing": str(listing.id),
+            "scheduled_for": scheduled_for.isoformat(),
+        },
+    )
+    return viewing
+
+
+@transaction.atomic
+def record_viewing_attendance(
+    *, viewing, actor, evidence_note: str
+) -> ViewingRecord:
+    viewing = (
+        ViewingRecord.objects.select_for_update()
+        .select_related("brief")
+        .get(pk=viewing.pk)
+    )
+    brief = ScoutBrief.objects.select_for_update().get(pk=viewing.brief_id)
+    _require_assigned_scout_or_staff(brief=brief, actor=actor)
+    if viewing.status != ViewingStatus.SCHEDULED:
+        raise ValueError("Only a scheduled viewing can be marked attended.")
+    note = (evidence_note or "").strip()
+    if len(note) < 10:
+        raise ValueError("Attendance evidence must be at least 10 characters.")
+    now = timezone.now()
+    viewing.status = ViewingStatus.ATTENDED
+    viewing.attended_at = now
+    viewing.attended_by = actor
+    viewing.evidence_note = note
+    viewing.save(
+        update_fields=[
+            "status",
+            "attended_at",
+            "attended_by",
+            "evidence_note",
+        ]
+    )
+    ScoutAuditEvent.objects.create(
+        brief=brief,
+        actor=actor,
+        action="viewing_attended",
         new_value={"viewing": str(viewing.id)},
     )
     return viewing
@@ -345,16 +435,32 @@ def record_viewing(
 
 @transaction.atomic
 def confirm_viewing(*, viewing, client) -> ViewingRecord:
-    viewing = ViewingRecord.objects.select_for_update().select_related("brief").get(pk=viewing.pk)
-    if (
-        viewing.brief.client_id != client.id
-        or viewing.status != ViewingStatus.COMPLETED
-    ):
+    viewing = (
+        ViewingRecord.objects.select_for_update()
+        .select_related("brief")
+        .get(pk=viewing.pk)
+    )
+    ScoutBrief.objects.select_for_update().get(pk=viewing.brief_id)
+    if viewing.brief.client_id != client.id:
         raise ValueError("Viewing cannot be confirmed.")
+    if viewing.status != ViewingStatus.ATTENDED:
+        raise ValueError("Only an attended viewing can be confirmed by the seeker.")
     if viewing.client_confirmed_at is None:
-        viewing.client_confirmed_at = timezone.now()
+        now = timezone.now()
+        viewing.status = ViewingStatus.COMPLETED
+        viewing.client_confirmed_at = now
         viewing.client_confirmed_by = client
-        viewing.save(update_fields=["client_confirmed_at", "client_confirmed_by"])
+        viewing.completed_at = now
+        viewing.completed_by = client
+        viewing.save(
+            update_fields=[
+                "status",
+                "client_confirmed_at",
+                "client_confirmed_by",
+                "completed_at",
+                "completed_by",
+            ]
+        )
         ScoutAuditEvent.objects.create(
             brief=viewing.brief,
             actor=client,
@@ -364,114 +470,268 @@ def confirm_viewing(*, viewing, client) -> ViewingRecord:
     return viewing
 
 
-def _require_admin_reason(*, actor, reason: str) -> str:
+@transaction.atomic
+def staff_override_complete_viewing(
+    *, viewing, actor, reason: str
+) -> ViewingRecord:
+    if not getattr(actor, "is_staff", False):
+        raise ValueError("Only an administrator can override viewing completion.")
+    reason_value = (reason or "").strip()
+    if len(reason_value) < 20:
+        raise ValueError(
+            "Staff completion override requires a reason of at least 20 characters."
+        )
+    viewing = (
+        ViewingRecord.objects.select_for_update()
+        .select_related("brief")
+        .get(pk=viewing.pk)
+    )
+    ScoutBrief.objects.select_for_update().get(pk=viewing.brief_id)
+    if viewing.status != ViewingStatus.ATTENDED:
+        raise ValueError("Staff override is allowed only after attendance.")
+    if viewing.status == ViewingStatus.COMPLETED:
+        return viewing
+    now = timezone.now()
+    viewing.status = ViewingStatus.COMPLETED
+    viewing.staff_override_at = now
+    viewing.staff_override_by = actor
+    viewing.staff_override_reason = reason_value
+    viewing.completed_at = now
+    viewing.completed_by = actor
+    viewing.save(
+        update_fields=[
+            "status",
+            "staff_override_at",
+            "staff_override_by",
+            "staff_override_reason",
+            "completed_at",
+            "completed_by",
+        ]
+    )
+    ScoutAuditEvent.objects.create(
+        brief=viewing.brief,
+        actor=actor,
+        action="viewing_staff_override_completed",
+        new_value={"viewing": str(viewing.id)},
+        reason=reason_value,
+    )
+    return viewing
+
+
+def _require_admin_reason(*, actor, reason: str, minimum: int = 10) -> str:
     if not getattr(actor, "is_staff", False):
         raise ValueError("Only an administrator can update financial records.")
     value = (reason or "").strip()
-    if len(value) < 10:
-        raise ValueError("A detailed reason of at least 10 characters is required.")
+    if len(value) < minimum:
+        raise ValueError(
+            f"A detailed reason of at least {minimum} characters is required."
+        )
     return value
 
 
+def _require_completed_viewing(brief: ScoutBrief) -> None:
+    if not ViewingRecord.objects.filter(
+        brief=brief, status=ViewingStatus.COMPLETED
+    ).exists():
+        raise ValueError(
+            "A completed accompanied viewing is required before this finance action."
+        )
+
+
 @transaction.atomic
-def set_service_fee_quote(
-    brief: ScoutBrief, *, amount, actor, reason: str
+def quote_service_fee(
+    brief: ScoutBrief, *, amount: int, actor, reason: str
 ) -> ScoutBrief:
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     reason = _require_admin_reason(actor=actor, reason=reason)
+    if amount is None or int(amount) < 0:
+        raise ValueError("Service fee quote must be a non-negative amount.")
     old = brief.service_fee_quoted_ksh
-    brief.service_fee_quoted_ksh = amount
+    brief.service_fee_quoted_ksh = int(amount)
     brief.save(update_fields=["service_fee_quoted_ksh", "updated_at"])
     ScoutAuditEvent.objects.create(
         brief=brief,
         actor=actor,
         action="service_fee_quote",
         old_value={"amount": old},
-        new_value={"amount": amount},
+        new_value={"amount": brief.service_fee_quoted_ksh},
         reason=reason,
     )
     return brief
 
 
 @transaction.atomic
-def set_service_fee_paid(
-    brief: ScoutBrief, *, paid: bool, actor, reason: str, override: bool = False
-) -> ScoutBrief:
-    reason = _require_admin_reason(actor=actor, reason=reason)
+def mark_service_fee_paid(brief: ScoutBrief, *, actor, reason: str) -> ScoutBrief:
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
-    confirmed = ViewingRecord.objects.filter(
-        brief=brief, status=ViewingStatus.COMPLETED, client_confirmed_at__isnull=False
-    ).exists()
-    if paid and not confirmed:
-        if not override or len(reason) < 20:
-            raise ValueError(
-                "A client-confirmed completed viewing is required before recording payment; "
-                "a detailed 20-character admin override is required otherwise."
-            )
-    old = brief.service_fee_paid
-    brief.service_fee_paid = paid
+    reason = _require_admin_reason(actor=actor, reason=reason)
+    _require_completed_viewing(brief)
+    if brief.service_fee_paid:
+        return brief
+    brief.service_fee_paid = True
     brief.save(update_fields=["service_fee_paid", "updated_at"])
     ScoutAuditEvent.objects.create(
         brief=brief,
         actor=actor,
         action="service_fee_paid",
-        old_value={"paid": old},
-        new_value={
-            "paid": paid,
-            "client_confirmed_viewing": confirmed,
-            "admin_override": bool(paid and not confirmed),
-        },
+        old_value={"paid": False},
+        new_value={"paid": True},
         reason=reason,
     )
     return brief
 
 
 @transaction.atomic
-def set_lease_confirmed(
-    brief: ScoutBrief, *, confirmed: bool, actor, reason: str = ""
-) -> ScoutBrief:
-    reason = _require_admin_reason(actor=actor, reason=reason)
+def reverse_service_fee_paid(brief: ScoutBrief, *, actor, reason: str) -> ScoutBrief:
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
-    old = brief.lease_confirmed
-    brief.lease_confirmed = confirmed
+    reason = _require_admin_reason(actor=actor, reason=reason)
+    if not brief.service_fee_paid:
+        return brief
+    brief.service_fee_paid = False
+    brief.save(update_fields=["service_fee_paid", "updated_at"])
+    ScoutAuditEvent.objects.create(
+        brief=brief,
+        actor=actor,
+        action="service_fee_paid_reversed",
+        old_value={"paid": True},
+        new_value={"paid": False},
+        reason=reason,
+    )
+    return brief
+
+
+@transaction.atomic
+def confirm_lease(brief: ScoutBrief, *, actor, reason: str) -> ScoutBrief:
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
+    reason = _require_admin_reason(actor=actor, reason=reason)
+    if brief.lease_confirmed:
+        return brief
+    brief.lease_confirmed = True
     brief.save(update_fields=["lease_confirmed", "updated_at"])
     ScoutAuditEvent.objects.create(
         brief=brief,
         actor=actor,
         action="lease_confirmed",
-        old_value={"confirmed": old},
-        new_value={"confirmed": confirmed},
+        old_value={"confirmed": False},
+        new_value={"confirmed": True},
         reason=reason,
     )
     return brief
 
 
 @transaction.atomic
-def update_commission(
-    brief: ScoutBrief, *, actor, amount=_UNSET, paid=_UNSET, reason: str = ""
-) -> ScoutBrief:
-    reason = _require_admin_reason(actor=actor, reason=reason)
+def reverse_lease(brief: ScoutBrief, *, actor, reason: str) -> ScoutBrief:
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
-    if (amount is not _UNSET or paid is not _UNSET) and not brief.lease_confirmed:
-        raise ValueError("Confirm the lease before recording commission.")
-    next_amount = brief.commission_amount_ksh if amount is _UNSET else amount
-    if paid is True and next_amount is None:
-        raise ValueError("Record a commission amount before payment.")
-    old = {"amount": brief.commission_amount_ksh, "paid": brief.commission_paid}
-    if amount is not _UNSET:
-        brief.commission_amount_ksh = amount
-    if paid is not _UNSET:
-        brief.commission_paid = paid
-    brief.save(update_fields=["commission_amount_ksh", "commission_paid", "updated_at"])
+    reason = _require_admin_reason(actor=actor, reason=reason)
+    if brief.commission_paid:
+        raise ValueError(
+            "Reverse or clear commission payment before reversing the lease."
+        )
+    if brief.commission_amount_ksh is not None:
+        raise ValueError(
+            "Clear the commission amount before reversing the lease."
+        )
+    if not brief.lease_confirmed:
+        return brief
+    brief.lease_confirmed = False
+    brief.save(update_fields=["lease_confirmed", "updated_at"])
     ScoutAuditEvent.objects.create(
         brief=brief,
         actor=actor,
-        action="commission",
-        old_value=old,
-        new_value={
-            "amount": brief.commission_amount_ksh,
-            "paid": brief.commission_paid,
-        },
+        action="lease_reversed",
+        old_value={"confirmed": True},
+        new_value={"confirmed": False},
         reason=reason,
     )
     return brief
+
+
+@transaction.atomic
+def set_commission_amount(
+    brief: ScoutBrief, *, amount: int, actor, reason: str
+) -> ScoutBrief:
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
+    reason = _require_admin_reason(actor=actor, reason=reason)
+    if not brief.lease_confirmed:
+        raise ValueError("Confirm the lease before recording a commission amount.")
+    if amount is None or int(amount) <= 0:
+        raise ValueError("Commission amount must be a positive integer.")
+    if brief.commission_paid:
+        raise ValueError("Reverse commission payment before changing the amount.")
+    old = brief.commission_amount_ksh
+    brief.commission_amount_ksh = int(amount)
+    brief.save(update_fields=["commission_amount_ksh", "updated_at"])
+    ScoutAuditEvent.objects.create(
+        brief=brief,
+        actor=actor,
+        action="commission_amount_set",
+        old_value={"amount": old},
+        new_value={"amount": brief.commission_amount_ksh},
+        reason=reason,
+    )
+    return brief
+
+
+@transaction.atomic
+def clear_commission_amount(brief: ScoutBrief, *, actor, reason: str) -> ScoutBrief:
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
+    reason = _require_admin_reason(actor=actor, reason=reason)
+    if brief.commission_paid:
+        raise ValueError("Reverse commission payment before clearing the amount.")
+    old = brief.commission_amount_ksh
+    if old is None:
+        return brief
+    brief.commission_amount_ksh = None
+    brief.save(update_fields=["commission_amount_ksh", "updated_at"])
+    ScoutAuditEvent.objects.create(
+        brief=brief,
+        actor=actor,
+        action="commission_amount_cleared",
+        old_value={"amount": old},
+        new_value={"amount": None},
+        reason=reason,
+    )
+    return brief
+
+
+@transaction.atomic
+def mark_commission_paid(brief: ScoutBrief, *, actor, reason: str) -> ScoutBrief:
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
+    reason = _require_admin_reason(actor=actor, reason=reason)
+    if not brief.lease_confirmed:
+        raise ValueError("Confirm the lease before recording commission payment.")
+    if brief.commission_amount_ksh is None or brief.commission_amount_ksh <= 0:
+        raise ValueError("Record a positive commission amount before payment.")
+    if brief.commission_paid:
+        return brief
+    brief.commission_paid = True
+    brief.save(update_fields=["commission_paid", "updated_at"])
+    ScoutAuditEvent.objects.create(
+        brief=brief,
+        actor=actor,
+        action="commission_paid",
+        old_value={"paid": False},
+        new_value={"paid": True, "amount": brief.commission_amount_ksh},
+        reason=reason,
+    )
+    return brief
+
+
+@transaction.atomic
+def reverse_commission_paid(brief: ScoutBrief, *, actor, reason: str) -> ScoutBrief:
+    brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
+    reason = _require_admin_reason(actor=actor, reason=reason)
+    if not brief.commission_paid:
+        return brief
+    brief.commission_paid = False
+    brief.save(update_fields=["commission_paid", "updated_at"])
+    ScoutAuditEvent.objects.create(
+        brief=brief,
+        actor=actor,
+        action="commission_paid_reversed",
+        old_value={"paid": True},
+        new_value={"paid": False},
+        reason=reason,
+    )
+    return brief
+
+
