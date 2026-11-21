@@ -249,8 +249,9 @@ start_vm() {
     tunnel_env="NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1"
   fi
   echo "Using the host-local operator file for guest sudo; no interactive prompt."
+  # No TTY: sudo -S must not echo the operator password back into the log.
   if ! NESTFIND_QEMU_OPERATOR_FILE="$operator_file" "$askpass" "Nestfind QEMU guest sudo password:" \
-    | ssh -tt "${ssh_options[@]}" "${guest_user}@${ip}" \
+    | ssh -T "${ssh_options[@]}" "${guest_user}@${ip}" \
       "sudo -S -p '' env ${tunnel_env} NESTFIND_RELEASE_ARCHIVE='${remote_archive}' NESTFIND_RELEASE_SHA256='${archive_hash}' NESTFIND_RELEASE_REVISION='${release_id}' /bin/bash '${remote_tools}/deploy/qemu/guest-stage-launch.sh'" \
     | tee "$launch_output"; then
     exit 1
