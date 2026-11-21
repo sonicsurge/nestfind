@@ -294,8 +294,9 @@ class TestPublicBrowseFilters:
     def test_distance_filter_cannot_distinguish_same_approx_cell(
         self, api_client, poster, property_type, university
     ):
-        from apps.listings.services import fuzz_coordinates
         from decimal import Decimal
+
+        from apps.listings.services import fuzz_coordinates
 
         # Two exact points inside one ~400 m public approximate cell.
         a_lat, a_lng = Decimal("-1.28140"), Decimal("36.81380")

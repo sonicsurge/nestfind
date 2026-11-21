@@ -11,7 +11,11 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from .authentication import VersionedRefreshToken, VersionedTokenRefreshSerializer, assert_bounded_jwt
+from .authentication import (
+    VersionedRefreshToken,
+    VersionedTokenRefreshSerializer,
+    assert_bounded_jwt,
+)
 from .models import REGISTER_ACCEPTED_DETAIL, User
 from .serializers import (
     ErasureSerializer,

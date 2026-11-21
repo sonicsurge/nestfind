@@ -254,6 +254,7 @@ def render_guardian_update(code: str) -> str:
     return GUARDIAN_UPDATE_COPY[enum_code]
 
 
+@transaction.atomic
 def update_brief_stage(
     brief: ScoutBrief,
     *,

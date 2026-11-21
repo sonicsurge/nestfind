@@ -11,8 +11,8 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, User
-from apps.core.quotas import assert_verification_quota
 from apps.core.media import MediaValidationError
+from apps.core.quotas import assert_verification_quota
 from apps.lifecycle.models import (
     BlobDeletionEvent,
     BlobDeletionTask,

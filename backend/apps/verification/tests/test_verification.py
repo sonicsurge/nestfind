@@ -32,6 +32,7 @@ def api_client():
 
 def _pdf(name: str = "letter.pdf") -> SimpleUploadedFile:
     from io import BytesIO
+
     from pypdf import PdfWriter
     writer = PdfWriter()
     writer.add_blank_page(width=72, height=72)

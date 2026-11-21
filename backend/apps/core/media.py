@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import io
 import os
-import zipfile
 import warnings
+import zipfile
 from xml.etree import ElementTree
 
 from django.conf import settings
@@ -78,6 +78,14 @@ _MACRO_MARKERS = (
 _RELATIONSHIP_NS = {
     "pr": "http://schemas.openxmlformats.org/package/2006/relationships",
 }
+
+
+def detect_image_content_type(data: bytes) -> str | None:
+    """Return jpeg/png/webp when the bytes match that signature."""
+    detected = _signature_type(data)
+    if detected in {"image/jpeg", "image/png", "image/webp"}:
+        return detected
+    return None
 
 
 def _signature_type(data: bytes) -> str | None:

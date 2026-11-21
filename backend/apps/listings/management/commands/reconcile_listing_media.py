@@ -7,7 +7,11 @@ from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management.base import BaseCommand, CommandError
 
-from apps.core.media import MediaValidationError, normalize_public_image
+from apps.core.media import (
+    MediaValidationError,
+    detect_image_content_type,
+    normalize_public_image,
+)
 from apps.lifecycle.services import queue_blob_deletion
 from apps.listings.models import ListingPhoto, ListingStatus
 from apps.verification.storage import private_media_storage
@@ -162,7 +166,6 @@ class Command(BaseCommand):
                 continue
 
             suffix = PurePosixPath(photo.image.name).suffix.lower()
-            content_type = CONTENT_TYPES.get(suffix)
             try:
                 photo.image.open("rb")
                 try:
@@ -176,6 +179,10 @@ class Command(BaseCommand):
                 )
                 continue
 
+            # Stored names are random and may not keep the original extension.
+            content_type = CONTENT_TYPES.get(suffix) or detect_image_content_type(
+                source_bytes
+            )
             if content_type is None:
                 invalid += 1
                 if apply:
@@ -190,8 +197,13 @@ class Command(BaseCommand):
                 continue
 
             try:
+                extension = {
+                    "image/jpeg": ".jpg",
+                    "image/png": ".png",
+                    "image/webp": ".webp",
+                }[content_type]
                 source = SimpleUploadedFile(
-                    PurePosixPath(photo.image.name).name,
+                    f"legacy{extension}",
                     source_bytes,
                     content_type=content_type,
                 )

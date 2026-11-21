@@ -312,11 +312,13 @@ class TestReportRestorePublicationGate:
     def test_takedown_revoke_blocks_report_restore_and_keeps_media_revoked(
         self, api_client, poster, property_type, seeker, staff
     ):
+        from io import BytesIO
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
         from apps.listings.models import ListingPhoto
         from apps.listings.services import publish_listing_media, resolve_report
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        from io import BytesIO
-        from PIL import Image
 
         listing = _publish(poster, property_type)
         buf = BytesIO()
