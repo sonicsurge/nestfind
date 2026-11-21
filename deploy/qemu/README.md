@@ -23,27 +23,23 @@ Once the guest bootstrap and `clean-os-hardened-v2-ssh` snapshot exist, this is 
 normal operator workflow from the Fedora host:
 
 ```bash
-NESTFIND_ALLOWED_MAIL='reviewer@example.com' ./deploy/qemu/staging.sh start
-# use the printed private synthetic-test URL
+./deploy/qemu/staging.sh start
+# use the printed synthetic-test URL; anyone with it can open the guest
 ./deploy/qemu/staging.sh stop
 ```
 
 `start` always reverts `nestfind-pr10-rehearsal` to the clean snapshot, uses the
 current safe workspace bundle, seeds the README demo data, starts all services,
-runs the local-boundary verification, and prints a fresh Quick Tunnel URL. It
-does not store or accept passwords: the SSH key passphrase and guest `sudo`
-password are prompted interactively when required. The default tunnel is
-protected by Cloudflare email PIN. An unprotected tunnel requires the exact
-one-shot `NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1` override, is only for private
-synthetic testing, and cannot satisfy a closure gate. `stop` gracefully powers
+runs the local-boundary verification, and prints a fresh Quick Tunnel URL. The
+default tunnel is **link-only**: anyone who obtains the URL can reach the
+synthetic guest. Set `NESTFIND_ALLOWED_MAIL` only when you intentionally want
+email-PIN protection. The SSH key passphrase and guest `sudo` password come from
+the host-local file `~/.config/nestfind/qemu-operator.env` (mode 0600) through
+`deploy/qemu/operator-askpass.sh`; the launcher does not prompt. That operator
+file stays outside git and outside release archives. `stop` gracefully powers
 off the guest, revoking the temporary tunnel.
 
-After a host restart, start the SSH agent and add the existing staging key if
-necessary, then run the same command:
-
 ```bash
-eval "$(ssh-agent -s)"
-ssh-add ~/.ssh/nestfind-qemu-staging
 ./deploy/qemu/staging.sh start
 ```
 

@@ -6,7 +6,9 @@ import {
   canonicalProxyPath,
   forwardedResponseHeaders,
   limitedRequestBody,
+  parseEdgeClientIp,
   ProxyInputError,
+  trustedForwardedProto,
 } from "@/lib/proxy-security";
 
 type Ctx = { params: Promise<{ path: string[] }> };
@@ -47,20 +49,20 @@ function csrfToken(): string {
 function edgeClientIp(req: Request): string | null {
   // This name is deployment-configured: the edge must overwrite it before the
   // request reaches Next. Browser-supplied forwarding headers are never used.
-  const header = process.env.NESTFIND_EDGE_CLIENT_IP_HEADER;
-  const value = header ? req.headers.get(header)?.split(",", 1)[0].trim() : "";
-  if (!value || value.length > 45 || !/^[0-9a-fA-F:.]+$/.test(value)) return null;
-  return value;
+  return parseEdgeClientIp(
+    process.env.NESTFIND_EDGE_CLIENT_IP_HEADER
+      ? req.headers.get(process.env.NESTFIND_EDGE_CLIENT_IP_HEADER)
+      : null,
+    process.env.NESTFIND_EDGE_CLIENT_IP_HEADER,
+  );
 }
 
 function trustedRequestOrigin(req: Request, incoming: URL): string {
   // The loopback Nginx adapter overwrites this header at the public HTTPS edge.
   // Next otherwise sees its own HTTP listener and would reject same-origin
   // browser POSTs as cross-origin.
-  const forwardedProto = req.headers.get("x-forwarded-proto");
-  const protocol = forwardedProto === "https" || forwardedProto === "http"
-    ? forwardedProto
-    : incoming.protocol.slice(0, -1);
+  const forwardedProto = trustedForwardedProto(req.headers.get("x-forwarded-proto"));
+  const protocol = forwardedProto ?? incoming.protocol.slice(0, -1);
   // Next's Request URL describes its loopback listener, while Nginx preserves
   // the public Host header. Prefer that public host for the browser-origin
   // comparison and fall back only for direct local development requests.
@@ -139,8 +141,8 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   // Nginx overwrites this header at the TLS edge. Forward only its tightly
   // constrained value to the loopback Django upstream so SECURE_SSL_REDIRECT
   // can distinguish the production HTTPS path without trusting a browser.
-  const forwardedProto = req.headers.get("x-forwarded-proto");
-  if (forwardedProto === "https" || forwardedProto === "http") {
+  const forwardedProto = trustedForwardedProto(req.headers.get("x-forwarded-proto"));
+  if (forwardedProto) {
     headers.set("x-forwarded-proto", forwardedProto);
   }
   const clientIp = edgeClientIp(req);

@@ -8,20 +8,26 @@ sanitize_headers() {
   python3 -c '
 import re
 import sys
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
 SENSITIVE_HEADER = re.compile(r"^(set-cookie|cookie|authorization|cf-access-[^:]*):", re.I)
 CAPABILITY_PATH = re.compile(r"(/(?:api/v1/)?(?:public/)?brief-share/)[^/?#]+", re.I)
+BEARER_PATH = re.compile(r"(/(?:bearer|token|reset|key)/)[^/?#]+", re.I)
 URL_TOKEN = re.compile(r"https?://[^\s<>\"'"'"']+|/[^\s<>\"'"'"']+")
 
 def redact_url(raw: str) -> str:
     parsed = urlsplit(raw)
     path = CAPABILITY_PATH.sub(r"\1[REDACTED]", parsed.path)
+    path = BEARER_PATH.sub(r"\1[REDACTED]", path)
     if parsed.scheme and parsed.netloc:
         # A generated hostname, userinfo, path and every query value are all
         # unnecessary for the evidence matrix.
         return f"{parsed.scheme}://[REDACTED]"
-    query = "[REDACTED]" if parsed.query else ""
+    query = ""
+    if parsed.query:
+        # Replace every parameter value, including repeated and mixed-case names.
+        pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        query = urlencode([(name, "[REDACTED]") for name, _ in pairs]) or "[REDACTED]"
     fragment = "[REDACTED]" if parsed.fragment else ""
     return urlunsplit(("", "", path, query, fragment))
 

@@ -24,6 +24,23 @@ export function canonicalProxyPath(path: string[]): string {
   return validSegments.join("/");
 }
 
+/** Accept only an edge-overwritten client IP; never browser-supplied chains. */
+export function parseEdgeClientIp(
+  headerValue: string | null,
+  headerName: string | undefined,
+): string | null {
+  if (!headerName) return null;
+  const value = headerValue?.split(",", 1)[0].trim() ?? "";
+  if (!value || value.length > 45 || !/^[0-9a-fA-F:.]+$/.test(value)) return null;
+  return value;
+}
+
+/** Forward only an exact http/https proto from the trusted edge. */
+export function trustedForwardedProto(headerValue: string | null): "http" | "https" | null {
+  if (headerValue === "https" || headerValue === "http") return headerValue;
+  return null;
+}
+
 export async function limitedRequestBody(req: Request): Promise<ArrayBuffer | undefined> {
   const contentLength = Number(req.headers.get("content-length") || 0);
   if (!Number.isFinite(contentLength) || contentLength > MAX_PROXY_BODY_BYTES) {

@@ -6,16 +6,12 @@ set -euo pipefail
 : "${NESTFIND_PUBLIC_URL:?Set https://<generated>.trycloudflare.com}"
 [[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
 
-if [[ -z "${NESTFIND_ALLOWED_MAIL:-}" && "${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}" != "1" ]]; then
-  echo "Set NESTFIND_ALLOWED_MAIL for email-PIN protection, or explicitly set NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1 for approved unprotected synthetic staging." >&2
-  exit 1
-fi
 if [[ -n "${NESTFIND_ALLOWED_MAIL:-}" && "${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}" == "1" ]]; then
-  echo "Choose either NESTFIND_ALLOWED_MAIL or NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1, not both." >&2
+  echo "Choose either NESTFIND_ALLOWED_MAIL or the default link-only tunnel, not both." >&2
   exit 1
 fi
-if [[ "${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}" == "1" ]]; then
-  echo "WARNING: starting an unprotected public tunnel for approved synthetic staging only; keep its URL private." >&2
+if [[ -z "${NESTFIND_ALLOWED_MAIL:-}" ]]; then
+  echo "WARNING: configuring a link-only Quick Tunnel; anyone with the URL can reach this synthetic guest." >&2
 fi
 if [[ -n "${NESTFIND_QEMU_DEMO_SEED:-}" && "${NESTFIND_QEMU_DEMO_SEED}" != "1" ]]; then
   echo "NESTFIND_QEMU_DEMO_SEED must be exactly 1 when set." >&2

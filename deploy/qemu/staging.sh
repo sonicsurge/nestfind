@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Launch or stop the disposable QEMU synthetic-staging environment from the
-# Fedora host. It never reads, writes, or accepts passwords in source control.
+# Fedora host. Source control never stores operator secrets; those live only in
+# the host-local operator file used by deploy/qemu/operator-askpass.sh.
 set -euo pipefail
 
 readonly action="${1:-}"
 readonly repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly vm_name="${NESTFIND_QEMU_VM:-nestfind-pr10-rehearsal}"
 readonly snapshot_name="${NESTFIND_QEMU_SNAPSHOT:-clean-os-hardened-v2-ssh}"
-readonly guest_user="${NESTFIND_QEMU_GUEST_USER:-sonic}"
 readonly host_user="$(id -un)"
 readonly host_home="$(getent passwd "$host_user" | cut -d: -f6)"
+readonly operator_file="${NESTFIND_QEMU_OPERATOR_FILE:-${host_home}/.config/nestfind/qemu-operator.env}"
+readonly askpass="${repo_root}/deploy/qemu/operator-askpass.sh"
 readonly ssh_key="${NESTFIND_QEMU_SSH_KEY:-${host_home}/.ssh/nestfind-qemu-staging}"
-readonly sudo_askpass="${NESTFIND_QEMU_SUDO_ASKPASS:-/usr/bin/ksshaskpass}"
 
 archive=""
 archive_dir=""
@@ -19,6 +20,7 @@ release_archive_hash=""
 known_hosts=""
 launch_output=""
 agent_started=0
+guest_user="${NESTFIND_QEMU_GUEST_USER:-sonic}"
 
 cleanup() {
   [[ -n "$archive_dir" ]] && rm -rf -- "$archive_dir"
@@ -35,33 +37,56 @@ usage() {
 Usage: deploy/qemu/staging.sh start|stop|archive
 
 start: revert the disposable VM to the selected clean snapshot, deploy the
-       current safe workspace bundle, seed demo data, start a protected
-       synthetic tunnel, verify boundaries, and print its new private URL.
+       current safe workspace bundle, seed demo data, start a link-only
+       Cloudflare Quick Tunnel, verify boundaries, and print its URL.
 stop:  gracefully stop the VM, which also revokes the temporary tunnel.
 archive: print the verified tracked-file release manifest without starting a VM.
 
 Optional overrides: NESTFIND_QEMU_VM, NESTFIND_QEMU_SNAPSHOT,
-NESTFIND_QEMU_GUEST_USER, NESTFIND_QEMU_SSH_KEY, and NESTFIND_ALLOWED_MAIL.
-Set NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1 only for explicitly approved,
-private synthetic testing; it cannot provide closure evidence.
+NESTFIND_QEMU_GUEST_USER, NESTFIND_QEMU_SSH_KEY, NESTFIND_QEMU_OPERATOR_FILE,
+and NESTFIND_ALLOWED_MAIL. The default tunnel is link-only: anyone who has the
+generated URL can open the synthetic guest. Set NESTFIND_ALLOWED_MAIL only when
+you intentionally want email-PIN protection.
 EOF
 }
 
+load_operator_guest_user() {
+  if [[ -r "$operator_file" ]]; then
+    # shellcheck disable=SC1090
+    source "$operator_file"
+    if [[ -n "${NESTFIND_QEMU_GUEST_USER:-}" ]]; then
+      guest_user="${NESTFIND_QEMU_GUEST_USER}"
+    fi
+  fi
+}
+
 require_host_tools() {
-  for command in curl git tar gzip sha256sum virsh ssh scp ssh-add ssh-agent tee; do
+  local node_major
+  for command in curl git tar gzip sha256sum virsh ssh scp ssh-add ssh-agent tee node npm; do
     command -v "$command" >/dev/null || {
       echo "Missing host command: $command" >&2
       exit 1
     }
   done
+  node_major="$(node -p "process.versions.node.split('.')[0]")"
+  if [[ ! "$node_major" =~ ^[0-9]+$ ]] || (( node_major < 20 )); then
+    echo "Host Node major version must be 20 or newer; found $(node -v)." >&2
+    exit 1
+  fi
   [[ -r "$ssh_key" ]] || {
     echo "SSH key not found: $ssh_key" >&2
     exit 1
   }
-  [[ -x "$sudo_askpass" ]] || {
-    echo "Guest sudo askpass program is not executable: $sudo_askpass" >&2
+  [[ -x "$askpass" ]] || {
+    echo "Operator askpass helper is not executable: $askpass" >&2
     exit 1
   }
+  [[ -r "$operator_file" ]] || {
+    echo "Missing QEMU operator file: $operator_file" >&2
+    echo "Create it with mode 0600 outside the repository before starting QEMU." >&2
+    exit 1
+  }
+  load_operator_guest_user
   [[ "$guest_user" =~ ^[a-z_][a-z0-9_-]*$ ]] || {
     echo "NESTFIND_QEMU_GUEST_USER must be a simple Unix username." >&2
     exit 1
@@ -73,8 +98,15 @@ ensure_ssh_agent() {
     eval "$(ssh-agent -s)" >/dev/null
     agent_started=1
   fi
-  # Prompts only on the host terminal when the key is passphrase-protected.
-  ssh-add "$ssh_key" >/dev/null
+  if ssh-add -l 2>/dev/null | grep -Fq "$ssh_key"; then
+    return 0
+  fi
+  # Force the askpass helper so ssh-add never opens a TTY or GUI prompt.
+  DISPLAY="${DISPLAY:-:0}" \
+    SSH_ASKPASS="$askpass" \
+    SSH_ASKPASS_REQUIRE=force \
+    NESTFIND_QEMU_OPERATOR_FILE="$operator_file" \
+    ssh-add "$ssh_key" </dev/null >/dev/null
 }
 
 guest_ip() {
@@ -145,11 +177,7 @@ require_tunnel_mode() {
   local allowed_mail="${NESTFIND_ALLOWED_MAIL:-}"
   local unprotected="${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}"
   if [[ -n "$allowed_mail" && "$unprotected" == "1" ]]; then
-    echo "Choose protected NESTFIND_ALLOWED_MAIL or unprotected synthetic mode, not both." >&2
-    exit 1
-  fi
-  if [[ -z "$allowed_mail" && "$unprotected" != "1" ]]; then
-    echo "Set NESTFIND_ALLOWED_MAIL for protected rehearsal access." >&2
+    echo "Choose protected NESTFIND_ALLOWED_MAIL or the default link-only tunnel, not both." >&2
     exit 1
   fi
   if [[ -n "$allowed_mail" && ! "$allowed_mail" =~ ^[A-Za-z0-9@._,+-]+$ ]]; then
@@ -160,6 +188,8 @@ require_tunnel_mode() {
     echo "NESTFIND_UNPROTECTED_SYNTHETIC_TEST must be exactly 1 when set." >&2
     exit 1
   fi
+  # Default is the existing link-only Quick Tunnel. The override remains accepted
+  # for callers that already export it; omitting both variables means the same.
 }
 
 stop_vm() {
@@ -218,8 +248,8 @@ start_vm() {
   else
     tunnel_env="NESTFIND_UNPROTECTED_SYNTHETIC_TEST=1"
   fi
-  echo "A graphical prompt will request the guest sudo password; it is never stored."
-  if ! "$sudo_askpass" "Nestfind QEMU guest sudo password:" \
+  echo "Using the host-local operator file for guest sudo; no interactive prompt."
+  if ! NESTFIND_QEMU_OPERATOR_FILE="$operator_file" "$askpass" "Nestfind QEMU guest sudo password:" \
     | ssh -tt "${ssh_options[@]}" "${guest_user}@${ip}" \
       "sudo -S -p '' env ${tunnel_env} NESTFIND_RELEASE_ARCHIVE='${remote_archive}' NESTFIND_RELEASE_SHA256='${archive_hash}' NESTFIND_RELEASE_REVISION='${release_id}' /bin/bash '${remote_tools}/deploy/qemu/guest-stage-launch.sh'" \
     | tee "$launch_output"; then
@@ -233,6 +263,7 @@ start_vm() {
   for _ in $(seq 1 15); do
     if curl --fail --silent --show-error --max-time 10 "$public_url/" >/dev/null; then
       echo "QEMU synthetic staging is publicly ready: $public_url"
+      echo "WARNING: link-only Quick Tunnel; anyone with this URL can reach the synthetic guest."
       return 0
     fi
     sleep 2

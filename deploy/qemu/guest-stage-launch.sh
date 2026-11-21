@@ -51,13 +51,10 @@ trap restore_previous_release ERR
 systemctl start nginx
 
 if [[ -n "${NESTFIND_ALLOWED_MAIL:-}" && "${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}" == "1" ]]; then
-  echo "Choose protected NESTFIND_ALLOWED_MAIL or unprotected synthetic mode, not both." >&2
+  echo "Choose either NESTFIND_ALLOWED_MAIL or the default link-only tunnel, not both." >&2
   exit 1
 fi
-if [[ -z "${NESTFIND_ALLOWED_MAIL:-}" && "${NESTFIND_UNPROTECTED_SYNTHETIC_TEST:-}" != "1" ]]; then
-  echo "Set NESTFIND_ALLOWED_MAIL for protected rehearsal access." >&2
-  exit 1
-fi
+# Default rehearsal mode is the link-only Quick Tunnel. Email-PIN is opt-in.
 
 rm -f "$tunnel_log" "$tunnel_pid_file"
 runuser --user=nestfind -- env \
