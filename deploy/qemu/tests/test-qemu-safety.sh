@@ -61,8 +61,9 @@ grep -Fq '/var/nestfind/current/.venv/bin/gunicorn' \
   deploy/qemu/systemd/nestfind-backend.service.template
 grep -Fq 'Service did not become active' deploy/qemu/configure-rehearsal-env.sh
 grep -Fq 'python3 -m venv "$release_dir/.venv"' deploy/qemu/install-release.sh
-grep -Fq 'command -v node' deploy/qemu/staging.sh
+grep -Fq 'tee node npm' deploy/qemu/staging.sh
 grep -Fq 'SSH_ASKPASS_REQUIRE=force' deploy/qemu/staging.sh
+grep -Fq 'Host Node major version must be 20 or newer' deploy/qemu/staging.sh
 
 # Default start-quick-tunnel path is link-only; missing override must no longer
 # hard-fail before Nginx readiness. With Nginx down it fails on readiness.
