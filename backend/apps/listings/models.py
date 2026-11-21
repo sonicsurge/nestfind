@@ -8,19 +8,20 @@ from apps.verification.storage import private_media_storage
 
 
 def listing_photo_upload_to(instance, filename):
-    return f"listings/{instance.listing_id}/{uuid.uuid4().hex}_{filename}"
+    # Random names only; keep allowlisted prefix without original filenames (PR-9.23).
+    return f"listings/{uuid.uuid4().hex}/{uuid.uuid4().hex}.upload"
 
 
 def listing_photo_quarantine_upload_to(instance, filename):
-    return f"listing-media/{instance.listing_id}/quarantine/{uuid.uuid4().hex}.upload"
+    return f"listing-media/{uuid.uuid4().hex}/quarantine/{uuid.uuid4().hex}.upload"
 
 
 def listing_photo_normalized_upload_to(instance, filename):
-    return f"listing-media/{instance.listing_id}/normalized/{uuid.uuid4().hex}.jpg"
+    return f"listing-media/{uuid.uuid4().hex}/normalized/{uuid.uuid4().hex}.jpg"
 
 
 def listing_photo_published_upload_to(instance, filename):
-    return f"listing-media/{instance.listing_id}/published/{uuid.uuid4().hex}.jpg"
+    return f"listing-media/{uuid.uuid4().hex}/published/{uuid.uuid4().hex}.jpg"
 
 
 class PropertyType(models.Model):

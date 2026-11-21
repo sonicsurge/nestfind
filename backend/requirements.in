@@ -8,6 +8,8 @@ dj-database-url>=2.2,<3
 # Pillow 13 resolves the 12.x security advisories; it requires the supported
 # Python 3.14 runtime used by local development and CI.
 Pillow>=13.0,<14
+# pypdf is the bounded PDF parser for verification/chat upload gates (PR-9.23).
+pypdf>=5.0,<7
 PyJWT>=2.10.1,<3
 redis>=5.0,<7
 gunicorn>=23.0,<24

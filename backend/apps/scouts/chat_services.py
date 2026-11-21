@@ -6,11 +6,12 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from apps.core.media import (
-    DOCUMENT_TYPES,
+    CHAT_DOCUMENT_TYPES,
     IMAGE_TYPES,
     MediaValidationError,
     validate_upload,
 )
+from apps.core.quotas import assert_chat_quotas
 from apps.scouts.models import (
     ChatMessage,
     ChatMessageKind,
@@ -175,18 +176,25 @@ def post_attachment_message(
     try:
         validate_upload(
             upload,
-            allowed_types=IMAGE_TYPES if kind == ChatMessageKind.IMAGE else DOCUMENT_TYPES,
+            allowed_types=IMAGE_TYPES if kind == ChatMessageKind.IMAGE else CHAT_DOCUMENT_TYPES,
+        )
+        assert_chat_quotas(
+            sender=sender,
+            brief=thread.brief,
+            additional_bytes=int(getattr(upload, "size", 0) or 0),
         )
     except MediaValidationError as exc:
         raise ValidationError(str(exc)) from exc
     quote_source = _resolve_quote_source(
         thread, source_type=quote_source_type, source_id=quote_source_id
     )
+    # Do not persist the client-supplied original filename in message body.
+    default_body = "image" if kind == ChatMessageKind.IMAGE else "attachment"
     return ChatMessage.objects.create(
         thread=thread,
         sender=sender,
         kind=kind,
-        body=(body or "").strip() or (getattr(upload, "name", "") or "attachment"),
+        body=(body or "").strip() or default_body,
         attachment=upload,
         **quote_source,
     )

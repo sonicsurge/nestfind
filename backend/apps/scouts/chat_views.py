@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.media import private_file_response
+from apps.core.media import open_private_file, private_file_response
 from apps.core.throttles import ChatPollThrottle, ChatWriteThrottle
 from apps.scouts.chat_serializers import (
     ChatAttachmentCreateSerializer,
@@ -145,4 +145,14 @@ class BriefChatFileView(APIView):
                 {"detail": "File not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        return private_file_response(message.attachment)
+        try:
+            opened = open_private_file(message.attachment)
+        except Exception:
+            return Response(
+                {"detail": "File not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return private_file_response(
+            opened,
+            filename=getattr(message.attachment, "name", "") or "download",
+        )

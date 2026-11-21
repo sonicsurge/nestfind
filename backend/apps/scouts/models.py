@@ -194,7 +194,13 @@ class ChatQuoteSourceType(models.TextChoices):
 
 
 def chat_attachment_upload_to(instance: "ChatMessage", filename: str) -> str:
-    return f"chat/{instance.thread.brief_id}/{filename}"
+    # Random server path only — never embed brief/user UUIDs or original names (PR-9.23).
+    ext = ""
+    if filename and "." in filename:
+        candidate = filename.rsplit(".", 1)[-1].lower()
+        if candidate in {"jpg", "jpeg", "png", "webp", "pdf", "docx", "xlsx", "txt"}:
+            ext = f".{candidate if candidate != 'jpeg' else 'jpg'}"
+    return f"chat/{uuid.uuid4().hex}/{uuid.uuid4().hex}{ext}"
 
 
 class ChatMessage(models.Model):

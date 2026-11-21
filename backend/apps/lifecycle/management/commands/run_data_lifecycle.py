@@ -4,12 +4,18 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from apps.lifecycle.models import BlobDeletionEvent
-from apps.lifecycle.services import _queue_field, retry_due_deletions, user_is_held
+from apps.lifecycle.services import (
+    _queue_field,
+    alert_and_redact_dead_letters,
+    expire_orphan_inventories,
+    retry_due_deletions,
+    user_is_held,
+)
 from apps.verification.models import VerificationApplication, VerificationStatus
 
 
 class Command(BaseCommand):
-    help = "Bounded idempotent expiry/retry job for SEC-11 lifecycle controls."
+    help = "Bounded idempotent expiry/retry job for SEC-11 / PR-9.23 lifecycle controls."
 
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=100)
@@ -46,6 +52,8 @@ class Command(BaseCommand):
                 application.save(update_fields=[*changed, "updated_at"])
                 expired_files += len(changed)
         retries = retry_due_deletions(limit=limit)
+        dead_letter_stats = alert_and_redact_dead_letters(now=now)
+        orphan_expired = expire_orphan_inventories(now=now)
         # This privileged job is the only expiry path for immutable deletion evidence.
         evidence_cutoff = now - timedelta(days=365 * 2)
         expired_evidence, _ = BlobDeletionEvent.objects.filter(
@@ -53,6 +61,15 @@ class Command(BaseCommand):
         ).delete()
         self.stdout.write(
             self.style.SUCCESS(
-                f"verification_blobs_queued={expired_files}; deletions_completed={retries}; deletion_events_expired={expired_evidence}"
+                "verification_blobs_queued={queued}; deletions_completed={retries}; "
+                "dead_letter_alerted={alerted}; dead_letter_redacted={redacted}; "
+                "orphan_inventories_expired={orphans}; deletion_events_expired={evidence}".format(
+                    queued=expired_files,
+                    retries=retries,
+                    alerted=dead_letter_stats["alerted"],
+                    redacted=dead_letter_stats["redacted"],
+                    orphans=orphan_expired,
+                    evidence=expired_evidence,
+                )
             )
         )

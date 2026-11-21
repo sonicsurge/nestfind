@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from apps.accounts.models import Role, User
 from apps.core.media import MediaValidationError, normalize_public_image
+from apps.core.quotas import assert_listing_quota
 from apps.listings.models import (
     Listing,
     ListingDisclosureGrant,
@@ -678,6 +679,10 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
             )
         try:
             attrs["normalized_image"] = normalize_public_image(attrs["image"])
+            additional = int(getattr(attrs["image"], "size", 0) or 0) + int(
+                getattr(attrs["normalized_image"], "size", 0) or 0
+            )
+            assert_listing_quota(listing.poster, additional)
         except MediaValidationError as exc:
             raise serializers.ValidationError({"image": str(exc)}) from exc
         return attrs
