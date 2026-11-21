@@ -558,6 +558,12 @@ class AdminListingApproveView(APIView):
                 reviewer=request.user,
                 checklist=serializer.validated_data["checklist"],
                 override_reason=serializer.validated_data.get("override_reason", ""),
+                student_eligible_override=serializer.validated_data.get(
+                    "student_eligible_override"
+                ),
+                student_eligibility_reason=serializer.validated_data.get(
+                    "student_eligibility_reason", ""
+                ),
             )
         except ValueError as exc:
             return Response(

@@ -118,6 +118,17 @@ class Listing(models.Model):
         choices=VerificationBadge.choices,
         default=VerificationBadge.NONE,
     )
+    # Admin mark for student browse when the poster is not Student Verified (Trust §4.3).
+    student_eligible_override = models.BooleanField(default=False)
+    student_eligibility_reason = models.TextField(blank=True, default="")
+    student_eligibility_marked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="student_eligibility_marks",
+    )
+    student_eligibility_marked_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(
         max_length=20,
         choices=ListingStatus.choices,
@@ -231,6 +242,7 @@ class ListingModerationAction(models.TextChoices):
     APPROVED_OVERRIDE = "approved_override", "Approved with override"
     REJECTED = "rejected", "Rejected"
     VERIFICATION_REVOKED = "verification_revoked", "Verification revoked"
+    STUDENT_ELIGIBILITY_LOST = "student_eligibility_lost", "Student eligibility lost"
 
 
 class ListingModerationEvent(models.Model):

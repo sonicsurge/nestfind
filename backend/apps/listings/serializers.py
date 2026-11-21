@@ -101,6 +101,9 @@ class ListingSerializer(serializers.ModelSerializer):
             "visibility",
             "university_id",
             "verification_badge",
+            "student_eligible_override",
+            "student_eligibility_reason",
+            "student_eligibility_marked_at",
             "status",
             "rejection_reason",
             "can_cancel_edit",
@@ -214,6 +217,10 @@ class ListingContactSerializer(serializers.Serializer):
 class ListingApproveSerializer(serializers.Serializer):
     checklist = serializers.DictField()
     override_reason = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+    student_eligible_override = serializers.BooleanField(required=False, allow_null=True)
+    student_eligibility_reason = serializers.CharField(
+        required=False, allow_blank=True, max_length=2000
+    )
 
     def validate_checklist(self, value):
         required = {
@@ -225,6 +232,21 @@ class ListingApproveSerializer(serializers.Serializer):
         if not required.issubset(value) or not all(value.get(key) is True for key in required):
             raise serializers.ValidationError("Complete every moderation checklist item.")
         return {key: True for key in required}
+
+    def validate(self, attrs):
+        if attrs.get("student_eligible_override") is True:
+            reason = (attrs.get("student_eligibility_reason") or "").strip()
+            if len(reason) < 10:
+                raise serializers.ValidationError(
+                    {
+                        "student_eligibility_reason": (
+                            "Provide a reason of at least 10 characters when marking "
+                            "student eligibility."
+                        )
+                    }
+                )
+            attrs["student_eligibility_reason"] = reason
+        return attrs
 
 
 class DisclosureSubjectSerializer(serializers.ModelSerializer):

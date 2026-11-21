@@ -23,6 +23,8 @@ function AdminListingDetailBody() {
   const [listing, setListing] = useState<Listing | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
+  const [studentEligibleOverride, setStudentEligibleOverride] = useState(false);
+  const [studentEligibilityReason, setStudentEligibilityReason] = useState("");
   const [checklist, setChecklist] = useState({
     photos_match_description: false,
     rent_plausible: false,
@@ -54,7 +56,16 @@ function AdminListingDetailBody() {
     setMessage(null);
     setPending(true);
     try {
-      await approveListing(id, { checklist, override_reason: overrideReason });
+      await approveListing(id, {
+        checklist,
+        override_reason: overrideReason,
+        ...(studentEligibleOverride
+          ? {
+              student_eligible_override: true,
+              student_eligibility_reason: studentEligibilityReason,
+            }
+          : {}),
+      });
       setMessage("Listing approved and published.");
       router.push("/dashboard/admin/listings");
     } catch (err) {
@@ -135,6 +146,41 @@ function AdminListingDetailBody() {
                 <p className="mt-1">
                   Detected: {listing.public_text_findings.map((finding) => `${finding.category} in ${finding.field}`).join(", ")}. Approval needs a specific override reason.
                 </p>
+              </div>
+            ) : null}
+            {(listing.visibility === "student" || listing.visibility === "both") ? (
+              <div className="mt-4 space-y-3 rounded border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] p-4 font-[family-name:var(--font-sans)] text-sm">
+                <p className="text-[var(--muted)]">
+                  Student visibility requires a Student Verified poster or an
+                  admin eligibility mark with reason (Trust §4.3).
+                </p>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={studentEligibleOverride}
+                    onChange={(event) =>
+                      setStudentEligibleOverride(event.target.checked)
+                    }
+                    disabled={pending}
+                  />
+                  Mark student-eligible (admin override)
+                </label>
+                {studentEligibleOverride ? (
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs text-[var(--muted)]">
+                      Eligibility reason (required)
+                    </span>
+                    <input
+                      className="rounded border border-[var(--muted)]/30 bg-transparent px-3 py-2"
+                      value={studentEligibilityReason}
+                      onChange={(e) =>
+                        setStudentEligibilityReason(e.target.value)
+                      }
+                      placeholder="Why is this listing student-eligible?"
+                      disabled={pending}
+                    />
+                  </label>
+                ) : null}
               </div>
             ) : null}
             <fieldset className="mt-5 grid gap-2 font-[family-name:var(--font-sans)] text-sm">

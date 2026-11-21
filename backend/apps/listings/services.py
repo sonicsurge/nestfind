@@ -38,6 +38,122 @@ def snapshot_verification_badge(user) -> str:
     return VerificationBadge.NONE
 
 
+def listing_needs_student_eligibility(listing: Listing) -> bool:
+    return listing.visibility in (ListingVisibility.STUDENT, ListingVisibility.BOTH)
+
+
+def listing_has_student_eligibility(listing: Listing) -> bool:
+    poster = getattr(listing, "poster", None)
+    if poster is not None and getattr(poster, "is_student_verified", False):
+        return True
+    if not listing.student_eligible_override:
+        return False
+    return len((listing.student_eligibility_reason or "").strip()) >= 10
+
+
+def assert_student_eligibility_for_publication(listing: Listing) -> None:
+    if listing_needs_student_eligibility(listing) and not listing_has_student_eligibility(
+        listing
+    ):
+        raise ValueError(
+            "Student visibility requires a Student Verified poster or an active "
+            "admin eligibility mark with a reason of at least 10 characters."
+        )
+
+
+def clear_student_eligibility_mark(listing: Listing) -> None:
+    listing.student_eligible_override = False
+    listing.student_eligibility_reason = ""
+    listing.student_eligibility_marked_by = None
+    listing.student_eligibility_marked_at = None
+
+
+def apply_student_eligibility_loss(
+    listing: Listing, *, reviewer, reason: str
+) -> Listing:
+    """
+    When a listing loses student eligibility: archive student-only rows and
+    downgrade both → general, then record an immutable moderation event.
+    """
+    reason = (reason or "").strip() or "Student listing eligibility lost."
+    with transaction.atomic():
+        listing = (
+            Listing.objects.select_for_update()
+            .select_related("poster")
+            .get(pk=listing.pk)
+        )
+        if listing_has_student_eligibility(listing):
+            return listing
+        if listing.visibility not in (
+            ListingVisibility.STUDENT,
+            ListingVisibility.BOTH,
+        ):
+            clear_student_eligibility_mark(listing)
+            listing.save(
+                update_fields=[
+                    "student_eligible_override",
+                    "student_eligibility_reason",
+                    "student_eligibility_marked_by",
+                    "student_eligibility_marked_at",
+                    "updated_at",
+                ]
+            )
+            return listing
+
+        prior_visibility = listing.visibility
+        update_fields = [
+            "visibility",
+            "student_eligible_override",
+            "student_eligibility_reason",
+            "student_eligibility_marked_by",
+            "student_eligibility_marked_at",
+            "updated_at",
+        ]
+        if prior_visibility == ListingVisibility.STUDENT:
+            if listing.status in (
+                ListingStatus.PUBLISHED,
+                ListingStatus.PENDING_REVIEW,
+            ):
+                revoke_listing_media(listing)
+                listing.status = ListingStatus.ARCHIVED
+                listing.rejection_reason = reason
+                update_fields.extend(["status", "rejection_reason"])
+            listing.visibility = ListingVisibility.GENERAL
+        else:
+            listing.visibility = ListingVisibility.GENERAL
+        clear_student_eligibility_mark(listing)
+        listing.save(update_fields=update_fields)
+        findings = public_text_disclosure_findings(listing)
+        ListingModerationEvent.objects.create(
+            listing=listing,
+            reviewer=reviewer,
+            action=ListingModerationAction.STUDENT_ELIGIBILITY_LOST,
+            checklist={},
+            finding_categories=sorted({item["category"] for item in findings}),
+            finding_fields=sorted({item["field"] for item in findings}),
+            content_fingerprint=public_text_fingerprint(listing),
+            override_reason=reason,
+        )
+    return listing
+
+
+def apply_student_eligibility_loss_for_poster(user, *, reviewer, reason: str) -> int:
+    """Re-evaluate student/both listings after a poster loses Student Verified."""
+    affected = 0
+    listings = Listing.objects.filter(
+        poster_id=user.id,
+        visibility__in=[ListingVisibility.STUDENT, ListingVisibility.BOTH],
+    )
+    for listing in listings.select_related("poster"):
+        # Refresh poster flags on the listing relation.
+        listing.poster = user
+        if listing_has_student_eligibility(listing):
+            continue
+        apply_student_eligibility_loss(listing, reviewer=reviewer, reason=reason)
+        affected += 1
+    return affected
+
+
 def build_edit_snapshot(listing: Listing) -> dict:
     """Capture fields + photo storage names before withdraw-to-draft."""
     return {
@@ -169,6 +285,11 @@ def cancel_listing_edit(listing: Listing) -> Listing:
                 raise ValueError("University from snapshot no longer exists.") from exc
         if from_status == ListingStatus.PUBLISHED and not listing.poster.is_verified_poster:
             raise ValueError("Current poster verification is required to restore publication.")
+        if from_status == ListingStatus.PUBLISHED:
+            # Evaluate restored visibility against current poster + mark state.
+            pending_visibility = fields.get("visibility") or listing.visibility
+            listing.visibility = pending_visibility
+            assert_student_eligibility_for_publication(listing)
 
         viewing_raw = fields.get("viewing_scheduled_at")
         listing.title = fields.get("title") or listing.title
@@ -204,6 +325,8 @@ def submit_listing(listing: Listing) -> Listing:
             raise ValueError("Only draft or rejected listings can be submitted.")
         if not listing.poster.is_verified_poster:
             raise ValueError("Current poster verification is required to submit a listing.")
+        # Student eligibility is decided at moderation (Student Verified or admin mark).
+        # Submit only requires verified poster + university for student/both (serializer).
         listing.status = ListingStatus.PENDING_REVIEW
         listing.rejection_reason = ""
         listing.edit_snapshot = None
@@ -281,7 +404,13 @@ def _validated_checklist(checklist: dict | None) -> dict:
 
 
 def approve_listing(
-    listing: Listing, *, reviewer, checklist: dict | None = None, override_reason: str = ""
+    listing: Listing,
+    *,
+    reviewer,
+    checklist: dict | None = None,
+    override_reason: str = "",
+    student_eligible_override: bool | None = None,
+    student_eligibility_reason: str = "",
 ) -> Listing:
     with transaction.atomic():
         listing = Listing.objects.select_for_update().select_related("poster").get(pk=listing.pk)
@@ -296,6 +425,20 @@ def approve_listing(
             raise ValueError(
                 "Flagged public text requires a moderator override reason of at least 10 characters."
             )
+        eligibility_reason = (student_eligibility_reason or "").strip()
+        if student_eligible_override is True:
+            if len(eligibility_reason) < 10:
+                raise ValueError(
+                    "student_eligibility_reason must be at least 10 characters when "
+                    "student_eligible_override is set."
+                )
+            listing.student_eligible_override = True
+            listing.student_eligibility_reason = eligibility_reason
+            listing.student_eligibility_marked_by = reviewer
+            listing.student_eligibility_marked_at = timezone.now()
+        elif student_eligible_override is False:
+            clear_student_eligibility_mark(listing)
+        assert_student_eligibility_for_publication(listing)
         publish_listing_media(listing)
         listing.status = ListingStatus.PUBLISHED
         listing.published_at = timezone.now()
@@ -307,6 +450,10 @@ def approve_listing(
                 "published_at",
                 "verification_badge",
                 "rejection_reason",
+                "student_eligible_override",
+                "student_eligibility_reason",
+                "student_eligibility_marked_by",
+                "student_eligibility_marked_at",
                 "updated_at",
             ]
         )
@@ -360,6 +507,7 @@ def restore_listing_publication(listing: Listing) -> Listing:
             raise ValueError("Only archived listings can be restored.")
         if not listing.poster.is_verified_poster:
             raise ValueError("Current poster verification is required to restore publication.")
+        assert_student_eligibility_for_publication(listing)
         listing.status = ListingStatus.PUBLISHED
         listing.rejection_reason = ""
         listing.save(update_fields=["status", "rejection_reason", "updated_at"])
@@ -388,6 +536,16 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
         if status == ReportStatus.RESTORED:
             if report.status != ReportStatus.TAKEN_DOWN or listing.status != ListingStatus.ARCHIVED:
                 raise ValueError("Only an archived listing can be restored.")
+            listing = (
+                Listing.objects.select_for_update()
+                .select_related("poster")
+                .get(pk=listing.pk)
+            )
+            if not listing.poster.is_verified_poster:
+                raise ValueError(
+                    "Current poster verification is required to restore publication."
+                )
+            assert_student_eligibility_for_publication(listing)
             listing.status = ListingStatus.PUBLISHED
             publish_listing_media(listing)
             listing.save(update_fields=["status", "updated_at"])
@@ -490,6 +648,8 @@ def filter_public_listings(qs: QuerySet[Listing], params) -> QuerySet[Listing]:
     if mode == "student":
         qs = qs.filter(
             visibility__in=[ListingVisibility.STUDENT, ListingVisibility.BOTH]
+        ).filter(
+            Q(poster__is_student_verified=True) | Q(student_eligible_override=True)
         )
     elif mode == "general":
         qs = qs.filter(
@@ -562,11 +722,14 @@ def filter_public_listings(qs: QuerySet[Listing], params) -> QuerySet[Listing]:
                 .values_list("id", "lat", "lng")
             )[:500]
             for listing_id, lat, lng in candidates:
+                # Public filters must use the same approximate cell the API returns
+                # (NF-SEC-003): exact stored coordinates never classify distance.
+                approx_lat, approx_lng = fuzz_coordinates(Decimal(lat), Decimal(lng))
                 dist = haversine_km(
                     origin_lat,
                     origin_lng,
-                    float(lat),
-                    float(lng),
+                    float(approx_lat),
+                    float(approx_lng),
                 )
                 if dist <= float(max_distance_km):
                     matching_ids.append(listing_id)

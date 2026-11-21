@@ -97,6 +97,10 @@ class ListingAdmin(admin.ModelAdmin):
         "caretaker_phone",
         "status",
         "verification_badge",
+        "student_eligible_override",
+        "student_eligibility_reason",
+        "student_eligibility_marked_by",
+        "student_eligibility_marked_at",
         "published_at",
         "created_at",
         "updated_at",
@@ -136,6 +140,17 @@ class ListingAdmin(admin.ModelAdmin):
                     "utilities",
                     "visibility",
                     "university",
+                )
+            },
+        ),
+        (
+            "Student eligibility",
+            {
+                "fields": (
+                    "student_eligible_override",
+                    "student_eligibility_reason",
+                    "student_eligibility_marked_by",
+                    "student_eligibility_marked_at",
                 )
             },
         ),

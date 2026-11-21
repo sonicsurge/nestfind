@@ -247,11 +247,12 @@ export function ListingPublicView({
               </h2>
               {listing.pin_precision === "approximate" ? (
                 <p className="mt-2 text-sm text-[var(--muted)]">
-                  Approximate location — exact pin after viewing is scheduled
+                  Approximate location — exact pin only for the poster, staff,
+                  assigned scout, or a seeker with an active viewing grant
                 </p>
               ) : listing.pin_precision === "exact" ? (
                 <p className="mt-2 text-sm text-[var(--muted)]">
-                  Exact location
+                  Exact location (Nestfind only — not sent to external maps)
                 </p>
               ) : null}
               {listing.pin_precision === "approximate" ? (

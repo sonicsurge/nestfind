@@ -253,6 +253,8 @@ class Command(BaseCommand):
                 "role": Role.POSTER,
                 "poster_type": "landlord",
                 "is_verified_poster": True,
+                # Student-housing demo inventory needs Student Verified (Trust §4.3).
+                "is_student_verified": True,
                 "is_staff": False,
             },
         )
@@ -261,8 +263,11 @@ class Command(BaseCommand):
             poster.save()
         else:
             poster.is_verified_poster = True
+            poster.is_student_verified = True
             poster.role = Role.POSTER
-            poster.save(update_fields=["is_verified_poster", "role"])
+            poster.save(
+                update_fields=["is_verified_poster", "is_student_verified", "role"]
+            )
 
         scout, scout_created = User.objects.get_or_create(
             email="demo.scout@nestfind.local",
