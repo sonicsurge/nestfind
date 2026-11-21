@@ -10,8 +10,7 @@ const privacySupportEmail = (
 
 if (!privacySupportEmail && process.env.NODE_ENV === "production") {
   throw new Error(
-    "NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL must be set for production builds; " +
-      "placeholder mailboxes are not allowed.",
+    "NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL must be set for production builds.",
   );
 }
 
