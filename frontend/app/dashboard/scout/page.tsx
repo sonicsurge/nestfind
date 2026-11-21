@@ -9,10 +9,12 @@ import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
 import {
   attendViewing,
+  GUARDIAN_UPDATE_OPTIONS,
   listScoutBriefs,
   scheduleViewing,
   updateScoutBriefStage,
   SCOUT_STAGES,
+  type GuardianUpdateCode,
   type ScoutBrief,
   type ScoutStage,
 } from "@/lib/scouts";
@@ -35,6 +37,9 @@ function ScoutDashboardBody() {
   const [briefs, setBriefs] = useState<ScoutBrief[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [guardianUpdate, setGuardianUpdate] = useState<GuardianUpdateCode | "">(
+    "",
+  );
   const [stage, setStage] = useState<ScoutStage>("scouting");
   const [listingId, setListingId] = useState("");
   const [scheduledFor, setScheduledFor] = useState("");
@@ -69,6 +74,7 @@ function ScoutDashboardBody() {
     if (!selected) return;
     setStage(selected.current_stage);
     setNotes("");
+    setGuardianUpdate("");
   }, [selected]);
 
   async function onLogout() {
@@ -85,9 +91,11 @@ function ScoutDashboardBody() {
       const updated = await updateScoutBriefStage(selected.id, {
         stage,
         notes,
+        ...(guardianUpdate ? { guardian_update: guardianUpdate } : {}),
       });
       setBriefs((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       setNotes("");
+      setGuardianUpdate("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update stage.");
     } finally {
@@ -195,8 +203,9 @@ function ScoutDashboardBody() {
           <div>
             <dt className="font-medium text-[var(--foreground)]">Notes log</dt>
             <dd>
-              Newest-first history of stage notes you (and others) saved on this
-              brief. Clients and guardians can read these notes.
+              Newest-first history of private operational notes on this brief.
+              Guardians only see fixed status codes on the share page — never
+              these notes.
             </dd>
           </div>
         </dl>
@@ -288,14 +297,33 @@ function ScoutDashboardBody() {
                 </select>
               </label>
               <label className="block font-[family-name:var(--font-sans)] text-sm">
-                Notes
+                Private notes
                 <textarea
                   className={field}
                   rows={4}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Scouting notes, viewing log, negotiated terms…"
+                  placeholder="Operational notes for authorized staff and the client…"
                 />
+              </label>
+              <label className="block font-[family-name:var(--font-sans)] text-sm">
+                Guardian update (public share)
+                <select
+                  className={field}
+                  value={guardianUpdate}
+                  onChange={(e) =>
+                    setGuardianUpdate(
+                      (e.target.value || "") as GuardianUpdateCode | "",
+                    )
+                  }
+                >
+                  <option value="">No public update</option>
+                  {GUARDIAN_UPDATE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </label>
               <button
                 type="submit"

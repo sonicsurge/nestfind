@@ -198,9 +198,9 @@ class ScoutBriefStageUpdateView(APIView):
                 "notes": serializer.validated_data.get("notes") or "",
                 "updated_by": request.user,
             }
-            if "guardian_note" in serializer.validated_data:
-                update_kwargs["guardian_note"] = serializer.validated_data[
-                    "guardian_note"
+            if "guardian_update" in serializer.validated_data:
+                update_kwargs["guardian_update"] = serializer.validated_data[
+                    "guardian_update"
                 ]
             brief = update_brief_stage(brief, **update_kwargs)
         except ValueError as exc:

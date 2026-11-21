@@ -1,12 +1,17 @@
-import re
-
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
-from apps.scouts.models import ScoutBrief, ScoutStage, ScoutStageLog, ViewingRecord
+from apps.scouts.models import (
+    GuardianUpdateCode,
+    ScoutBrief,
+    ScoutStage,
+    ScoutStageLog,
+    ViewingRecord,
+)
 from apps.scouts.services import (
     create_brief,
     linked_listing_payload,
+    render_guardian_update,
     sanitize_public_must_haves,
 )
 
@@ -143,12 +148,12 @@ class ScoutBriefCreateSerializer(serializers.Serializer):
 class ScoutStageUpdateSerializer(serializers.Serializer):
     stage = serializers.ChoiceField(choices=ScoutStage.choices)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
-    guardian_note = serializers.CharField(
-        required=False, allow_blank=True, max_length=1000
+    guardian_update = serializers.ChoiceField(
+        choices=GuardianUpdateCode.choices, required=False
     )
 
     def validate(self, attrs):
-        unexpected = set(self.initial_data) - {"stage", "notes", "guardian_note"}
+        unexpected = set(self.initial_data) - {"stage", "notes", "guardian_update"}
         if unexpected:
             raise serializers.ValidationError(
                 {
@@ -156,15 +161,15 @@ class ScoutStageUpdateSerializer(serializers.Serializer):
                     for field in unexpected
                 }
             )
-        return attrs
-
-    def validate_guardian_note(self, value: str) -> str:
-        note = value.strip()
-        if "@" in note or re.search(r"\+?\d[\d\s().-]{6,}\d", note):
+        if "guardian_note" in self.initial_data:
             raise serializers.ValidationError(
-                "Guardian updates cannot include email addresses or phone numbers."
+                {
+                    "guardian_note": (
+                        "Free-text guardian notes are retired; use guardian_update codes."
+                    )
+                }
             )
-        return note
+        return attrs
 
 
 class AssignScoutSerializer(serializers.Serializer):
@@ -223,7 +228,8 @@ class PublicBriefShareSerializer(serializers.Serializer):
     move_in_date = serializers.DateField(allow_null=True)
     linked_listing = serializers.DictField(allow_null=True)
     scout = serializers.DictField()
-    guardian_note = serializers.CharField(allow_blank=True)
+    guardian_update = serializers.CharField(allow_blank=True)
+    guardian_update_text = serializers.CharField(allow_blank=True)
     expires_at = serializers.DateTimeField(allow_null=True)
 
     @staticmethod
@@ -233,6 +239,15 @@ class PublicBriefShareSerializer(serializers.Serializer):
             email = brief.assigned_scout.email or ""
             local = email.split("@", 1)[0].strip() if email else ""
             scout_payload["display_name"] = local or "Assigned scout"
+
+        code = (brief.guardian_update_code or "").strip()
+        rendered = ""
+        if code:
+            try:
+                rendered = render_guardian_update(code)
+            except ValueError:
+                code = ""
+                rendered = ""
 
         raw_must = brief.must_haves or {}
         return {
@@ -244,7 +259,8 @@ class PublicBriefShareSerializer(serializers.Serializer):
             "move_in_date": brief.move_in_date,
             "linked_listing": linked_listing_payload(raw_must, request),
             "scout": scout_payload,
-            "guardian_note": brief.guardian_safe_note,
+            "guardian_update": code,
+            "guardian_update_text": rendered,
             "expires_at": brief.share_expires_at,
         }
 

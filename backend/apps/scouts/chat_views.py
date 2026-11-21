@@ -13,6 +13,7 @@ from apps.scouts.chat_serializers import (
     ChatTextCreateSerializer,
 )
 from apps.scouts.chat_services import (
+    clamp_poll_limit,
     get_accessible_brief,
     get_or_create_thread,
     list_messages,
@@ -21,6 +22,13 @@ from apps.scouts.chat_services import (
     post_text_message,
 )
 from apps.scouts.models import ChatMessage, ChatMessageKind
+
+
+def _bounded_validation_response(exc: ValidationError) -> Response:
+    """Return a fixed-shape 400; do not echo cursor material or stack detail."""
+    messages = getattr(exc, "messages", None)
+    detail = messages[0] if messages else "Invalid chat request."
+    return Response({"detail": str(detail)}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class BriefChatView(APIView):
@@ -44,8 +52,15 @@ class BriefChatView(APIView):
                 {"detail": str(exc)},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        after = request.query_params.get("after")
-        messages = list_messages(thread, after_id=after)
+        try:
+            limit = clamp_poll_limit(request.query_params.get("limit"))
+            messages = list_messages(
+                thread,
+                after_id=request.query_params.get("after"),
+                limit=limit,
+            )
+        except ValidationError as exc:
+            return _bounded_validation_response(exc)
         return Response(ChatMessageSerializer(messages, many=True).data)
 
     def post(self, request, brief_id):

@@ -3,7 +3,13 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, User
-from apps.scouts.models import ScoutAuditEvent, ScoutBrief, ScoutStage
+from apps.scouts.models import (
+    GUARDIAN_UPDATE_COPY,
+    GuardianUpdateCode,
+    ScoutAuditEvent,
+    ScoutBrief,
+    ScoutStage,
+)
 from apps.scouts.services import get_active_brief_by_share_token
 
 
@@ -39,7 +45,7 @@ def test_guardian_capability_is_not_stored_raw():
 
 
 @pytest.mark.django_db
-def test_scout_can_publish_only_a_contact_free_guardian_note():
+def test_scout_publishes_only_guardian_update_codes():
     client = User.objects.create_user(
         email="note-client@example.com", password="StrongPass123!", role=Role.SEEKER
     )
@@ -53,6 +59,7 @@ def test_scout_can_publish_only_a_contact_free_guardian_note():
         budget_max_ksh=2,
         preferred_areas="Nairobi",
         current_stage=ScoutStage.SCOUTING,
+        guardian_safe_note="legacy free text must clear",
     )
     api = APIClient()
     api.force_authenticate(scout)
@@ -60,21 +67,55 @@ def test_scout_can_publish_only_a_contact_free_guardian_note():
         reverse("scout-brief-stage", kwargs={"brief_id": brief.id}),
         {
             "stage": ScoutStage.SCOUTING,
-            "guardian_note": "Two suitable homes have been shortlisted.",
+            "guardian_update": GuardianUpdateCode.HOMES_SHORTLISTED,
         },
         format="json",
     )
     assert updated.status_code == 200
     brief.refresh_from_db()
-    assert brief.guardian_safe_note == "Two suitable homes have been shortlisted."
-    event = ScoutAuditEvent.objects.get(brief=brief, action="guardian_note")
-    assert event.old_value == {"present": False}
-    assert event.new_value == {"present": True}
-    assert "shortlisted" not in str(event.new_value)
+    assert brief.guardian_update_code == GuardianUpdateCode.HOMES_SHORTLISTED
+    assert brief.guardian_safe_note == ""
+    event = ScoutAuditEvent.objects.get(brief=brief, action="guardian_update")
+    assert event.old_value == {"code": ""}
+    assert event.new_value == {"code": GuardianUpdateCode.HOMES_SHORTLISTED}
 
-    rejected = api.patch(
-        reverse("scout-brief-stage", kwargs={"brief_id": brief.id}),
-        {"stage": ScoutStage.SCOUTING, "guardian_note": "Call +254 700 000 000."},
+    # Seeker owns share create; scout cannot mint the capability URL.
+    api.force_authenticate(client)
+    share = api.post(
+        reverse("seeker-brief-share", kwargs={"brief_id": brief.id}),
+        {},
         format="json",
     )
-    assert rejected.status_code == 400
+    assert share.status_code == 200
+    public = APIClient().get(
+        reverse("public-brief-share", kwargs={"token": share.data["token"]})
+    )
+    assert public.status_code == 200
+    assert public.data["guardian_update"] == GuardianUpdateCode.HOMES_SHORTLISTED
+    assert (
+        public.data["guardian_update_text"]
+        == GUARDIAN_UPDATE_COPY[GuardianUpdateCode.HOMES_SHORTLISTED]
+    )
+    assert "guardian_note" not in public.data
+    assert "legacy" not in str(public.data).lower()
+
+    api.force_authenticate(scout)
+    rejected_free = api.patch(
+        reverse("scout-brief-stage", kwargs={"brief_id": brief.id}),
+        {
+            "stage": ScoutStage.SCOUTING,
+            "guardian_note": "Call +254 700 000 000.",
+        },
+        format="json",
+    )
+    assert rejected_free.status_code == 400
+
+    rejected_unknown = api.patch(
+        reverse("scout-brief-stage", kwargs={"brief_id": brief.id}),
+        {
+            "stage": ScoutStage.SCOUTING,
+            "guardian_update": "pay_deposit_now",
+        },
+        format="json",
+    )
+    assert rejected_unknown.status_code == 400

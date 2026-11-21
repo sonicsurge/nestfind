@@ -33,6 +33,42 @@ class ViewingStatus(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+class GuardianUpdateCode(models.TextChoices):
+    SEARCH_STARTED = "search_started", "Search started"
+    HOMES_SHORTLISTED = "homes_shortlisted", "Homes shortlisted"
+    VIEWING_SCHEDULED = "viewing_scheduled", "Viewing scheduled"
+    VIEWING_COMPLETED = "viewing_completed", "Viewing completed"
+    NEGOTIATION_IN_PROGRESS = "negotiation_in_progress", "Negotiation in progress"
+    DOCUMENTATION_IN_PROGRESS = "documentation_in_progress", "Documentation in progress"
+    SEARCH_COMPLETED = "search_completed", "Search completed"
+
+
+# Fixed public copy only — never interpolate caller text (ADR-008 / PR-9.25).
+GUARDIAN_UPDATE_COPY = {
+    GuardianUpdateCode.SEARCH_STARTED: (
+        "The Nestfind housing search has started."
+    ),
+    GuardianUpdateCode.HOMES_SHORTLISTED: (
+        "Suitable homes have been shortlisted for review."
+    ),
+    GuardianUpdateCode.VIEWING_SCHEDULED: (
+        "An accompanied viewing has been scheduled."
+    ),
+    GuardianUpdateCode.VIEWING_COMPLETED: (
+        "An accompanied viewing has been completed."
+    ),
+    GuardianUpdateCode.NEGOTIATION_IN_PROGRESS: (
+        "Negotiation on a shortlisted home is in progress."
+    ),
+    GuardianUpdateCode.DOCUMENTATION_IN_PROGRESS: (
+        "Lease documentation is in progress."
+    ),
+    GuardianUpdateCode.SEARCH_COMPLETED: (
+        "The Nestfind housing search is complete."
+    ),
+}
+
+
 class ScoutBrief(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     client = models.ForeignKey(
@@ -66,7 +102,14 @@ class ScoutBrief(models.Model):
     share_token_hash = models.CharField(max_length=128, blank=True)
     share_created_at = models.DateTimeField(null=True, blank=True)
     share_expires_at = models.DateTimeField(null=True, blank=True)
+    # Legacy free-text field retained empty after PR-9.25; public shares use codes.
     guardian_safe_note = models.TextField(blank=True, default="")
+    guardian_update_code = models.CharField(
+        max_length=40,
+        choices=GuardianUpdateCode.choices,
+        blank=True,
+        default="",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -309,7 +352,7 @@ class ChatMessage(models.Model):
     )
     lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
-    location_label = models.CharField(max_length=255, blank=True, default="")
+    location_label = models.CharField(max_length=120, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

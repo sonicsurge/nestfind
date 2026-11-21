@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import uuid
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
@@ -22,6 +25,10 @@ from apps.scouts.models import (
 )
 
 CHAT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+CHAT_MAX_BODY_CHARS = 2000
+CHAT_MAX_LOCATION_LABEL_CHARS = 120
+CHAT_MAX_POLL_PAGE = 100
+CHAT_MAX_MESSAGES_PER_BRIEF = 5000
 
 
 def user_can_access_brief_chat(user, brief: ScoutBrief) -> bool:
@@ -52,7 +59,31 @@ def get_or_create_thread(brief: ScoutBrief) -> ChatThread:
     return thread
 
 
-def list_messages(thread: ChatThread, *, after_id=None, limit: int = 100):
+def parse_poll_cursor(after_id) -> uuid.UUID | None:
+    """Return a UUID cursor or raise ValidationError for malformed input."""
+    if after_id is None or after_id == "":
+        return None
+    try:
+        return uuid.UUID(str(after_id))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ValidationError("Malformed chat cursor.") from exc
+
+
+def clamp_poll_limit(raw_limit) -> int:
+    """Enforce poll page ≤ 100; reject oversized explicit limits."""
+    if raw_limit is None or raw_limit == "":
+        return CHAT_MAX_POLL_PAGE
+    try:
+        limit = int(raw_limit)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("Malformed chat page size.") from exc
+    if limit < 1 or limit > CHAT_MAX_POLL_PAGE:
+        raise ValidationError("Chat page size must be between 1 and 100.")
+    return limit
+
+
+def list_messages(thread: ChatThread, *, after_id=None, limit: int = CHAT_MAX_POLL_PAGE):
+    page = min(max(int(limit), 1), CHAT_MAX_POLL_PAGE)
     qs = thread.messages.select_related(
         "sender",
         "reply_to",
@@ -60,13 +91,22 @@ def list_messages(thread: ChatThread, *, after_id=None, limit: int = 100):
         "quoted_stage_log",
         "quoted_stage_log__updated_by",
     )
-    if after_id:
+    cursor = parse_poll_cursor(after_id)
+    if cursor is not None:
         try:
-            anchor = thread.messages.get(pk=after_id)
-        except ChatMessage.DoesNotExist:
-            return qs.none()
+            anchor = thread.messages.get(pk=cursor)
+        except ChatMessage.DoesNotExist as exc:
+            raise ValidationError("Malformed chat cursor.") from exc
         qs = qs.filter(created_at__gt=anchor.created_at)
-    return qs.order_by("created_at")[:limit]
+    return qs.order_by("created_at")[:page]
+
+
+def _assert_message_capacity(thread: ChatThread) -> None:
+    count = thread.messages.count()
+    if count >= CHAT_MAX_MESSAGES_PER_BRIEF:
+        raise ValidationError(
+            f"This brief already has the maximum of {CHAT_MAX_MESSAGES_PER_BRIEF} messages."
+        )
 
 
 def _resolve_quote_source(
@@ -107,6 +147,19 @@ def _resolve_quote_source(
     raise ValidationError("Unsupported quote source type.")
 
 
+def _validate_coordinates(lat, lng) -> tuple[Decimal, Decimal]:
+    try:
+        lat_d = Decimal(str(lat))
+        lng_d = Decimal(str(lng))
+    except Exception as exc:
+        raise ValidationError("lat and lng must be valid numbers.") from exc
+    if lat_d < Decimal("-90") or lat_d > Decimal("90"):
+        raise ValidationError("Latitude must be between -90 and 90.")
+    if lng_d < Decimal("-180") or lng_d > Decimal("180"):
+        raise ValidationError("Longitude must be between -180 and 180.")
+    return lat_d, lng_d
+
+
 def post_text_message(
     *,
     thread: ChatThread,
@@ -118,6 +171,11 @@ def post_text_message(
     text = (body or "").strip()
     if not text:
         raise ValidationError("Message body is required.")
+    if len(text) > CHAT_MAX_BODY_CHARS:
+        raise ValidationError(
+            f"Message body must be {CHAT_MAX_BODY_CHARS} characters or fewer."
+        )
+    _assert_message_capacity(thread)
     quote_source = _resolve_quote_source(
         thread, source_type=quote_source_type, source_id=quote_source_id
     )
@@ -142,6 +200,13 @@ def post_location_message(
 ) -> ChatMessage:
     if lat is None or lng is None:
         raise ValidationError("lat and lng are required for location messages.")
+    lat_d, lng_d = _validate_coordinates(lat, lng)
+    location_label = (label or "").strip()
+    if len(location_label) > CHAT_MAX_LOCATION_LABEL_CHARS:
+        raise ValidationError(
+            f"Location label must be {CHAT_MAX_LOCATION_LABEL_CHARS} characters or fewer."
+        )
+    _assert_message_capacity(thread)
     quote_source = _resolve_quote_source(
         thread, source_type=quote_source_type, source_id=quote_source_id
     )
@@ -149,10 +214,10 @@ def post_location_message(
         thread=thread,
         sender=sender,
         kind=ChatMessageKind.LOCATION,
-        body=(label or "").strip(),
-        location_label=(label or "").strip(),
-        lat=lat,
-        lng=lng,
+        body=location_label,
+        location_label=location_label,
+        lat=lat_d,
+        lng=lng_d,
         **quote_source,
     )
 
@@ -173,6 +238,12 @@ def post_attachment_message(
         raise ValidationError("File is required.")
     if (getattr(upload, "size", 0) or 0) > CHAT_MAX_UPLOAD_BYTES:
         raise ValidationError("File must be 5 MB or smaller.")
+    caption = (body or "").strip()
+    if len(caption) > CHAT_MAX_BODY_CHARS:
+        raise ValidationError(
+            f"Message body must be {CHAT_MAX_BODY_CHARS} characters or fewer."
+        )
+    _assert_message_capacity(thread)
     try:
         validate_upload(
             upload,
@@ -194,7 +265,7 @@ def post_attachment_message(
         thread=thread,
         sender=sender,
         kind=kind,
-        body=(body or "").strip() or default_body,
+        body=caption or default_body,
         attachment=upload,
         **quote_source,
     )

@@ -9,4 +9,14 @@ Owner: Nestfind privacy support owner. Review this inventory whenever a sensitiv
 - Locations: public coarsened pins only may use OpenStreetMap tiles/embed and the browser sends no referrer. Exact pins require an active viewing grant and never render an external map. Nestfind does not use Nominatim for private chat or exact-location flows.
 - Operational events: moderation, access, lifecycle, and financial events retain only fields required for operation. Audit events retain for two years; backups expire within 30 days. Password-confirmed authenticated erasure uses `/api/v1/auth/erasure/`, anonymised tombstones, and expiry-dated legal holds.
 
-The public privacy notice is engineering documentation, not legal certification. Production requires accountable `PRIVACY_SUPPORT_EMAIL` and `NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL`; development explicitly uses `privacy@nestfind.local` when the backend address is omitted.
+The public privacy notice is engineering documentation, not legal certification. Production requires accountable `PRIVACY_SUPPORT_EMAIL` and `NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL`; development explicitly uses `privacy@nestfind.local` when the backend address is omitted. Doc placeholders such as `privacy@example.com` or `*.local` fail closed under `config.production_settings` (PR-9.25 / NF-SEC-046).
+
+## Privacy-support mailbox smoke test (PR-9.25)
+
+Operators must prove the configured privacy mailbox before admitting a staging host:
+
+1. Set matching `PRIVACY_SUPPORT_EMAIL` (Django) and `NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL` (Next) to the same monitored inbox — not `example.com` / `.local` placeholders.
+2. Open `/privacy` on the public origin and confirm the mailto link shows that address.
+3. Send a short test message to the address (from an external account if possible).
+4. Confirm delivery: production/staging IMAP or ticket queue; QEMU rehearsal uses Mailpit on the guest (`http://127.0.0.1:8025` inside the VM) and must show the message there.
+5. Record pass/fail in the deployment evidence pack; do not commit the mailbox credentials or message bodies.

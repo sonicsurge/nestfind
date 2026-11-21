@@ -16,7 +16,9 @@ from apps.scouts.emails import (
     send_stage_advanced_email,
 )
 from apps.scouts.models import (
+    GUARDIAN_UPDATE_COPY,
     STAGE_ORDER,
+    GuardianUpdateCode,
     ScoutAuditEvent,
     ScoutBrief,
     ScoutStage,
@@ -243,13 +245,22 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
 
 
 @transaction.atomic
+def render_guardian_update(code: str) -> str:
+    """Return fixed public copy for a guardian update code (no caller text)."""
+    try:
+        enum_code = GuardianUpdateCode(code)
+    except ValueError as exc:
+        raise ValueError("Unsupported guardian update code.") from exc
+    return GUARDIAN_UPDATE_COPY[enum_code]
+
+
 def update_brief_stage(
     brief: ScoutBrief,
     *,
     stage: str,
     notes: str,
     updated_by,
-    guardian_note=_UNSET,
+    guardian_update=_UNSET,
 ) -> ScoutBrief:
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     if brief.assigned_scout_id is None:
@@ -293,8 +304,22 @@ def update_brief_stage(
                 updated_by=updated_by,
             )
 
+    def _apply_guardian_update(code: str) -> None:
+        render_guardian_update(code)  # validate before write
+        old_code = brief.guardian_update_code
+        brief.guardian_update_code = code
+        # Legacy free-text must never re-enter the public projection.
+        brief.guardian_safe_note = ""
+        ScoutAuditEvent.objects.create(
+            brief=brief,
+            actor=updated_by,
+            action="guardian_update",
+            old_value={"code": old_code or ""},
+            new_value={"code": code},
+        )
+
     if target_idx == current_idx:
-        if not (notes or "").strip() and guardian_note is _UNSET:
+        if not (notes or "").strip() and guardian_update is _UNSET:
             raise ValueError(
                 "Provide notes or a guardian update when updating the same stage."
             )
@@ -306,17 +331,9 @@ def update_brief_stage(
                 notes=notes.strip(),
                 updated_by=updated_by,
             )
-        if guardian_note is not _UNSET:
-            old_note = brief.guardian_safe_note
-            brief.guardian_safe_note = guardian_note
-            update_fields.append("guardian_safe_note")
-            ScoutAuditEvent.objects.create(
-                brief=brief,
-                actor=updated_by,
-                action="guardian_note",
-                old_value={"present": bool(old_note)},
-                new_value={"present": bool(guardian_note)},
-            )
+        if guardian_update is not _UNSET:
+            _apply_guardian_update(guardian_update)
+            update_fields.extend(["guardian_update_code", "guardian_safe_note"])
         brief.save(update_fields=update_fields)
         return brief
 
@@ -341,16 +358,10 @@ def update_brief_stage(
         new_value={"stage": stage},
         reason=(notes or "").strip(),
     )
-    if guardian_note is not _UNSET:
-        old_note = brief.guardian_safe_note
-        brief.guardian_safe_note = guardian_note
-        brief.save(update_fields=["guardian_safe_note", "updated_at"])
-        ScoutAuditEvent.objects.create(
-            brief=brief,
-            actor=updated_by,
-            action="guardian_note",
-            old_value={"present": bool(old_note)},
-            new_value={"present": bool(guardian_note)},
+    if guardian_update is not _UNSET:
+        _apply_guardian_update(guardian_update)
+        brief.save(
+            update_fields=["guardian_update_code", "guardian_safe_note", "updated_at"]
         )
     return brief
 

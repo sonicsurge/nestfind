@@ -74,7 +74,44 @@ if "console" in _required("EMAIL_BACKEND"):
     raise RuntimeError("EMAIL_BACKEND must not use Django's console backend in production.")
 if _required("DEFAULT_FROM_EMAIL").endswith(".local"):
     raise RuntimeError("DEFAULT_FROM_EMAIL must be a production mailbox.")
-_required("PRIVACY_SUPPORT_EMAIL")
+
+
+def _assert_production_privacy_mailbox(name: str) -> str:
+    """Reject missing or doc-placeholder privacy-support addresses (PR-9.25 / NF-SEC-046).
+
+    QEMU rehearsal may use a Mailpit-backed synthetic host that is not in this
+    denylist; live staging/production must use a monitored operator mailbox.
+    """
+    value = _required(name).strip()
+    lowered = value.lower()
+    host = lowered.rsplit("@", 1)[-1] if "@" in lowered else ""
+    placeholder_hosts = {
+        "example.com",
+        "example.org",
+        "example.net",
+        "localhost",
+        "nestfind.local",
+    }
+    placeholder_addresses = {
+        "privacy@nestfind.local",
+        "privacy@example.com",
+        "support@nestfind.local",
+        "support@example.com",
+    }
+    if (
+        "@" not in lowered
+        or lowered in placeholder_addresses
+        or host in placeholder_hosts
+        or host.endswith(".local")
+    ):
+        raise RuntimeError(
+            f"{name} must be a non-placeholder production mailbox "
+            "(see docs/security/data-flow-inventory.md mailbox smoke test)."
+        )
+    return value
+
+
+PRIVACY_SUPPORT_EMAIL = _assert_production_privacy_mailbox("PRIVACY_SUPPORT_EMAIL")
 _required("SECURITY_CACHE_URL")
 _required("TRUSTED_BFF_IPS")
 

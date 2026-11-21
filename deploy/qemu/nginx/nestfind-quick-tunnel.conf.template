@@ -25,6 +25,7 @@ map $http_cf_connecting_ip $nestfind_client_ip {
 map $uri $nestfind_log_request {
     default 1;
     ~^/brief-share/ 0;
+    ~^/api/v1/public/brief-share/ 0;
     /password-reset/confirm 0;
 }
 

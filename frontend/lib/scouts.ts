@@ -170,6 +170,7 @@ export async function updateScoutBriefStage(
   input: {
     stage: ScoutStage;
     notes?: string;
+    guardian_update?: GuardianUpdateCode;
   },
 ): Promise<ScoutBrief> {
   const res = await fetch(apiUrl(`/api/v1/scout/briefs/${id}/stage/`), {
@@ -420,9 +421,33 @@ export type PublicBriefShare = {
   move_in_date: string | null;
   linked_listing?: LinkedListing | null;
   scout: { display_name: string | null; photo_url: string | null };
-  guardian_note: string;
+  guardian_update: string;
+  guardian_update_text: string;
   expires_at: string | null;
 };
+
+/** Fixed enum codes for public guardian updates (ADR-008 / PR-9.25). */
+export type GuardianUpdateCode =
+  | "search_started"
+  | "homes_shortlisted"
+  | "viewing_scheduled"
+  | "viewing_completed"
+  | "negotiation_in_progress"
+  | "documentation_in_progress"
+  | "search_completed";
+
+export const GUARDIAN_UPDATE_OPTIONS: {
+  id: GuardianUpdateCode;
+  label: string;
+}[] = [
+  { id: "search_started", label: "Search started" },
+  { id: "homes_shortlisted", label: "Homes shortlisted" },
+  { id: "viewing_scheduled", label: "Viewing scheduled" },
+  { id: "viewing_completed", label: "Viewing completed" },
+  { id: "negotiation_in_progress", label: "Negotiation in progress" },
+  { id: "documentation_in_progress", label: "Documentation in progress" },
+  { id: "search_completed", label: "Search completed" },
+];
 
 export async function createOrRotateBriefShare(
   briefId: string,
