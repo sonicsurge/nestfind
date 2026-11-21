@@ -394,7 +394,7 @@ class TestListingMediaLifecycle:
             photo.normalized_image.close()
 
     def test_legacy_reconciliation_is_dry_run_first(
-        self, api_client, verified_poster, property_type, capsys
+        self, api_client, verified_poster, property_type, staff, capsys
     ):
         data = _create_draft(api_client, verified_poster, property_type)
         listing = Listing.objects.get(pk=data["id"])
@@ -409,14 +409,43 @@ class TestListingMediaLifecycle:
         assert not legacy.normalized_image
         assert "dry-run" in capsys.readouterr().out
 
-        call_command("reconcile_listing_media", "--apply")
+        with pytest.raises(CommandError, match="reviewed-by"):
+            call_command("reconcile_listing_media", "--apply")
+
+        call_command(
+            "reconcile_listing_media",
+            "--apply",
+            f"--reviewed-by={staff.email}",
+        )
         legacy.refresh_from_db()
-        assert legacy.image  # The copy-only migration retains rollback material.
+        assert legacy.image  # Retained until an explicit --clear-legacy pass.
         assert legacy.quarantine_image
         assert legacy.normalized_image
         assert legacy.published_image
 
-        call_command("reconcile_listing_media", "--apply", "--rollback")
+        call_command(
+            "reconcile_listing_media",
+            "--apply",
+            f"--reviewed-by={staff.email}",
+            "--clear-legacy",
+        )
+        legacy.refresh_from_db()
+        assert not legacy.image
+        assert legacy.normalized_image
+        from apps.lifecycle.models import BlobDeletionTask
+
+        assert BlobDeletionTask.objects.filter(
+            storage_alias="public", reason="legacy-listing-media-cleared"
+        ).exists()
+
+        # Rebuild a legacy row to exercise reviewed rollback.
+        legacy.image.save("legacy-again.png", _png("legacy-again.png"), save=True)
+        call_command(
+            "reconcile_listing_media",
+            "--apply",
+            f"--reviewed-by={staff.email}",
+            "--rollback",
+        )
         legacy.refresh_from_db()
         assert legacy.image
         assert not legacy.quarantine_image

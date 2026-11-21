@@ -43,6 +43,7 @@ and do not permit a second proxy to send these headers unless the design and
    `seed_demo` on a direct VPS. PR-10 supplies the authorized test matrix and
    the evidence contract.
 
-The Nginx template serves `/static/` and `/media/` from distinct public roots.
-Verify the actual public-media publication rules during PR-10; a successful
-config test does not prove that an object is authorized for public delivery.
+The Nginx template serves `/static/` from disk and returns 404 for `/media/`.
+Public listing photos are released only through state-checked Nestfind API
+responses (ADR-012). Verify that during PR-10; a successful config test does
+not prove an object is authorized for public delivery.

@@ -64,6 +64,14 @@ grep -Fq 'python3 -m venv "$release_dir/.venv"' deploy/qemu/install-release.sh
 grep -Fq 'tee node npm' deploy/qemu/staging.sh
 grep -Fq 'SSH_ASKPASS_REQUIRE=force' deploy/qemu/staging.sh
 grep -Fq 'Host Node major version must be 20 or newer' deploy/qemu/staging.sh
+# Public photos are application-gated; Nginx must not alias /media/ from disk.
+grep -Fq 'location ^~ /media/ { return 404; }' deploy/nginx/nestfind.conf.template
+grep -Fq 'location ^~ /media/ { return 404; }' deploy/qemu/nginx/nestfind-quick-tunnel.conf.template
+if grep -Fq 'alias /var/nestfind/media/public/' deploy/nginx/nestfind.conf.template \
+  || grep -Fq 'alias /var/nestfind/media/public/' deploy/qemu/nginx/nestfind-quick-tunnel.conf.template; then
+  echo "nginx still aliases public media from disk" >&2
+  exit 1
+fi
 
 # Default start-quick-tunnel path is link-only; missing override must no longer
 # hard-fail before Nginx readiness. With Nginx down it fails on readiness.

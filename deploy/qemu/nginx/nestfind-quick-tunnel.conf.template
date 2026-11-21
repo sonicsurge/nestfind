@@ -63,19 +63,11 @@ server {
         expires 7d;
     }
 
-    # The private verification vault has no Nginx route, including via the
-    # Quick Tunnel. Authorized Django domain actions remain the only path.
-    location = /media/private { return 404; }
-    location ^~ /media/private/ { return 404; }
-
-    location ^~ /media/ {
-        alias /var/nestfind/media/public/;
-        autoindex off;
-        try_files $uri =404;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header Referrer-Policy "no-referrer" always;
-        expires 1h;
-    }
+    # No disk-backed /media/ alias on the Quick Tunnel adapter either.
+    # Public photos use the Nestfind application photo endpoint only.
+    location = /media { return 404; }
+    location = /media/ { return 404; }
+    location ^~ /media/ { return 404; }
 
     location / {
         # A local non-cloudflared client cannot obtain an upstream response

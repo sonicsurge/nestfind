@@ -61,6 +61,16 @@ def assert_student_eligibility_for_publication(listing: Listing) -> None:
         )
 
 
+def assert_listing_publication_allowed(listing: Listing) -> None:
+    """Shared trust gate for approve, restore, and report restore."""
+    poster = getattr(listing, "poster", None)
+    if poster is None or not getattr(poster, "is_verified_poster", False):
+        raise ValueError(
+            "Current poster verification is required for publication."
+        )
+    assert_student_eligibility_for_publication(listing)
+
+
 def clear_student_eligibility_mark(listing: Listing) -> None:
     listing.student_eligible_override = False
     listing.student_eligibility_reason = ""
@@ -438,7 +448,8 @@ def approve_listing(
             listing.student_eligibility_marked_at = timezone.now()
         elif student_eligible_override is False:
             clear_student_eligibility_mark(listing)
-        assert_student_eligibility_for_publication(listing)
+        # Shared gate after optional student-eligibility mark mutation.
+        assert_listing_publication_allowed(listing)
         publish_listing_media(listing)
         listing.status = ListingStatus.PUBLISHED
         listing.published_at = timezone.now()
@@ -498,16 +509,18 @@ def reject_listing(listing: Listing, *, reviewer, reason: str) -> Listing:
 
 
 def restore_listing_publication(listing: Listing) -> Listing:
-    """Restore an archived listing only while its poster remains verified."""
+    """
+    Sole locked path that republishes an archived listing and its media.
+
+    Used by poster restore, report restore, and any Admin-facing restore action.
+    """
     with transaction.atomic():
         listing = Listing.objects.select_for_update().select_related("poster").get(
             pk=listing.pk
         )
         if listing.status != ListingStatus.ARCHIVED:
             raise ValueError("Only archived listings can be restored.")
-        if not listing.poster.is_verified_poster:
-            raise ValueError("Current poster verification is required to restore publication.")
-        assert_student_eligibility_for_publication(listing)
+        assert_listing_publication_allowed(listing)
         listing.status = ListingStatus.PUBLISHED
         listing.rejection_reason = ""
         listing.save(update_fields=["status", "rejection_reason", "updated_at"])
@@ -518,7 +531,8 @@ def restore_listing_publication(listing: Listing) -> Listing:
 def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Report:
     if status not in (ReportStatus.WARNED, ReportStatus.TAKEN_DOWN, ReportStatus.DISMISSED, ReportStatus.RESTORED):
         raise ValueError("Unsupported enforcement action.")
-    if len((reason or "").strip()) < 10:
+    reason = (reason or "").strip()
+    if len(reason) < 10:
         raise ValueError("An enforcement reason of at least 10 characters is required.")
     with transaction.atomic():
         report = Report.objects.select_for_update().select_related("listing").get(pk=report.pk)
@@ -534,25 +548,20 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
             listing.status = ListingStatus.ARCHIVED
             listing.save(update_fields=["status", "updated_at"])
         if status == ReportStatus.RESTORED:
-            if report.status != ReportStatus.TAKEN_DOWN or listing.status != ListingStatus.ARCHIVED:
-                raise ValueError("Only an archived listing can be restored.")
-            listing = (
-                Listing.objects.select_for_update()
-                .select_related("poster")
-                .get(pk=listing.pk)
-            )
-            if not listing.poster.is_verified_poster:
-                raise ValueError(
-                    "Current poster verification is required to restore publication."
-                )
-            assert_student_eligibility_for_publication(listing)
-            listing.status = ListingStatus.PUBLISHED
-            publish_listing_media(listing)
-            listing.save(update_fields=["status", "updated_at"])
+            if report.status != ReportStatus.TAKEN_DOWN:
+                raise ValueError("Only a taken-down report can be restored.")
+            # Shared publication primitive re-locks the listing and rechecks trust.
+            try:
+                listing = restore_listing_publication(listing)
+            except ValueError as exc:
+                # Keep the listing archived when verification/eligibility fails.
+                raise ValueError(str(exc)) from exc
         report.status = status
         report.resolved_by = reviewer
         report.save(update_fields=["status", "resolved_by"])
-        ReportEnforcementEvent.objects.create(report=report, actor=reviewer, action=status, reason=reason.strip())
+        ReportEnforcementEvent.objects.create(
+            report=report, actor=reviewer, action=status, reason=reason
+        )
     return report
 
 

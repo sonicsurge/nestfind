@@ -305,3 +305,102 @@ class TestAdminListingPermissions:
         assert rejected.status_code == status.HTTP_200_OK
         assert rejected.data["status"] == ListingStatus.REJECTED
         assert rejected.data["rejection_reason"] == "Incomplete photos"
+
+
+@pytest.mark.django_db
+class TestReportRestorePublicationGate:
+    def test_takedown_revoke_blocks_report_restore_and_keeps_media_revoked(
+        self, api_client, poster, property_type, seeker, staff
+    ):
+        from apps.listings.models import ListingPhoto
+        from apps.listings.services import publish_listing_media, resolve_report
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from io import BytesIO
+        from PIL import Image
+
+        listing = _publish(poster, property_type)
+        buf = BytesIO()
+        Image.new("RGB", (8, 8), color=(10, 20, 30)).save(buf, format="PNG")
+        photo = ListingPhoto(listing=listing, sort_order=0)
+        from apps.core.media import normalize_public_image
+
+        upload = SimpleUploadedFile("gate.png", buf.getvalue(), content_type="image/png")
+        photo.quarantine_image.save("gate.upload", upload, save=False)
+        upload.seek(0)
+        photo.normalized_image.save(
+            "gate.jpg", normalize_public_image(upload), save=False
+        )
+        photo.save()
+        publish_listing_media(listing)
+        photo.refresh_from_db()
+        assert photo.published_image
+
+        report = Report.objects.create(
+            listing=listing,
+            reporter=seeker,
+            reason=ReportReason.FAKE_LISTING,
+        )
+        resolve_report(
+            report,
+            reviewer=staff,
+            status=ReportStatus.TAKEN_DOWN,
+            reason="Confirmed fake listing after review.",
+        )
+        listing.refresh_from_db()
+        photo.refresh_from_db()
+        assert listing.status == ListingStatus.ARCHIVED
+        assert not photo.published_image
+
+        poster.is_verified_poster = False
+        poster.save(update_fields=["is_verified_poster"])
+
+        with pytest.raises(ValueError, match="poster verification"):
+            resolve_report(
+                report,
+                reviewer=staff,
+                status=ReportStatus.RESTORED,
+                reason="Attempting restore after verification revocation.",
+            )
+        listing.refresh_from_db()
+        photo.refresh_from_db()
+        assert listing.status == ListingStatus.ARCHIVED
+        assert not photo.published_image
+        report.refresh_from_db()
+        assert report.status == ReportStatus.TAKEN_DOWN
+        assert not ReportEnforcementEvent.objects.filter(
+            report=report, action=ReportStatus.RESTORED
+        ).exists()
+
+    def test_successful_restore_records_immutable_enforcement_event(
+        self, api_client, poster, property_type, seeker, staff
+    ):
+        from apps.listings.services import resolve_report
+
+        listing = _publish(poster, property_type)
+        report = Report.objects.create(
+            listing=listing,
+            reporter=seeker,
+            reason=ReportReason.FAKE_LISTING,
+        )
+        resolve_report(
+            report,
+            reviewer=staff,
+            status=ReportStatus.TAKEN_DOWN,
+            reason="Temporary take-down pending clarification.",
+        )
+        resolve_report(
+            report,
+            reviewer=staff,
+            status=ReportStatus.RESTORED,
+            reason="Clarified; listing may return to public browse.",
+        )
+        listing.refresh_from_db()
+        assert listing.status == ListingStatus.PUBLISHED
+        event = ReportEnforcementEvent.objects.get(
+            report=report, action=ReportStatus.RESTORED
+        )
+        assert event.actor_id == staff.id
+        assert "Clarified" in event.reason
+        with pytest.raises(RuntimeError, match="immutable"):
+            event.reason = "tamper"
+            event.save()
