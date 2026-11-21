@@ -1,5 +1,11 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
+from apps.scouts.chat_services import (
+    CHAT_MAX_BODY_CHARS,
+    CHAT_MAX_LOCATION_LABEL_CHARS,
+)
 from apps.scouts.models import ChatMessage, ChatMessageKind, ChatQuoteSourceType
 
 
@@ -66,7 +72,12 @@ class ChatTextCreateSerializer(serializers.Serializer):
         default=ChatMessageKind.TEXT,
         required=False,
     )
-    body = serializers.CharField(required=False, allow_blank=True, default="")
+    body = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=CHAT_MAX_BODY_CHARS,
+    )
     quote_source_type = serializers.ChoiceField(
         choices=ChatQuoteSourceType.choices, required=False, allow_blank=True, default=""
     )
@@ -78,8 +89,25 @@ class ChatTextCreateSerializer(serializers.Serializer):
         max_digits=9, decimal_places=6, required=False, allow_null=True
     )
     location_label = serializers.CharField(
-        required=False, allow_blank=True, default=""
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=CHAT_MAX_LOCATION_LABEL_CHARS,
     )
+
+    def validate_lat(self, value):
+        if value is None:
+            return value
+        if value < Decimal("-90") or value > Decimal("90"):
+            raise serializers.ValidationError("Latitude must be between -90 and 90.")
+        return value
+
+    def validate_lng(self, value):
+        if value is None:
+            return value
+        if value < Decimal("-180") or value > Decimal("180"):
+            raise serializers.ValidationError("Longitude must be between -180 and 180.")
+        return value
 
     def validate(self, attrs):
         retired = {"reply_to", "quote_body", "quote_from"}.intersection(
@@ -96,7 +124,12 @@ class ChatAttachmentCreateSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(
         choices=[ChatMessageKind.IMAGE, ChatMessageKind.FILE]
     )
-    body = serializers.CharField(required=False, allow_blank=True, default="")
+    body = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=CHAT_MAX_BODY_CHARS,
+    )
     quote_source_type = serializers.ChoiceField(
         choices=ChatQuoteSourceType.choices, required=False, allow_blank=True, default=""
     )

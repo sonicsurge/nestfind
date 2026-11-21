@@ -1,0 +1,94 @@
+# VM-only Cloudflare Quick Tunnel adapter. Install as
+# /etc/nginx/sites-available/nestfind-quick-tunnel.conf. This deliberately
+# does not listen on 80/443 and is not a VPS Nginx configuration.
+
+upstream nestfind_next {
+    server 127.0.0.1:3000;
+    keepalive 32;
+}
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
+# A genuine Cloudflare connection supplies this header. Reject a request with
+# no syntactically valid client address instead of falling back to a
+# browser-supplied X-Forwarded-For/X-Real-IP value.
+map $http_cf_connecting_ip $nestfind_client_ip {
+    default "";
+    ~^[0-9A-Fa-f:.][0-9A-Fa-f:.][0-9A-Fa-f:.]+$ $http_cf_connecting_ip;
+}
+
+# Queries are deliberately omitted. Capability and reset paths are omitted
+# completely because their path/query portions may carry bearer credentials.
+map $uri $nestfind_log_request {
+    default 1;
+    ~^/brief-share/ 0;
+    ~^/api/v1/public/brief-share/ 0;
+    /password-reset/confirm 0;
+}
+
+log_format nestfind_json escape=json '{"timestamp":"$time_iso8601","remote_addr":"$remote_addr","method":"$request_method","uri":"$uri","status":$status,"bytes":$body_bytes_sent,"request_time":$request_time}';
+
+server {
+    # Only the guest's local cloudflared connector can reach this listener.
+    listen 127.0.0.1:8080;
+    server_name _;
+    server_tokens off;
+    access_log /var/log/nginx/nestfind-quick-tunnel-access.log nestfind_json if=$nestfind_log_request;
+    error_log /var/log/nginx/nestfind-quick-tunnel-error.log warn;
+
+    client_max_body_size 6m;
+    client_body_timeout 15s;
+    client_header_timeout 15s;
+    keepalive_timeout 30s;
+    send_timeout 30s;
+
+    # The browser sees HTTPS at Cloudflare even though cloudflared talks HTTP
+    # over loopback. There is intentionally no HTTP-to-HTTPS redirect here.
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Permissions-Policy "geolocation=(self), camera=(), microphone=()" always;
+    add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; connect-src 'self' https://*.tile.openstreetmap.org; frame-src https://www.openstreetmap.org" always;
+
+    location ^~ /static/ {
+        alias /var/nestfind/static/;
+        autoindex off;
+        try_files $uri =404;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        expires 7d;
+    }
+
+    # No disk-backed /media/ alias on the Quick Tunnel adapter either.
+    # Public photos use the Nestfind application photo endpoint only.
+    location = /media { return 404; }
+    location = /media/ { return 404; }
+    location ^~ /media/ { return 404; }
+
+    location / {
+        # A local non-cloudflared client cannot obtain an upstream response
+        # without a Cloudflare-provided identity header.
+        if ($nestfind_client_ip = "") { return 400; }
+
+        proxy_pass http://nestfind_next;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP "";
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header CF-Connecting-IP "";
+        # Both values are generated at this boundary; browser forwarding
+        # headers cannot influence the Next BFF or Django client identity.
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Nestfind-Client-IP $nestfind_client_ip;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+}

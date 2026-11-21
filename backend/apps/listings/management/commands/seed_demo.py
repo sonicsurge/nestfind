@@ -164,6 +164,19 @@ COLORS = (
     (55, 85, 105),
 )
 
+# This command creates predictable, privileged fixture identities.  Treat a
+# collision with *any* of them as a reused database rather than mutating an
+# account that a person (or another fixture) may already control.
+RESERVED_DEMO_EMAILS = (
+    "demo.admin@nestfind.local",
+    "demo.poster@nestfind.local",
+    "demo.scout@nestfind.local",
+    "demo.seeker@nestfind.local",
+    "demo.student@nestfind.local",
+    "demo.poster.pending@nestfind.local",
+    "demo.poster.letter@nestfind.local",
+)
+
 
 def _demo_png_bytes(title: str, color: tuple[int, int, int]) -> bytes:
     img = Image.new("RGB", (640, 480), color=color)
@@ -201,6 +214,16 @@ class Command(BaseCommand):
             raise CommandError(
                 "seed_demo is restricted to an explicitly isolated development or test environment."
             )
+
+        if any(
+            User.objects.filter(email__iexact=email).exists()
+            for email in RESERVED_DEMO_EMAILS
+        ):
+            raise CommandError(
+                "Refusing to seed: a reserved demo identity already exists. "
+                "Use a fresh isolated database."
+            )
+
         for name in SYSTEM_PROPERTY_TYPES:
             PropertyType.objects.get_or_create(
                 slug=name.lower().replace(" ", "-"),
@@ -230,6 +253,8 @@ class Command(BaseCommand):
                 "role": Role.POSTER,
                 "poster_type": "landlord",
                 "is_verified_poster": True,
+                # Student-housing demo inventory needs Student Verified (Trust §4.3).
+                "is_student_verified": True,
                 "is_staff": False,
             },
         )
@@ -238,8 +263,11 @@ class Command(BaseCommand):
             poster.save()
         else:
             poster.is_verified_poster = True
+            poster.is_student_verified = True
             poster.role = Role.POSTER
-            poster.save(update_fields=["is_verified_poster", "role"])
+            poster.save(
+                update_fields=["is_verified_poster", "is_student_verified", "role"]
+            )
 
         scout, scout_created = User.objects.get_or_create(
             email="demo.scout@nestfind.local",
@@ -263,24 +291,10 @@ class Command(BaseCommand):
             seeker.role = Role.SEEKER
             seeker.save(update_fields=["role"])
 
-        # Signup cannot create admin. Next.js checks role=admin; DRF IsAdminUser
-        # checks is_staff. Both flags are required to exercise /dashboard/admin.
-        admin_user, admin_created = User.objects.get_or_create(
+        admin_user = User.objects.create_superuser(
             email="demo.admin@nestfind.local",
-            defaults={
-                "role": Role.ADMIN,
-                "is_staff": True,
-                "is_superuser": True,
-            },
+            password="DemoAdmin123!",
         )
-        if admin_created:
-            admin_user.set_password("DemoAdmin123!")
-            admin_user.save()
-        else:
-            admin_user.role = Role.ADMIN
-            admin_user.is_staff = True
-            admin_user.is_superuser = True
-            admin_user.save(update_fields=["role", "is_staff", "is_superuser"])
 
         student, student_created = User.objects.get_or_create(
             email="demo.student@nestfind.local",
@@ -525,6 +539,44 @@ class Command(BaseCommand):
                 }
             )
 
+        # A deliberately photo-rich public fixture for the listing detail gallery.
+        # Six images exercise the desktop mosaic (hero + four tiles) and the
+        # remaining image in the "Show all photos" dialog.
+        demos.append(
+            {
+                "title": "[Seed] Six-photo 2BR house in Kilimani",
+                "description": (
+                    "Synthetic gallery demo: a furnished two-bedroom house in "
+                    "Kilimani with six labelled views."
+                ),
+                "property_type": types["2-bedroom"],
+                "rent_ksh": 52000,
+                "deposit_ksh": 52000,
+                "advance_ksh": 10000,
+                "bedrooms": 2,
+                "is_furnished": True,
+                "utilities": {"wifi": True, "water": True, "power": True, "garbage": True},
+                "location_text": "Kilimani, Nairobi",
+                "lat": "-1.2890",
+                "lng": "36.7860",
+                "visibility": ListingVisibility.GENERAL,
+                "university": None,
+                "verification_badge": VerificationBadge.VERIFIED_POSTER,
+                "caretaker_name": "Kilimani caretaker",
+                "caretaker_phone": "+254700999999",
+                "viewing_scheduled_at": None,
+                "color": COLORS[0],
+                "photos": (
+                    ("Kilimani house exterior", COLORS[0]),
+                    ("Kilimani house living room", COLORS[1]),
+                    ("Kilimani house kitchen", COLORS[2]),
+                    ("Kilimani house main bedroom", COLORS[3]),
+                    ("Kilimani house second bedroom", COLORS[4]),
+                    ("Kilimani house balcony", COLORS[5]),
+                ),
+            }
+        )
+
         # Retire legacy mixed-visibility demo titles so dashboards stay separated.
         Listing.objects.filter(
             poster=poster,
@@ -540,6 +592,7 @@ class Command(BaseCommand):
         for demo in demos:
             color = demo.pop("color")
             badge = demo.pop("verification_badge")
+            photo_specs = demo.pop("photos", ((demo["title"], color),))
             listing, was_created = Listing.objects.get_or_create(
                 poster=poster,
                 title=demo["title"],
@@ -562,12 +615,14 @@ class Command(BaseCommand):
                 listing.save()
                 updated_count += 1
 
-            if not listing.photos.exists():
-                _store_seed_photo(
-                    listing,
-                    sort_order=0,
-                    payload=_demo_png_bytes(listing.title, color),
-                )
+            existing_orders = set(listing.photos.values_list("sort_order", flat=True))
+            for sort_order, (photo_title, photo_color) in enumerate(photo_specs):
+                if sort_order not in existing_orders:
+                    _store_seed_photo(
+                        listing,
+                        sort_order=sort_order,
+                        payload=_demo_png_bytes(photo_title, photo_color),
+                    )
 
         # Retire the original single pending demo title in favour of the batch below.
         Listing.objects.filter(

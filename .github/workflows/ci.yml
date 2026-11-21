@@ -71,6 +71,10 @@ jobs:
       - name: Pytest
         run: pytest
 
+      - name: QEMU helper safety checks
+        working-directory: .
+        run: bash deploy/qemu/tests/test-qemu-safety.sh
+
   frontend:
     name: Frontend lint & typecheck
     runs-on: ubuntu-latest
@@ -78,6 +82,11 @@ jobs:
     defaults:
       run:
         working-directory: frontend
+
+    env:
+      # next build is a production compile. The privacy page fails closed
+      # without this variable. This address is CI-only and is not a live mailbox.
+      NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL: privacy-ci@nestfind.example.ke
 
     steps:
       - uses: actions/checkout@v4

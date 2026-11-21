@@ -8,9 +8,13 @@ import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import { getStoredUser, logout, type AuthUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
 import {
+  attendViewing,
+  GUARDIAN_UPDATE_OPTIONS,
   listScoutBriefs,
+  scheduleViewing,
   updateScoutBriefStage,
   SCOUT_STAGES,
+  type GuardianUpdateCode,
   type ScoutBrief,
   type ScoutStage,
 } from "@/lib/scouts";
@@ -33,7 +37,15 @@ function ScoutDashboardBody() {
   const [briefs, setBriefs] = useState<ScoutBrief[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [guardianUpdate, setGuardianUpdate] = useState<GuardianUpdateCode | "">(
+    "",
+  );
   const [stage, setStage] = useState<ScoutStage>("scouting");
+  const [listingId, setListingId] = useState("");
+  const [scheduledFor, setScheduledFor] = useState("");
+  const [evidenceNotes, setEvidenceNotes] = useState<Record<string, string>>(
+    {},
+  );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -62,6 +74,7 @@ function ScoutDashboardBody() {
     if (!selected) return;
     setStage(selected.current_stage);
     setNotes("");
+    setGuardianUpdate("");
   }, [selected]);
 
   async function onLogout() {
@@ -78,11 +91,56 @@ function ScoutDashboardBody() {
       const updated = await updateScoutBriefStage(selected.id, {
         stage,
         notes,
+        ...(guardianUpdate ? { guardian_update: guardianUpdate } : {}),
       });
       setBriefs((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       setNotes("");
+      setGuardianUpdate("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update stage.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function onScheduleViewing(e: FormEvent) {
+    e.preventDefault();
+    if (!selected) return;
+    setPending(true);
+    setError(null);
+    try {
+      await scheduleViewing(selected.id, {
+        listing_id: listingId.trim(),
+        scheduled_for: new Date(scheduledFor).toISOString(),
+      });
+      setListingId("");
+      setScheduledFor("");
+      await refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not schedule viewing.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function onAttend(viewingId: string) {
+    if (!selected) return;
+    const note = (evidenceNotes[viewingId] ?? "").trim();
+    if (note.length < 10) {
+      setError("Attendance evidence must be at least 10 characters.");
+      return;
+    }
+    setPending(true);
+    setError(null);
+    try {
+      await attendViewing(selected.id, viewingId, note);
+      await refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not record attendance.",
+      );
     } finally {
       setPending(false);
     }
@@ -145,8 +203,9 @@ function ScoutDashboardBody() {
           <div>
             <dt className="font-medium text-[var(--foreground)]">Notes log</dt>
             <dd>
-              Newest-first history of stage notes you (and others) saved on this
-              brief. Clients and guardians can read these notes.
+              Newest-first history of private operational notes on this brief.
+              Guardians only see fixed status codes on the share page — never
+              these notes.
             </dd>
           </div>
         </dl>
@@ -238,14 +297,33 @@ function ScoutDashboardBody() {
                 </select>
               </label>
               <label className="block font-[family-name:var(--font-sans)] text-sm">
-                Notes
+                Private notes
                 <textarea
                   className={field}
                   rows={4}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Scouting notes, viewing log, negotiated terms…"
+                  placeholder="Operational notes for authorized staff and the client…"
                 />
+              </label>
+              <label className="block font-[family-name:var(--font-sans)] text-sm">
+                Guardian update (public share)
+                <select
+                  className={field}
+                  value={guardianUpdate}
+                  onChange={(e) =>
+                    setGuardianUpdate(
+                      (e.target.value || "") as GuardianUpdateCode | "",
+                    )
+                  }
+                >
+                  <option value="">No public update</option>
+                  {GUARDIAN_UPDATE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </label>
               <button
                 type="submit"
@@ -255,6 +333,83 @@ function ScoutDashboardBody() {
                 {pending ? "Saving…" : "Save update"}
               </button>
             </form>
+            {selected.current_stage === "viewings" ? (
+              <section className="mt-8 space-y-4 border-t border-[var(--muted)]/20 pt-8">
+                <h2 className="font-[family-name:var(--font-display)] text-xl">
+                  Schedule viewing
+                </h2>
+                <form
+                  onSubmit={(e) => void onScheduleViewing(e)}
+                  className="space-y-3"
+                >
+                  <label className="block font-[family-name:var(--font-sans)] text-sm">
+                    Published listing ID
+                    <input
+                      className={field}
+                      value={listingId}
+                      onChange={(e) => setListingId(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="block font-[family-name:var(--font-sans)] text-sm">
+                    Scheduled for
+                    <input
+                      type="datetime-local"
+                      className={field}
+                      value={scheduledFor}
+                      onChange={(e) => setScheduledFor(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={pending}
+                    className="rounded bg-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-white disabled:opacity-60"
+                  >
+                    Schedule viewing
+                  </button>
+                </form>
+                <ul className="space-y-4 font-[family-name:var(--font-sans)] text-sm">
+                  {(selected.viewings ?? []).map((viewing) => (
+                    <li
+                      key={viewing.id}
+                      className="border-t border-[var(--muted)]/20 pt-3"
+                    >
+                      <p>
+                        {viewing.status} ·{" "}
+                        {viewing.scheduled_for
+                          ? new Date(viewing.scheduled_for).toLocaleString()
+                          : "unscheduled"}
+                      </p>
+                      {viewing.status === "scheduled" ? (
+                        <div className="mt-2 space-y-2">
+                          <textarea
+                            className={field}
+                            rows={2}
+                            placeholder="Attendance evidence (≥10 characters)"
+                            value={evidenceNotes[viewing.id] ?? ""}
+                            onChange={(e) =>
+                              setEvidenceNotes((prev) => ({
+                                ...prev,
+                                [viewing.id]: e.target.value,
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() => void onAttend(viewing.id)}
+                            className="rounded border border-[var(--accent)] px-3 py-1 text-[var(--accent)] disabled:opacity-60"
+                          >
+                            Record attendance
+                          </button>
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             <Link
               href={`/dashboard/scout/briefs/${selected.id}/chat`}
               className="mt-4 inline-flex rounded border border-[var(--accent)] px-4 py-2 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]"

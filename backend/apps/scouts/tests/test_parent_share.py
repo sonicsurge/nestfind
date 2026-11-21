@@ -153,7 +153,9 @@ class TestParentShare:
         assert public.data["scout"]["display_name"] == "scout-share"
         assert public.data["scout"]["photo_url"] is None
         assert "stage_notes" not in public.data
-        assert public.data["guardian_note"] == ""
+        assert public.data["guardian_update"] == ""
+        assert public.data["guardian_update_text"] == ""
+        assert "guardian_note" not in public.data
         # Internal stage notes, including assignment metadata, never leak.
         assert "scout-share@example.com" not in str(public.data)
 

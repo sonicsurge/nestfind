@@ -140,10 +140,12 @@ export default function PublicBriefSharePage() {
         ) : null}
       </section>
 
-      {data.guardian_note ? <section className="mt-8 text-sm">
-        <h2 className="font-[family-name:var(--font-display)] text-xl">Update</h2>
-        <p className="mt-2 text-[var(--muted)]">{data.guardian_note}</p>
-      </section> : null}
+      {data.guardian_update_text ? (
+        <section className="mt-8 text-sm">
+          <h2 className="font-[family-name:var(--font-display)] text-xl">Update</h2>
+          <p className="mt-2 text-[var(--muted)]">{data.guardian_update_text}</p>
+        </section>
+      ) : null}
       <section className="mt-8 text-sm">
         <h2 className="font-[family-name:var(--font-display)] text-xl">
           Scout

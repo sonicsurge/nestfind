@@ -1,17 +1,22 @@
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
+from django.db import transaction
+from django.db.models import F
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import TokenError
-from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from .authentication import VersionedRefreshToken, VersionedTokenRefreshSerializer
-from .models import User
+from .authentication import (
+    VersionedRefreshToken,
+    VersionedTokenRefreshSerializer,
+    assert_bounded_jwt,
+)
+from .models import REGISTER_ACCEPTED_DETAIL, User
 from .serializers import (
     ErasureSerializer,
     LoginSerializer,
@@ -52,8 +57,14 @@ class RegisterView(APIView):
                 {"role": ["Scout and Admin accounts cannot self-register."]},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        user = serializer.save()
-        return Response(tokens_for_user(user), status=status.HTTP_201_CREATED)
+        email = serializer.validated_data["email"]
+        # Same 202 body for new and duplicate emails — no tokens, no auto-login.
+        if not User.objects.filter(email__iexact=email).exists():
+            serializer.save()
+        return Response(
+            {"detail": REGISTER_ACCEPTED_DETAIL},
+            status=status.HTTP_202_ACCEPTED,
+        )
 
 
 class LoginView(APIView):
@@ -68,6 +79,9 @@ class LoginView(APIView):
 
 
 class LogoutView(APIView):
+    # Do not require a still-valid access token: logout must remain reachable
+    # after auth_version bumps or access expiry (refresh body is authoritative).
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -75,9 +89,16 @@ class LogoutView(APIView):
         if not refresh:
             return Response(status=status.HTTP_204_NO_CONTENT)
         try:
-            token = RefreshToken(refresh)
+            assert_bounded_jwt(refresh)
+            token = VersionedRefreshToken(refresh)
+            user_id = token.get("user_id")
             token.blacklist()
-        except TokenError:
+            if user_id:
+                with transaction.atomic():
+                    User.objects.filter(pk=user_id).update(
+                        auth_version=F("auth_version") + 1
+                    )
+        except (TokenError, InvalidToken):
             pass
         return Response(status=status.HTTP_204_NO_CONTENT)
 

@@ -116,7 +116,28 @@ def _publish(
     visibility=ListingVisibility.BOTH,
     university=None,
     verification_badge=VerificationBadge.VERIFIED_POSTER,
+    student_eligible_override=None,
+    student_eligibility_reason="",
 ):
+    eligibility = {}
+    if visibility in (ListingVisibility.STUDENT, ListingVisibility.BOTH):
+        # Tests that bypass the approve service still need Trust §4.3 eligibility.
+        mark = (
+            True
+            if student_eligible_override is None
+            else bool(student_eligible_override)
+        )
+        eligibility = {
+            "student_eligible_override": mark,
+            "student_eligibility_reason": (
+                student_eligibility_reason
+                or (
+                    "Synthetic test mark for student browse eligibility."
+                    if mark
+                    else ""
+                )
+            ),
+        }
     return Listing.objects.create(
         poster=poster,
         title=title,
@@ -133,6 +154,7 @@ def _publish(
         university=university,
         verification_badge=verification_badge,
         status=ListingStatus.PUBLISHED,
+        **eligibility,
     )
 
 
@@ -268,6 +290,48 @@ class TestPublicBrowseFilters:
         assert str(near.id) in ids
         assert str(far.id) not in ids
         assert str(no_pin.id) not in ids
+
+    def test_distance_filter_cannot_distinguish_same_approx_cell(
+        self, api_client, poster, property_type, university
+    ):
+        from decimal import Decimal
+
+        from apps.listings.services import fuzz_coordinates
+
+        # Two exact points inside one ~400 m public approximate cell.
+        a_lat, a_lng = Decimal("-1.28140"), Decimal("36.81380")
+        b_lat, b_lng = Decimal("-1.27820"), Decimal("36.81700")
+        assert fuzz_coordinates(a_lat, a_lng) == fuzz_coordinates(b_lat, b_lng)
+        assert (a_lat, a_lng) != (b_lat, b_lng)
+
+        first = _publish(
+            poster,
+            property_type,
+            title="Cell A",
+            university=university,
+            lat=str(a_lat),
+            lng=str(a_lng),
+        )
+        second = _publish(
+            poster,
+            property_type,
+            title="Cell B",
+            university=university,
+            lat=str(b_lat),
+            lng=str(b_lng),
+        )
+
+        for threshold in ("0.1", "0.5", "1", "2", "5", "10"):
+            response = api_client.get(
+                reverse("public-listings-list"),
+                {
+                    "university_id": str(university.id),
+                    "max_distance_km": threshold,
+                },
+            )
+            assert response.status_code == status.HTTP_200_OK
+            ids = {row["id"] for row in response.data["results"]}
+            assert (str(first.id) in ids) == (str(second.id) in ids)
 
 
 @pytest.mark.django_db
@@ -416,7 +480,7 @@ class TestContactAndReport:
         staff = User.objects.create_user(
             email="staff@example.com",
             password="StrongPass123!",
-            role=Role.SEEKER,
+            role=Role.ADMIN,
             is_staff=True,
         )
         _auth_as(api_client, staff)

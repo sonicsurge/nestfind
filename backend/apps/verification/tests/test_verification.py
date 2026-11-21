@@ -29,6 +29,17 @@ def api_client():
     return APIClient()
 
 
+
+def _pdf(name: str = "letter.pdf") -> SimpleUploadedFile:
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    buf = BytesIO()
+    writer.write(buf)
+    return SimpleUploadedFile(name, buf.getvalue(), content_type="application/pdf")
+
 def _png(name: str = "doc.png") -> SimpleUploadedFile:
     output = io.BytesIO()
     Image.new("RGB", (2, 2), "white").save(output, format="PNG")
@@ -212,11 +223,7 @@ class TestVerificationApprove:
                 "id_front": _png("a.png"),
                 "id_back": _png("b.png"),
                 "selfie": _png("c.png"),
-                "approval_letter": SimpleUploadedFile(
-                    "letter.pdf",
-                    b"%PDF-1.4 fake",
-                    content_type="application/pdf",
-                ),
+                "approval_letter": _pdf(),
             },
             format="multipart",
         )
@@ -281,11 +288,7 @@ class TestTrustStateReconciliation:
                 "id_front": _png("a2.png"),
                 "id_back": _png("b2.png"),
                 "selfie": _png("c2.png"),
-                "approval_letter": SimpleUploadedFile(
-                    "letter.pdf",
-                    b"%PDF-1.4 fake",
-                    content_type="application/pdf",
-                ),
+                "approval_letter": _pdf(),
             },
             format="multipart",
         )

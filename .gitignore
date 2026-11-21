@@ -2,6 +2,9 @@
 .env
 .env.local
 .env.*.local
+docs/credentials.txt
+qemu-operator.env
+**/.config/nestfind/qemu-operator.env
 
 # Python
 __pycache__/

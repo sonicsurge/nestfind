@@ -139,39 +139,17 @@ class TestAssignAndPipeline:
         )
         assert note.status_code == status.HTTP_200_OK
 
-        stages = [
-            ScoutStage.VIEWINGS,
-            ScoutStage.NEGOTIATION,
-            ScoutStage.DOCUMENTATION,
-            ScoutStage.COMPLETED,
-        ]
-        for stage in stages:
-            response = api_client.patch(
-                reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
-                {"stage": stage, "notes": f"Advanced to {stage}."},
-                format="json",
-            )
-            assert response.status_code == status.HTTP_200_OK, response.data
-            assert response.data["current_stage"] == stage
-
-        _auth_as(api_client, staff)
-        lease = api_client.patch(
-            reverse("admin-brief-patch", kwargs={"brief_id": brief_id}),
-            {
-                "lease_confirmed": True,
-                "reason": "Lease documents were reviewed by the administrator.",
-            },
+        to_viewings = api_client.patch(
+            reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
+            {"stage": ScoutStage.VIEWINGS, "notes": "Advanced to viewings."},
             format="json",
         )
-        assert lease.status_code == status.HTTP_200_OK
-        assert lease.data["lease_confirmed"] is True
+        assert to_viewings.status_code == status.HTTP_200_OK
 
-        _auth_as(api_client, seeker)
-        tracker = api_client.get(
-            reverse("seeker-brief-detail", kwargs={"brief_id": brief_id})
-        )
-        assert tracker.data["current_stage"] == ScoutStage.COMPLETED
-        assert "lease_confirmed" not in tracker.data
+        # Leaving viewings requires a completed accompanied viewing — covered in
+        # test_viewing_finance.py. Stop the happy path at viewings here.
+        assert to_viewings.data["current_stage"] == ScoutStage.VIEWINGS
+        assert to_viewings.data["payment_allowed"] is False
 
     def test_reject_early_service_fee_paid(self, api_client, seeker, scout, staff):
         _auth_as(api_client, seeker)
@@ -189,14 +167,14 @@ class TestAssignAndPipeline:
             format="json",
         )
 
-        # Financial changes require a reason and cannot be made by a scout.
-        early = api_client.patch(
-            reverse("admin-brief-patch", kwargs={"brief_id": brief_id}),
-            {"service_fee_paid": True},
+        early = api_client.post(
+            reverse(
+                "admin-finance-mark-service-fee-paid", kwargs={"brief_id": brief_id}
+            ),
+            {"reason": "short"},
             format="json",
         )
         assert early.status_code == status.HTTP_400_BAD_REQUEST
-        assert "reason" in early.data
 
         _auth_as(api_client, scout)
         early_scout = api_client.patch(
@@ -209,49 +187,6 @@ class TestAssignAndPipeline:
             format="json",
         )
         assert early_scout.status_code == status.HTTP_400_BAD_REQUEST
-
-        api_client.patch(
-            reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
-            {"stage": ScoutStage.SCOUTING, "notes": "Found candidates."},
-            format="json",
-        )
-        to_viewings = api_client.patch(
-            reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
-            {"stage": ScoutStage.VIEWINGS, "notes": "Viewing booked."},
-            format="json",
-        )
-        assert to_viewings.status_code == status.HTTP_200_OK
-        assert to_viewings.data["payment_allowed"] is True
-
-        viewing = api_client.post(
-            reverse("scout-viewing-create", kwargs={"brief_id": brief_id}),
-            {"completed": True, "evidence_note": "Accompanied viewing completed."},
-            format="json",
-        )
-        assert viewing.status_code == status.HTTP_201_CREATED
-
-        _auth_as(api_client, seeker)
-        confirmed = api_client.post(
-            reverse(
-                "seeker-viewing-confirm",
-                kwargs={"brief_id": brief_id, "viewing_id": viewing.data["id"]},
-            ),
-            format="json",
-        )
-        assert confirmed.status_code == status.HTTP_200_OK
-
-        _auth_as(api_client, staff)
-        paid = api_client.patch(
-            reverse("admin-brief-patch", kwargs={"brief_id": brief_id}),
-            {
-                "service_fee_paid": True,
-                "service_fee_quoted_ksh": 3000,
-                "reason": "Client confirmed the completed accompanied viewing.",
-            },
-            format="json",
-        )
-        assert paid.status_code == status.HTTP_200_OK
-        assert paid.data["service_fee_paid"] is True
 
     def test_manual_commission_fields_without_mpesa(
         self, api_client, seeker, scout, staff
@@ -269,20 +204,34 @@ class TestAssignAndPipeline:
             {"scout_id": str(scout.id)},
             format="json",
         )
-        patched = api_client.patch(
-            reverse("admin-brief-patch", kwargs={"brief_id": brief_id}),
+        lease = api_client.post(
+            reverse("admin-finance-confirm-lease", kwargs={"brief_id": brief_id}),
+            {"reason": "Lease documentation reviewed by the administrator."},
+            format="json",
+        )
+        assert lease.status_code == status.HTTP_200_OK
+        amount = api_client.post(
+            reverse(
+                "admin-finance-set-commission-amount", kwargs={"brief_id": brief_id}
+            ),
             {
-                "lease_confirmed": True,
-                "commission_amount_ksh": 5000,
-                "commission_paid": True,
-                "reason": "Lease documentation and commission receipt were reviewed.",
+                "amount": 5000,
+                "reason": "Landlord commission amount agreed at signing.",
             },
             format="json",
         )
-        assert patched.status_code == status.HTTP_200_OK
-        assert patched.data["lease_confirmed"] is True
-        assert patched.data["commission_amount_ksh"] == 5000
-        assert patched.data["commission_paid"] is True
+        assert amount.status_code == status.HTTP_200_OK
+        paid = api_client.post(
+            reverse(
+                "admin-finance-mark-commission-paid", kwargs={"brief_id": brief_id}
+            ),
+            {"reason": "Commission receipt reviewed offline by admin."},
+            format="json",
+        )
+        assert paid.status_code == status.HTTP_200_OK
+        assert paid.data["lease_confirmed"] is True
+        assert paid.data["commission_amount_ksh"] == 5000
+        assert paid.data["commission_paid"] is True
 
     def test_cannot_skip_to_viewings_without_note(
         self, api_client, seeker, scout, staff

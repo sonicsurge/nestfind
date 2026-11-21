@@ -20,6 +20,7 @@ map $http_upgrade $connection_upgrade {
 map $uri $nestfind_log_request {
     default 1;
     ~^/brief-share/ 0;
+    ~^/api/v1/public/brief-share/ 0;
     /password-reset/confirm 0;
 }
 
@@ -84,21 +85,12 @@ server {
         expires 7d;
     }
 
-    # Private verification media has no public web-server route. It is only
-    # returned by the authorized Django domain action.
-    location = /media/private { return 404; }
-    location ^~ /media/private/ { return 404; }
-
-    # Only public listing media is served from disk. The trailing slash on
-    # alias is required; directory indexes and uploads are never listed.
-    location ^~ /media/ {
-        alias /var/nestfind/media/public/;
-        autoindex off;
-        try_files $uri =404;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header Referrer-Policy "no-referrer" always;
-        expires 1h;
-    }
+    # No disk-backed /media/ alias. Private vault files and public listing
+    # derivatives are released only through state-checked Django responses
+    # (ADR-012 / PR-9.22). Direct URL probes must fail closed.
+    location = /media { return 404; }
+    location = /media/ { return 404; }
+    location ^~ /media/ { return 404; }
 
     location / {
         proxy_pass http://nestfind_next;

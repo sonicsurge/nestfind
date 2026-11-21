@@ -17,8 +17,10 @@ from apps.listings.models import (
     ListingModerationEvent,
     ListingPhoto,
     ListingStatus,
+    ListingVisibility,
     PropertyType,
 )
+from apps.listings.services import apply_student_eligibility_loss
 from apps.universities.models import University
 
 
@@ -392,7 +394,7 @@ class TestListingMediaLifecycle:
             photo.normalized_image.close()
 
     def test_legacy_reconciliation_is_dry_run_first(
-        self, api_client, verified_poster, property_type, capsys
+        self, api_client, verified_poster, property_type, staff, capsys
     ):
         data = _create_draft(api_client, verified_poster, property_type)
         listing = Listing.objects.get(pk=data["id"])
@@ -407,14 +409,43 @@ class TestListingMediaLifecycle:
         assert not legacy.normalized_image
         assert "dry-run" in capsys.readouterr().out
 
-        call_command("reconcile_listing_media", "--apply")
+        with pytest.raises(CommandError, match="reviewed-by"):
+            call_command("reconcile_listing_media", "--apply")
+
+        call_command(
+            "reconcile_listing_media",
+            "--apply",
+            f"--reviewed-by={staff.email}",
+        )
         legacy.refresh_from_db()
-        assert legacy.image  # The copy-only migration retains rollback material.
+        assert legacy.image  # Retained until an explicit --clear-legacy pass.
         assert legacy.quarantine_image
         assert legacy.normalized_image
         assert legacy.published_image
 
-        call_command("reconcile_listing_media", "--apply", "--rollback")
+        call_command(
+            "reconcile_listing_media",
+            "--apply",
+            f"--reviewed-by={staff.email}",
+            "--clear-legacy",
+        )
+        legacy.refresh_from_db()
+        assert not legacy.image
+        assert legacy.normalized_image
+        from apps.lifecycle.models import BlobDeletionTask
+
+        assert BlobDeletionTask.objects.filter(
+            storage_alias="public", reason="legacy-listing-media-cleared"
+        ).exists()
+
+        # Rebuild a legacy row to exercise reviewed rollback.
+        legacy.image.save("legacy-again.png", _png("legacy-again.png"), save=True)
+        call_command(
+            "reconcile_listing_media",
+            "--apply",
+            f"--reviewed-by={staff.email}",
+            "--rollback",
+        )
         legacy.refresh_from_db()
         assert legacy.image
         assert not legacy.quarantine_image
@@ -733,3 +764,200 @@ class TestSeedDemo:
         assert all(
             row["status"] == ListingStatus.PUBLISHED for row in response.data["results"]
         )
+
+        house = Listing.objects.get(title="[Seed] Six-photo 2BR house in Kilimani")
+        assert house.status == ListingStatus.PUBLISHED
+        assert list(house.photos.values_list("sort_order", flat=True)) == list(range(6))
+
+        detail = api_client.get(
+            reverse("public-listings-detail", kwargs={"listing_id": house.id})
+        )
+        assert detail.status_code == status.HTTP_200_OK
+        assert [photo["sort_order"] for photo in detail.data["photos"]] == list(range(6))
+
+        with pytest.raises(CommandError, match="reserved demo identity"):
+            call_command("seed_demo")
+        house.refresh_from_db()
+        assert house.photos.count() == 6
+
+    def test_seed_refuses_to_mutate_a_preclaimed_demo_admin(self):
+        preclaimed = User.objects.create_user(
+            email="demo.admin@nestfind.local",
+            password="AttackerChosen123!",
+            role=Role.SEEKER,
+        )
+
+        with pytest.raises(CommandError, match="reserved demo identity"):
+            call_command("seed_demo")
+
+        preclaimed.refresh_from_db()
+        assert preclaimed.role == Role.SEEKER
+        assert preclaimed.is_staff is False
+        assert preclaimed.is_superuser is False
+
+    def test_seed_refuses_to_mutate_a_preclaimed_demo_poster(self):
+        preclaimed = User.objects.create_user(
+            email="demo.poster@nestfind.local",
+            password="AttackerChosen123!",
+            role=Role.SEEKER,
+        )
+
+        with pytest.raises(CommandError, match="reserved demo identity"):
+            call_command("seed_demo")
+
+        preclaimed.refresh_from_db()
+        assert preclaimed.role == Role.SEEKER
+        assert preclaimed.is_verified_poster is False
+        assert preclaimed.check_password("AttackerChosen123!")
+
+
+@pytest.mark.django_db
+class TestStudentListingEligibility:
+    def test_approve_student_visibility_requires_eligibility(
+        self, api_client, verified_poster, property_type, university, staff
+    ):
+        data = _create_draft(
+            api_client,
+            verified_poster,
+            property_type,
+            visibility="student",
+            university_id=str(university.id),
+        )
+        listing_id = data["id"]
+        api_client.post(
+            reverse("poster-listings-photos", kwargs={"listing_id": listing_id}),
+            {"image": _png()},
+            format="multipart",
+        )
+        assert api_client.post(
+            reverse("poster-listings-submit", kwargs={"listing_id": listing_id})
+        ).status_code == status.HTTP_200_OK
+
+        _auth_as(api_client, staff)
+        denied = api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            APPROVE_PAYLOAD,
+            format="json",
+        )
+        assert denied.status_code == status.HTTP_400_BAD_REQUEST
+        assert "Student visibility" in str(denied.data)
+
+        approved = api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            {
+                **APPROVE_PAYLOAD,
+                "student_eligible_override": True,
+                "student_eligibility_reason": "Hostel letter reviewed offline by admin.",
+            },
+            format="json",
+        )
+        assert approved.status_code == status.HTTP_200_OK
+        assert approved.data["status"] == ListingStatus.PUBLISHED
+        assert approved.data["student_eligible_override"] is True
+
+        api_client.credentials()
+        student_browse = api_client.get(
+            reverse("public-listings-list"), {"mode": "student"}
+        )
+        assert any(row["id"] == listing_id for row in student_browse.data["results"])
+
+    def test_student_verified_poster_can_publish_without_override(
+        self, api_client, property_type, university, staff
+    ):
+        poster = User.objects.create_user(
+            email="student.poster@example.com",
+            password="StrongPass123!",
+            role=Role.POSTER,
+            poster_type="landlord",
+            is_verified_poster=True,
+            is_student_verified=True,
+        )
+        data = _create_draft(
+            api_client,
+            poster,
+            property_type,
+            visibility="both",
+            university_id=str(university.id),
+        )
+        listing_id = data["id"]
+        api_client.post(
+            reverse("poster-listings-photos", kwargs={"listing_id": listing_id}),
+            {"image": _png()},
+            format="multipart",
+        )
+        assert api_client.post(
+            reverse("poster-listings-submit", kwargs={"listing_id": listing_id})
+        ).status_code == status.HTTP_200_OK
+        _auth_as(api_client, staff)
+        approved = api_client.post(
+            reverse("admin-listings-approve", kwargs={"listing_id": listing_id}),
+            APPROVE_PAYLOAD,
+            format="json",
+        )
+        assert approved.status_code == status.HTTP_200_OK
+        assert approved.data["verification_badge"] == "student_verified"
+
+    def test_eligibility_loss_archives_student_only_and_downgrades_both(
+        self, verified_poster, property_type, university, staff
+    ):
+        student_only = Listing.objects.create(
+            poster=verified_poster,
+            title="Student only hostel",
+            description="Campus",
+            property_type=property_type,
+            rent_ksh=9000,
+            location_text="Nairobi",
+            visibility=ListingVisibility.STUDENT,
+            university=university,
+            status=ListingStatus.PUBLISHED,
+            student_eligible_override=True,
+            student_eligibility_reason="Temporary admin mark for hostel.",
+            student_eligibility_marked_by=staff,
+        )
+        both = Listing.objects.create(
+            poster=verified_poster,
+            title="Both modes flat",
+            description="Campus",
+            property_type=property_type,
+            rent_ksh=11000,
+            location_text="Nairobi",
+            visibility=ListingVisibility.BOTH,
+            university=university,
+            status=ListingStatus.PUBLISHED,
+            student_eligible_override=True,
+            student_eligibility_reason="Temporary admin mark for hostel.",
+            student_eligibility_marked_by=staff,
+        )
+
+        # Clear marks so eligibility depends only on the (false) student flag.
+        for listing in (student_only, both):
+            listing.student_eligible_override = False
+            listing.student_eligibility_reason = ""
+            listing.student_eligibility_marked_by = None
+            listing.save(
+                update_fields=[
+                    "student_eligible_override",
+                    "student_eligibility_reason",
+                    "student_eligibility_marked_by",
+                ]
+            )
+            apply_student_eligibility_loss(
+                listing,
+                reviewer=staff,
+                reason="Admin eligibility mark revoked after review.",
+            )
+
+        student_only.refresh_from_db()
+        both.refresh_from_db()
+        assert student_only.visibility == ListingVisibility.GENERAL
+        assert student_only.status == ListingStatus.ARCHIVED
+        assert both.visibility == ListingVisibility.GENERAL
+        assert both.status == ListingStatus.PUBLISHED
+        assert ListingModerationEvent.objects.filter(
+            listing=student_only,
+            action=ListingModerationAction.STUDENT_ELIGIBILITY_LOST,
+        ).exists()
+        assert ListingModerationEvent.objects.filter(
+            listing=both,
+            action=ListingModerationAction.STUDENT_ELIGIBILITY_LOST,
+        ).exists()

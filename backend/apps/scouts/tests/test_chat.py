@@ -287,3 +287,80 @@ class TestBriefChat:
 
         _auth_as(api_client, scout)
         assert api_client.get(url).status_code == status.HTTP_404_NOT_FOUND
+
+    def test_chat_bounds_reject_oversize_and_bad_coordinates(
+        self, api_client, seeker, assigned_brief
+    ):
+        url = reverse("brief-chat", kwargs={"brief_id": assigned_brief.id})
+        _auth_as(api_client, seeker)
+
+        too_long = api_client.post(
+            url, {"body": "x" * 2001}, format="json"
+        )
+        assert too_long.status_code == status.HTTP_400_BAD_REQUEST
+
+        bad_lat = api_client.post(
+            url,
+            {
+                "kind": "location",
+                "lat": "91",
+                "lng": "36.8",
+                "location_label": "Too north",
+            },
+            format="json",
+        )
+        assert bad_lat.status_code == status.HTTP_400_BAD_REQUEST
+
+        long_label = api_client.post(
+            url,
+            {
+                "kind": "location",
+                "lat": "-1.29",
+                "lng": "36.82",
+                "location_label": "L" * 121,
+            },
+            format="json",
+        )
+        assert long_label.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_malformed_cursor_and_page_return_bounded_400(
+        self, api_client, seeker, assigned_brief
+    ):
+        url = reverse("brief-chat", kwargs={"brief_id": assigned_brief.id})
+        _auth_as(api_client, seeker)
+        assert (
+            api_client.post(url, {"body": "anchor"}, format="json").status_code
+            == status.HTTP_201_CREATED
+        )
+
+        bad_cursor = api_client.get(url, {"after": "not-a-uuid"})
+        assert bad_cursor.status_code == status.HTTP_400_BAD_REQUEST
+        assert bad_cursor.data == {"detail": "Malformed chat cursor."}
+
+        missing_cursor = api_client.get(
+            url, {"after": "00000000-0000-0000-0000-000000000000"}
+        )
+        assert missing_cursor.status_code == status.HTTP_400_BAD_REQUEST
+        assert missing_cursor.data == {"detail": "Malformed chat cursor."}
+
+        oversized_page = api_client.get(url, {"limit": "101"})
+        assert oversized_page.status_code == status.HTTP_400_BAD_REQUEST
+        assert "100" in str(oversized_page.data["detail"])
+
+    def test_message_cap_per_brief(self, api_client, seeker, assigned_brief, monkeypatch):
+        from apps.scouts import chat_services
+
+        monkeypatch.setattr(chat_services, "CHAT_MAX_MESSAGES_PER_BRIEF", 2)
+        url = reverse("brief-chat", kwargs={"brief_id": assigned_brief.id})
+        _auth_as(api_client, seeker)
+        assert (
+            api_client.post(url, {"body": "one"}, format="json").status_code
+            == status.HTTP_201_CREATED
+        )
+        assert (
+            api_client.post(url, {"body": "two"}, format="json").status_code
+            == status.HTTP_201_CREATED
+        )
+        capped = api_client.post(url, {"body": "three"}, format="json")
+        assert capped.status_code == status.HTTP_400_BAD_REQUEST
+        assert "maximum" in str(capped.data["detail"]).lower()

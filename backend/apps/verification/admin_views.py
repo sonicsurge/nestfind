@@ -3,7 +3,7 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.media import private_file_response
+from apps.core.media import open_private_file, private_file_response
 from apps.verification.admin_serializers import (
     AdminVerificationApproveSerializer,
     AdminVerificationDetailSerializer,
@@ -81,13 +81,44 @@ class AdminVerificationFileView(APIView):
             )
         file_field = getattr(application, field, None)
         if not file_field:
-            record_vault_access(application=application, actor=request.user, field=field, decision=VaultAccessDecision.DENIED, request_id=request.headers.get("X-Request-ID"))
+            record_vault_access(
+                application=application,
+                actor=request.user,
+                field=field,
+                decision=VaultAccessDecision.DENIED,
+                request_id=request.headers.get("X-Request-ID"),
+            )
             return Response(
                 {"detail": "File not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        record_vault_access(application=application, actor=request.user, field=field, decision=VaultAccessDecision.SERVED, request_id=request.headers.get("X-Request-ID"))
-        return private_file_response(file_field)
+        request_id = request.headers.get("X-Request-ID")
+        try:
+            opened = open_private_file(file_field)
+        except Exception:
+            # Storage-open failures must never be recorded as SERVED (NF-SEC-015).
+            record_vault_access(
+                application=application,
+                actor=request.user,
+                field=field,
+                decision=VaultAccessDecision.FAILED,
+                request_id=request_id,
+            )
+            return Response(
+                {"detail": "File could not be opened."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        record_vault_access(
+            application=application,
+            actor=request.user,
+            field=field,
+            decision=VaultAccessDecision.SERVED,
+            request_id=request_id,
+        )
+        return private_file_response(
+            opened,
+            filename=getattr(file_field, "name", "") or "download",
+        )
 
 
 class AdminVerificationApproveView(APIView):

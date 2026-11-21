@@ -170,4 +170,12 @@ def revoke_application(
                     content_fingerprint=public_text_fingerprint(listing),
                     override_reason=reason,
                 )
+        elif not user.is_student_verified:
+            from apps.listings.services import apply_student_eligibility_loss_for_poster
+
+            apply_student_eligibility_loss_for_poster(
+                user,
+                reviewer=reviewer,
+                reason=reason or "Student verification revoked.",
+            )
     return application

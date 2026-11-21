@@ -16,7 +16,6 @@ import {
   logout,
   register,
   resolveAuthNextPath,
-  storeAuth,
   type AuthUser,
   type PosterType,
 } from "@/lib/auth";
@@ -102,14 +101,14 @@ export function RegisterForm({ mode = "page" }: Props) {
     setError(null);
     setPending(true);
     try {
-      const payload = await register({
+      await register({
         email,
         password,
         role,
         ...(role === "poster" ? { poster_type: posterType } : {}),
       });
-      storeAuth(payload);
-      router.replace(resolveAuthNextPath(payload.user.role, nextPath));
+      // Generic 202 — never auto-login; same path for new and duplicate emails.
+      router.replace(withNextQuery("/login", nextPath));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed.");
     } finally {

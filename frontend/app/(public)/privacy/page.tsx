@@ -1,5 +1,19 @@
 import Link from "next/link";
 
+/**
+ * Privacy support mailbox must be an explicit build/runtime configuration
+ * (PR-9.25 / NF-SEC-046). Never invent a placeholder address.
+ */
+const privacySupportEmail = (
+  process.env.NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL ?? ""
+).trim();
+
+if (!privacySupportEmail && process.env.NODE_ENV === "production") {
+  throw new Error(
+    "NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL must be set for production builds.",
+  );
+}
+
 export default function PrivacyPage() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
@@ -66,17 +80,24 @@ export default function PrivacyPage() {
         <h2 className="mt-8 font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
           Contact
         </h2>
-        <p className="mt-3">
-          For privacy questions or help with an erasure request, email{" "}
-          <a
-            className="text-[var(--accent)] underline"
-            href={`mailto:${process.env.NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL ?? "support@nestfind.local"}`}
-          >
-            {process.env.NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL ??
-              "support@nestfind.local"}
-          </a>
-          .
-        </p>
+        {privacySupportEmail ? (
+          <p className="mt-3">
+            For privacy questions or help with an erasure request, email{" "}
+            <a
+              className="text-[var(--accent)] underline"
+              href={`mailto:${privacySupportEmail}`}
+            >
+              {privacySupportEmail}
+            </a>
+            .
+          </p>
+        ) : (
+          <p className="mt-3 text-[var(--foreground)]" role="alert">
+            Privacy support email is not configured. Set{" "}
+            <code className="mx-1">NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL</code> to
+            the monitored operator mailbox before publishing this page.
+          </p>
+        )}
       </section>
       <Link
         href="/"

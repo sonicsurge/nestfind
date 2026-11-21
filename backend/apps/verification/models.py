@@ -8,7 +8,13 @@ from apps.verification.storage import private_media_storage
 
 
 def verification_upload_to(instance, filename):
-    return f"verification/{instance.user_id}/{uuid.uuid4().hex}_{filename}"
+    # Random server path only — never embed user UUIDs or original filenames (PR-9.23).
+    ext = ""
+    if filename and "." in filename:
+        candidate = filename.rsplit(".", 1)[-1].lower()
+        if candidate in {"jpg", "jpeg", "png", "pdf"}:
+            ext = f".{candidate if candidate != 'jpeg' else 'jpg'}"
+    return f"verification/{uuid.uuid4().hex}/{uuid.uuid4().hex}{ext}"
 
 
 class VerificationStatus(models.TextChoices):
@@ -39,6 +45,7 @@ MANUAL_REVIEW_ATTESTATION_KEYS = (
 class VaultAccessDecision(models.TextChoices):
     SERVED = "served", "Served"
     DENIED = "denied", "Denied"
+    FAILED = "failed", "Failed"
 
 
 class VerificationApplication(models.Model):

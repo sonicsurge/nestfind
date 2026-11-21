@@ -6,7 +6,9 @@ import {
   canonicalProxyPath,
   forwardedResponseHeaders,
   limitedRequestBody,
+  parseEdgeClientIp,
   ProxyInputError,
+  trustedForwardedProto,
 } from "@/lib/proxy-security";
 
 type Ctx = { params: Promise<{ path: string[] }> };
@@ -14,9 +16,11 @@ type Ctx = { params: Promise<{ path: string[] }> };
 const ACCESS_COOKIE = "nestfind_access";
 const REFRESH_COOKIE = "nestfind_refresh";
 const CSRF_COOKIE = "nestfind_csrf";
-const AUTH_TOKEN_PATHS = new Set(["auth/login", "auth/register", "auth/refresh"]);
+const AUTH_TOKEN_PATHS = new Set(["auth/login", "auth/refresh"]);
 const SESSION_UNSAFE_PATHS = new Set(["auth/logout"]);
 const CLEAR_SESSION_ON_SUCCESS_PATHS = new Set(["auth/erasure"]);
+// Registration returns a generic 202 without tokens and must not mint cookies.
+const REGISTER_PATH = "auth/register";
 
 function isUnsafe(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method);
@@ -47,10 +51,25 @@ function csrfToken(): string {
 function edgeClientIp(req: Request): string | null {
   // This name is deployment-configured: the edge must overwrite it before the
   // request reaches Next. Browser-supplied forwarding headers are never used.
-  const header = process.env.NESTFIND_EDGE_CLIENT_IP_HEADER;
-  const value = header ? req.headers.get(header)?.split(",", 1)[0].trim() : "";
-  if (!value || value.length > 45 || !/^[0-9a-fA-F:.]+$/.test(value)) return null;
-  return value;
+  return parseEdgeClientIp(
+    process.env.NESTFIND_EDGE_CLIENT_IP_HEADER
+      ? req.headers.get(process.env.NESTFIND_EDGE_CLIENT_IP_HEADER)
+      : null,
+    process.env.NESTFIND_EDGE_CLIENT_IP_HEADER,
+  );
+}
+
+function trustedRequestOrigin(req: Request, incoming: URL): string {
+  // The loopback Nginx adapter overwrites this header at the public HTTPS edge.
+  // Next otherwise sees its own HTTP listener and would reject same-origin
+  // browser POSTs as cross-origin.
+  const forwardedProto = trustedForwardedProto(req.headers.get("x-forwarded-proto"));
+  const protocol = forwardedProto ?? incoming.protocol.slice(0, -1);
+  // Next's Request URL describes its loopback listener, while Nginx preserves
+  // the public Host header. Prefer that public host for the browser-origin
+  // comparison and fall back only for direct local development requests.
+  const host = req.headers.get("host") ?? incoming.host;
+  return `${protocol}://${host}`;
 }
 
 type AuthPayload = { access?: string; refresh?: string; user?: unknown };
@@ -106,7 +125,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
 
   if (isUnsafe(req.method)) {
     const origin = req.headers.get("origin");
-    if (origin && origin !== incoming.origin) {
+    if (origin && origin !== trustedRequestOrigin(req, incoming)) {
       return NextResponse.json({ detail: "Cross-origin request denied." }, { status: 403 });
     }
     if ((access || refresh) && !AUTH_TOKEN_PATHS.has(authPath)) {
@@ -124,8 +143,8 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   // Nginx overwrites this header at the TLS edge. Forward only its tightly
   // constrained value to the loopback Django upstream so SECURE_SSL_REDIRECT
   // can distinguish the production HTTPS path without trusting a browser.
-  const forwardedProto = req.headers.get("x-forwarded-proto");
-  if (forwardedProto === "https" || forwardedProto === "http") {
+  const forwardedProto = trustedForwardedProto(req.headers.get("x-forwarded-proto"));
+  if (forwardedProto) {
     headers.set("x-forwarded-proto", forwardedProto);
   }
   const clientIp = edgeClientIp(req);
@@ -148,7 +167,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
 
   const requestUpstream = (bearer?: string) => {
     const upstreamHeaders = new Headers(headers);
-    if (bearer && !AUTH_TOKEN_PATHS.has(authPath)) {
+    if (bearer && !AUTH_TOKEN_PATHS.has(authPath) && authPath !== REGISTER_PATH) {
       upstreamHeaders.set("authorization", `Bearer ${bearer}`);
     }
     return fetch(`${API_ORIGIN}/api/${withSlash}${incoming.search}`, {
@@ -163,7 +182,12 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   let rotatedSession: AuthPayload | null = null;
   // The bounded request body above is replayable. A 401 means Django rejected
   // credentials before the view performs work, so one refresh/retry is safe.
-  if (upstream.status === 401 && refresh && !AUTH_TOKEN_PATHS.has(authPath)) {
+  if (
+    upstream.status === 401 &&
+    refresh &&
+    !AUTH_TOKEN_PATHS.has(authPath) &&
+    authPath !== REGISTER_PATH
+  ) {
     rotatedSession = await refreshSession(refresh);
     if (rotatedSession) upstream = await requestUpstream(rotatedSession.access);
   }

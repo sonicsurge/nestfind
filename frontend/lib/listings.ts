@@ -59,6 +59,9 @@ export type Listing = {
   visibility: "general" | "student" | "both";
   university_id: string | null;
   verification_badge: string;
+  student_eligible_override?: boolean;
+  student_eligibility_reason?: string;
+  student_eligibility_marked_at?: string | null;
   status: ListingStatus;
   rejection_reason: string;
   can_cancel_edit?: boolean;
@@ -285,7 +288,12 @@ export async function getAdminListing(id: string): Promise<Listing> {
 
 export async function approveListing(
   id: string,
-  input: { checklist: ModerationChecklist; override_reason?: string },
+  input: {
+    checklist: ModerationChecklist;
+    override_reason?: string;
+    student_eligible_override?: boolean;
+    student_eligibility_reason?: string;
+  },
 ): Promise<Listing> {
   const res = await fetch(apiUrl(`/api/v1/admin/listings/${id}/approve/`), {
     method: "POST",

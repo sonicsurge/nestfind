@@ -8,19 +8,20 @@ from apps.verification.storage import private_media_storage
 
 
 def listing_photo_upload_to(instance, filename):
-    return f"listings/{instance.listing_id}/{uuid.uuid4().hex}_{filename}"
+    # Random names only; keep allowlisted prefix without original filenames (PR-9.23).
+    return f"listings/{uuid.uuid4().hex}/{uuid.uuid4().hex}.upload"
 
 
 def listing_photo_quarantine_upload_to(instance, filename):
-    return f"listing-media/{instance.listing_id}/quarantine/{uuid.uuid4().hex}.upload"
+    return f"listing-media/{uuid.uuid4().hex}/quarantine/{uuid.uuid4().hex}.upload"
 
 
 def listing_photo_normalized_upload_to(instance, filename):
-    return f"listing-media/{instance.listing_id}/normalized/{uuid.uuid4().hex}.jpg"
+    return f"listing-media/{uuid.uuid4().hex}/normalized/{uuid.uuid4().hex}.jpg"
 
 
 def listing_photo_published_upload_to(instance, filename):
-    return f"listing-media/{instance.listing_id}/published/{uuid.uuid4().hex}.jpg"
+    return f"listing-media/{uuid.uuid4().hex}/published/{uuid.uuid4().hex}.jpg"
 
 
 class PropertyType(models.Model):
@@ -118,6 +119,17 @@ class Listing(models.Model):
         choices=VerificationBadge.choices,
         default=VerificationBadge.NONE,
     )
+    # Admin mark for student browse when the poster is not Student Verified (Trust §4.3).
+    student_eligible_override = models.BooleanField(default=False)
+    student_eligibility_reason = models.TextField(blank=True, default="")
+    student_eligibility_marked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="student_eligibility_marks",
+    )
+    student_eligibility_marked_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(
         max_length=20,
         choices=ListingStatus.choices,
@@ -231,6 +243,7 @@ class ListingModerationAction(models.TextChoices):
     APPROVED_OVERRIDE = "approved_override", "Approved with override"
     REJECTED = "rejected", "Rejected"
     VERIFICATION_REVOKED = "verification_revoked", "Verification revoked"
+    STUDENT_ELIGIBILITY_LOST = "student_eligibility_lost", "Student eligibility lost"
 
 
 class ListingModerationEvent(models.Model):

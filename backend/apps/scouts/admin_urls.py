@@ -3,9 +3,18 @@ from django.urls import path
 from apps.scouts.views import (
     AdminAssignScoutView,
     AdminBriefListView,
-    AdminBriefPatchView,
+    AdminClearCommissionAmountView,
+    AdminConfirmLeaseView,
+    AdminMarkCommissionPaidView,
+    AdminMarkServiceFeePaidView,
+    AdminQuoteServiceFeeView,
+    AdminReverseCommissionPaidView,
+    AdminReverseLeaseView,
+    AdminReverseServiceFeePaidView,
     AdminScoutListView,
+    AdminSetCommissionAmountView,
     AdminUnassignedBriefListView,
+    AdminViewingOverrideCompleteView,
 )
 
 urlpatterns = [
@@ -22,8 +31,53 @@ urlpatterns = [
         name="admin-brief-assign-scout",
     ),
     path(
-        "<uuid:brief_id>/",
-        AdminBriefPatchView.as_view(),
-        name="admin-brief-patch",
+        "<uuid:brief_id>/viewings/<uuid:viewing_id>/override-complete/",
+        AdminViewingOverrideCompleteView.as_view(),
+        name="admin-viewing-override-complete",
+    ),
+    path(
+        "<uuid:brief_id>/finance/quote-service-fee/",
+        AdminQuoteServiceFeeView.as_view(),
+        name="admin-finance-quote-service-fee",
+    ),
+    path(
+        "<uuid:brief_id>/finance/mark-service-fee-paid/",
+        AdminMarkServiceFeePaidView.as_view(),
+        name="admin-finance-mark-service-fee-paid",
+    ),
+    path(
+        "<uuid:brief_id>/finance/reverse-service-fee-paid/",
+        AdminReverseServiceFeePaidView.as_view(),
+        name="admin-finance-reverse-service-fee-paid",
+    ),
+    path(
+        "<uuid:brief_id>/finance/confirm-lease/",
+        AdminConfirmLeaseView.as_view(),
+        name="admin-finance-confirm-lease",
+    ),
+    path(
+        "<uuid:brief_id>/finance/reverse-lease/",
+        AdminReverseLeaseView.as_view(),
+        name="admin-finance-reverse-lease",
+    ),
+    path(
+        "<uuid:brief_id>/finance/set-commission-amount/",
+        AdminSetCommissionAmountView.as_view(),
+        name="admin-finance-set-commission-amount",
+    ),
+    path(
+        "<uuid:brief_id>/finance/clear-commission-amount/",
+        AdminClearCommissionAmountView.as_view(),
+        name="admin-finance-clear-commission-amount",
+    ),
+    path(
+        "<uuid:brief_id>/finance/mark-commission-paid/",
+        AdminMarkCommissionPaidView.as_view(),
+        name="admin-finance-mark-commission-paid",
+    ),
+    path(
+        "<uuid:brief_id>/finance/reverse-commission-paid/",
+        AdminReverseCommissionPaidView.as_view(),
+        name="admin-finance-reverse-commission-paid",
     ),
 ]

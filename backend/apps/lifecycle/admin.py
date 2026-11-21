@@ -43,14 +43,16 @@ class LegalHoldAdmin(admin.ModelAdmin):
 class BlobDeletionTaskAdmin(admin.ModelAdmin):
     list_display = (
         "storage_alias",
-        "object_key",
         "state",
         "attempts",
         "next_attempt_at",
+        "alerted_at",
+        "redacted_at",
         "created_at",
     )
     list_filter = ("storage_alias", "state")
-    search_fields = ("object_key", "owner_id")
+    # Do not search full object keys or owner IDs from Admin (NF-SEC-048).
+    search_fields = ("reason",)
     readonly_fields = tuple(field.name for field in BlobDeletionTask._meta.fields)
 
     def has_add_permission(self, request):
@@ -59,8 +61,15 @@ class BlobDeletionTaskAdmin(admin.ModelAdmin):
 
 @admin.register(BlobDeletionEvent)
 class BlobDeletionEventAdmin(admin.ModelAdmin):
-    list_display = ("storage_alias", "object_key", "attempt", "outcome", "created_at")
+    list_display = (
+        "storage_alias",
+        "object_key_digest",
+        "attempt",
+        "outcome",
+        "created_at",
+    )
     list_filter = ("storage_alias", "outcome")
+    search_fields = ("object_key_digest", "outcome")
     readonly_fields = tuple(field.name for field in BlobDeletionEvent._meta.fields)
 
     def has_add_permission(self, request):

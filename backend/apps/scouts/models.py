@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 from apps.verification.storage import private_media_storage
 
@@ -23,6 +24,49 @@ STAGE_ORDER = (
     ScoutStage.DOCUMENTATION,
     ScoutStage.COMPLETED,
 )
+
+
+class ViewingStatus(models.TextChoices):
+    SCHEDULED = "scheduled", "Scheduled"
+    ATTENDED = "attended", "Attended"
+    COMPLETED = "completed", "Completed"
+    CANCELLED = "cancelled", "Cancelled"
+
+
+class GuardianUpdateCode(models.TextChoices):
+    SEARCH_STARTED = "search_started", "Search started"
+    HOMES_SHORTLISTED = "homes_shortlisted", "Homes shortlisted"
+    VIEWING_SCHEDULED = "viewing_scheduled", "Viewing scheduled"
+    VIEWING_COMPLETED = "viewing_completed", "Viewing completed"
+    NEGOTIATION_IN_PROGRESS = "negotiation_in_progress", "Negotiation in progress"
+    DOCUMENTATION_IN_PROGRESS = "documentation_in_progress", "Documentation in progress"
+    SEARCH_COMPLETED = "search_completed", "Search completed"
+
+
+# Fixed public copy only — never interpolate caller text (ADR-008 / PR-9.25).
+GUARDIAN_UPDATE_COPY = {
+    GuardianUpdateCode.SEARCH_STARTED: (
+        "The Nestfind housing search has started."
+    ),
+    GuardianUpdateCode.HOMES_SHORTLISTED: (
+        "Suitable homes have been shortlisted for review."
+    ),
+    GuardianUpdateCode.VIEWING_SCHEDULED: (
+        "An accompanied viewing has been scheduled."
+    ),
+    GuardianUpdateCode.VIEWING_COMPLETED: (
+        "An accompanied viewing has been completed."
+    ),
+    GuardianUpdateCode.NEGOTIATION_IN_PROGRESS: (
+        "Negotiation on a shortlisted home is in progress."
+    ),
+    GuardianUpdateCode.DOCUMENTATION_IN_PROGRESS: (
+        "Lease documentation is in progress."
+    ),
+    GuardianUpdateCode.SEARCH_COMPLETED: (
+        "The Nestfind housing search is complete."
+    ),
+}
 
 
 class ScoutBrief(models.Model):
@@ -58,24 +102,45 @@ class ScoutBrief(models.Model):
     share_token_hash = models.CharField(max_length=128, blank=True)
     share_created_at = models.DateTimeField(null=True, blank=True)
     share_expires_at = models.DateTimeField(null=True, blank=True)
+    # Legacy free-text field retained empty after PR-9.25; public shares use codes.
     guardian_safe_note = models.TextField(blank=True, default="")
+    guardian_update_code = models.CharField(
+        max_length=40,
+        choices=GuardianUpdateCode.choices,
+        blank=True,
+        default="",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            # Commission amount only after lease; paid only with a positive amount.
+            models.CheckConstraint(
+                condition=Q(commission_amount_ksh__isnull=True)
+                | Q(lease_confirmed=True),
+                name="scout_brief_commission_requires_lease",
+            ),
+            models.CheckConstraint(
+                condition=Q(commission_paid=False)
+                | (
+                    Q(commission_paid=True)
+                    & Q(lease_confirmed=True)
+                    & Q(commission_amount_ksh__isnull=False)
+                    & Q(commission_amount_ksh__gt=0)
+                ),
+                name="scout_brief_commission_paid_requires_amount",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Brief {self.id} ({self.current_stage})"
 
     @property
     def payment_allowed(self) -> bool:
-        try:
-            return STAGE_ORDER.index(self.current_stage) >= STAGE_ORDER.index(
-                ScoutStage.VIEWINGS
-            )
-        except ValueError:
-            return False
+        """Fee eligibility comes from a completed viewing, never stage name (ADR-016)."""
+        return self.viewings.filter(status=ViewingStatus.COMPLETED).exists()
 
 
 class ScoutStageLog(models.Model):
@@ -102,12 +167,6 @@ class ScoutStageLog(models.Model):
         return f"{self.brief_id} @ {self.stage}"
 
 
-class ViewingStatus(models.TextChoices):
-    SCHEDULED = "scheduled", "Scheduled"
-    COMPLETED = "completed", "Completed"
-    CANCELLED = "cancelled", "Cancelled"
-
-
 class ViewingRecord(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     brief = models.ForeignKey(
@@ -120,6 +179,14 @@ class ViewingRecord(models.Model):
         max_length=16, choices=ViewingStatus.choices, default=ViewingStatus.SCHEDULED
     )
     scheduled_for = models.DateTimeField(null=True, blank=True)
+    attended_at = models.DateTimeField(null=True, blank=True)
+    attended_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attended_viewings",
+    )
     completed_at = models.DateTimeField(null=True, blank=True)
     completed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -136,8 +203,40 @@ class ViewingRecord(models.Model):
         blank=True,
         related_name="confirmed_viewings",
     )
+    staff_override_at = models.DateTimeField(null=True, blank=True)
+    staff_override_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="override_completed_viewings",
+    )
+    staff_override_reason = models.TextField(blank=True, default="")
     evidence_note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(status=ViewingStatus.ATTENDED)
+                | (
+                    Q(attended_at__isnull=False)
+                    & ~Q(evidence_note="")
+                ),
+                name="viewing_attended_requires_evidence",
+            ),
+            models.CheckConstraint(
+                condition=~Q(status=ViewingStatus.COMPLETED)
+                | (
+                    Q(attended_at__isnull=False)
+                    & (
+                        Q(client_confirmed_at__isnull=False)
+                        | ~Q(staff_override_reason="")
+                    )
+                ),
+                name="viewing_completed_requires_confirm_or_override",
+            ),
+        ]
 
 
 class ScoutAuditEvent(models.Model):
@@ -194,7 +293,13 @@ class ChatQuoteSourceType(models.TextChoices):
 
 
 def chat_attachment_upload_to(instance: "ChatMessage", filename: str) -> str:
-    return f"chat/{instance.thread.brief_id}/{filename}"
+    # Random server path only — never embed brief/user UUIDs or original names (PR-9.23).
+    ext = ""
+    if filename and "." in filename:
+        candidate = filename.rsplit(".", 1)[-1].lower()
+        if candidate in {"jpg", "jpeg", "png", "webp", "pdf", "docx", "xlsx", "txt"}:
+            ext = f".{candidate if candidate != 'jpeg' else 'jpg'}"
+    return f"chat/{uuid.uuid4().hex}/{uuid.uuid4().hex}{ext}"
 
 
 class ChatMessage(models.Model):
@@ -247,7 +352,7 @@ class ChatMessage(models.Model):
     )
     lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
-    location_label = models.CharField(max_length=255, blank=True, default="")
+    location_label = models.CharField(max_length=120, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

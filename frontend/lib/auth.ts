@@ -21,6 +21,7 @@ export type AuthTokens = {
 
 let currentUser: AuthUser | null = null;
 let authChannel: BroadcastChannel | null = null;
+let authSyncBound = false;
 
 /** Dispatched on storeAuth / clearAuth so mounted chrome can refresh without a remount. */
 export const AUTH_CHANGE_EVENT = "nestfind-auth-change";
@@ -32,11 +33,16 @@ function isBrowser(): boolean {
   return typeof window !== "undefined";
 }
 
+function getAuthChannel(): BroadcastChannel | null {
+  if (!isBrowser() || typeof BroadcastChannel === "undefined") return null;
+  authChannel ??= new BroadcastChannel("nestfind-auth");
+  return authChannel;
+}
+
 function notifyAuthChange(): void {
   if (!isBrowser()) return;
   window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
-  authChannel ??= new BroadcastChannel("nestfind-auth");
-  authChannel.postMessage({ type: "changed" });
+  getAuthChannel()?.postMessage({ type: "changed" });
 }
 
 export function getAccessToken(): string | null {
@@ -148,23 +154,72 @@ async function parseJson(res: Response): Promise<ApiErrorBody | null> {
   }
 }
 
+/**
+ * Revalidate the cookie session against `/auth/me/`.
+ * Clears local auth when the BFF session is gone so peer tabs converge.
+ */
+export async function revalidateSession(): Promise<AuthUser | null> {
+  try {
+    const me = await fetchMe();
+    storeAuth({ user: me });
+    return me;
+  } catch {
+    if (currentUser !== null) {
+      clearAuth();
+    } else {
+      notifyAuthChange();
+    }
+    return null;
+  }
+}
+
+/**
+ * Bind once: BroadcastChannel peers + focus/visibility revalidate `/auth/me/`.
+ * Safe to call from multiple mounted trees.
+ */
+export function ensureAuthCrossTabSync(): void {
+  if (!isBrowser() || authSyncBound) return;
+  authSyncBound = true;
+
+  const channel = getAuthChannel();
+  channel?.addEventListener("message", () => {
+    void revalidateSession();
+  });
+
+  const onForeground = () => {
+    if (document.visibilityState === "hidden") return;
+    void revalidateSession();
+  };
+  window.addEventListener("focus", onForeground);
+  document.addEventListener("visibilitychange", onForeground);
+}
+
 export async function register(input: {
   email: string;
   password: string;
   role: "seeker" | "student" | "poster";
   poster_type?: PosterType;
   phone?: string;
-}): Promise<AuthTokens> {
+}): Promise<{ detail: string }> {
   const res = await fetch(apiUrl(`/api/v1/auth/register/`), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      ...csrfHeaders(),
+      "Content-Type": "application/json",
+    },
+    credentials: "same-origin",
     body: JSON.stringify(input),
   });
   const body = await parseJson(res);
   if (!res.ok) {
     throw new Error(formatApiError(body, "Registration failed."));
   }
-  return body as unknown as AuthTokens;
+  return {
+    detail:
+      typeof body?.detail === "string"
+        ? body.detail
+        : "If this email can be registered, you can sign in once the account is ready.",
+  };
 }
 
 export async function login(email: string, password: string): Promise<AuthTokens> {
@@ -222,7 +277,11 @@ export async function eraseAccount(password: string): Promise<void> {
 export async function requestPasswordReset(email: string): Promise<string> {
   const res = await fetch(apiUrl(`/api/v1/auth/password-reset/`), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      ...csrfHeaders(),
+      "Content-Type": "application/json",
+    },
+    credentials: "same-origin",
     body: JSON.stringify({ email }),
   });
   const body = await parseJson(res);
@@ -241,7 +300,11 @@ export async function confirmPasswordReset(input: {
 }): Promise<void> {
   const res = await fetch(apiUrl(`/api/v1/auth/password-reset/confirm/`), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      ...csrfHeaders(),
+      "Content-Type": "application/json",
+    },
+    credentials: "same-origin",
     body: JSON.stringify(input),
   });
   const body = await parseJson(res);

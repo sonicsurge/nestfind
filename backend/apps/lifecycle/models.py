@@ -8,14 +8,15 @@ class DeletionState(models.TextChoices):
     PENDING = "pending", "Pending"
     DELETED = "deleted", "Deleted"
     DEAD_LETTER = "dead_letter", "Dead letter"
+    REDACTED = "redacted", "Redacted"
 
 
 class BlobDeletionTask(models.Model):
-    """Mutable work item; object_key is validated before every storage operation."""
+    """Mutable work item; full object_key only while actively pending/dead-letter."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     storage_alias = models.CharField(max_length=24)
-    object_key = models.CharField(max_length=1024)
+    object_key = models.CharField(max_length=1024, blank=True, default="")
     owner_kind = models.CharField(max_length=80, blank=True)
     owner_id = models.CharField(max_length=64, blank=True)
     reason = models.CharField(max_length=80)
@@ -25,20 +26,24 @@ class BlobDeletionTask(models.Model):
         max_length=16, choices=DeletionState.choices, default=DeletionState.PENDING
     )
     last_error = models.CharField(max_length=500, blank=True)
+    alerted_at = models.DateTimeField(null=True, blank=True)
+    redacted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["storage_alias", "object_key"], name="unique_blob_deletion_key"
+                fields=["storage_alias", "object_key"],
+                condition=~models.Q(object_key=""),
+                name="unique_blob_deletion_key",
             )
         ]
         indexes = [models.Index(fields=["state", "next_attempt_at"])]
 
 
 class BlobDeletionEvent(models.Model):
-    """Append-only operational evidence; it deliberately contains no file bytes."""
+    """Append-only operational evidence with HMAC digests only (no full keys)."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     task = models.ForeignKey(
@@ -49,7 +54,7 @@ class BlobDeletionEvent(models.Model):
         related_name="events",
     )
     storage_alias = models.CharField(max_length=24)
-    object_key = models.CharField(max_length=1024)
+    object_key_digest = models.CharField(max_length=64)
     attempt = models.PositiveSmallIntegerField(default=0)
     outcome = models.CharField(max_length=24)
     detail = models.CharField(max_length=500, blank=True)

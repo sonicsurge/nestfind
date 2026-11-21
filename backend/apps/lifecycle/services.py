@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 from datetime import timedelta
 
 from django.conf import settings
@@ -17,9 +18,15 @@ from apps.lifecycle.models import (
     DeletionState,
     ErasureTombstone,
     LegalHold,
+    MediaOrphanInventory,
 )
 
+logger = logging.getLogger("nestfind.lifecycle")
+
 MAX_ATTEMPTS = 5
+DEAD_LETTER_ALERT_DAYS = 30
+ORPHAN_APPLIED_RETENTION_DAYS = 7
+ORPHAN_UNRESOLVED_RETENTION_DAYS = 30
 ALLOWED_STORAGE = {
     "private": ("verification/", "chat/", "listing-media/"),
     "public": ("listings/",),
@@ -48,11 +55,18 @@ def valid_object_key(alias: str, key: str) -> bool:
     )
 
 
-def _event(task, outcome: str, detail: str = "") -> None:
+def object_key_digest(storage_alias: str, object_key: str) -> str:
+    key = settings.SECRET_KEY.encode("utf-8")
+    payload = f"nestfind-blob:{storage_alias}:{object_key}".encode("utf-8")
+    return hmac.new(key, payload, hashlib.sha256).hexdigest()
+
+
+def _event(task, outcome: str, detail: str = "", *, object_key: str | None = None) -> None:
+    key = object_key if object_key is not None else task.object_key
     BlobDeletionEvent.objects.create(
         task=task,
         storage_alias=task.storage_alias,
-        object_key=task.object_key,
+        object_key_digest=object_key_digest(task.storage_alias, key) if key else "",
         attempt=task.attempts,
         outcome=outcome,
         detail=detail[:500],
@@ -118,8 +132,9 @@ def attempt_blob_deletion(task_id) -> bool:
             _event(task, "dead_letter", task.last_error)
             return False
         task.attempts += 1
+        object_key = task.object_key
         try:
-            storage_for_alias(task.storage_alias).delete(task.object_key)
+            storage_for_alias(task.storage_alias).delete(object_key)
         except (
             Exception
         ) as exc:  # storage backends surface heterogeneous transient failures
@@ -127,19 +142,17 @@ def attempt_blob_deletion(task_id) -> bool:
             if task.attempts >= MAX_ATTEMPTS:
                 task.state = DeletionState.DEAD_LETTER
                 task.save(update_fields=["attempts", "last_error", "state"])
-                _event(task, "dead_letter", task.last_error)
+                _event(task, "dead_letter", task.last_error, object_key=object_key)
             else:
                 task.next_attempt_at = timezone.now() + timedelta(
                     minutes=2 ** (task.attempts - 1)
                 )
                 task.save(update_fields=["attempts", "last_error", "next_attempt_at"])
-                _event(task, "retry", task.last_error)
+                _event(task, "retry", task.last_error, object_key=object_key)
             return False
-        task.state = DeletionState.DELETED
-        task.completed_at = timezone.now()
-        task.last_error = ""
-        task.save(update_fields=["attempts", "state", "completed_at", "last_error"])
-        _event(task, "deleted")
+        _event(task, "deleted", object_key=object_key)
+        # Successful work items must not retain full storage keys (NF-SEC-048).
+        task.delete()
         return True
 
 
@@ -152,6 +165,74 @@ def retry_due_deletions(*, limit: int = 100) -> int:
         .values_list("id", flat=True)[:limit]
     )
     return sum(1 for task_id in ids if attempt_blob_deletion(task_id))
+
+
+def alert_and_redact_dead_letters(*, now=None) -> dict:
+    """Alert unresolved dead letters at 30 days; redact resolved ones."""
+    now = now or timezone.now()
+    alert_cutoff = now - timedelta(days=DEAD_LETTER_ALERT_DAYS)
+    alerted = 0
+    redacted = 0
+    for task in BlobDeletionTask.objects.filter(
+        state=DeletionState.DEAD_LETTER,
+        created_at__lte=alert_cutoff,
+        alerted_at__isnull=True,
+    ).iterator():
+        logger.warning(
+            "lifecycle_dead_letter_unresolved task_id=%s storage=%s age_days=%s reason=%s",
+            task.id,
+            task.storage_alias,
+            (now - task.created_at).days,
+            task.reason,
+        )
+        task.alerted_at = now
+        task.save(update_fields=["alerted_at"])
+        alerted += 1
+
+    for task in BlobDeletionTask.objects.filter(
+        state=DeletionState.DEAD_LETTER
+    ).iterator():
+        if not task.object_key:
+            continue
+        try:
+            exists = storage_for_alias(task.storage_alias).exists(task.object_key)
+        except (OSError, ValueError, NotImplementedError):
+            continue
+        if exists:
+            continue
+        # Object is gone: resolution complete — redact identifying fields.
+        _event(task, "redacted", "dead letter resolved; key cleared", object_key=task.object_key)
+        task.object_key = ""
+        task.owner_id = ""
+        task.owner_kind = ""
+        task.last_error = ""
+        task.state = DeletionState.REDACTED
+        task.redacted_at = now
+        task.completed_at = now
+        task.save(
+            update_fields=[
+                "object_key",
+                "owner_id",
+                "owner_kind",
+                "last_error",
+                "state",
+                "redacted_at",
+                "completed_at",
+            ]
+        )
+        redacted += 1
+    return {"alerted": alerted, "redacted": redacted}
+
+
+def expire_orphan_inventories(*, now=None) -> int:
+    now = now or timezone.now()
+    applied_cutoff = now - timedelta(days=ORPHAN_APPLIED_RETENTION_DAYS)
+    unresolved_cutoff = now - timedelta(days=ORPHAN_UNRESOLVED_RETENTION_DAYS)
+    deleted, _ = MediaOrphanInventory.objects.filter(applied_at__lt=applied_cutoff).delete()
+    deleted_unresolved, _ = MediaOrphanInventory.objects.filter(
+        applied_at__isnull=True, created_at__lt=unresolved_cutoff
+    ).delete()
+    return deleted + deleted_unresolved
 
 
 def user_is_held(user_id) -> bool:
