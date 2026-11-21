@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   clearAuth,
   dashboardPathForRole,
+  ensureAuthCrossTabSync,
   fetchMe,
   OPEN_LOGIN_STORAGE_KEY,
   storeAuth,
@@ -71,6 +72,8 @@ export function RequireAuth({ children, allowedRoles }: Props) {
       // Hard navigation → landing (or /login fallback). Avoids overlay over "Checking session…".
       window.location.replace(dest);
     }
+
+    ensureAuthCrossTabSync();
 
     async function verify() {
       try {

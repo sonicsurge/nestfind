@@ -16,9 +16,11 @@ type Ctx = { params: Promise<{ path: string[] }> };
 const ACCESS_COOKIE = "nestfind_access";
 const REFRESH_COOKIE = "nestfind_refresh";
 const CSRF_COOKIE = "nestfind_csrf";
-const AUTH_TOKEN_PATHS = new Set(["auth/login", "auth/register", "auth/refresh"]);
+const AUTH_TOKEN_PATHS = new Set(["auth/login", "auth/refresh"]);
 const SESSION_UNSAFE_PATHS = new Set(["auth/logout"]);
 const CLEAR_SESSION_ON_SUCCESS_PATHS = new Set(["auth/erasure"]);
+// Registration returns a generic 202 without tokens and must not mint cookies.
+const REGISTER_PATH = "auth/register";
 
 function isUnsafe(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method);
@@ -165,7 +167,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
 
   const requestUpstream = (bearer?: string) => {
     const upstreamHeaders = new Headers(headers);
-    if (bearer && !AUTH_TOKEN_PATHS.has(authPath)) {
+    if (bearer && !AUTH_TOKEN_PATHS.has(authPath) && authPath !== REGISTER_PATH) {
       upstreamHeaders.set("authorization", `Bearer ${bearer}`);
     }
     return fetch(`${API_ORIGIN}/api/${withSlash}${incoming.search}`, {
@@ -180,7 +182,12 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   let rotatedSession: AuthPayload | null = null;
   // The bounded request body above is replayable. A 401 means Django rejected
   // credentials before the view performs work, so one refresh/retry is safe.
-  if (upstream.status === 401 && refresh && !AUTH_TOKEN_PATHS.has(authPath)) {
+  if (
+    upstream.status === 401 &&
+    refresh &&
+    !AUTH_TOKEN_PATHS.has(authPath) &&
+    authPath !== REGISTER_PATH
+  ) {
     rotatedSession = await refreshSession(refresh);
     if (rotatedSession) upstream = await requestUpstream(rotatedSession.access);
   }

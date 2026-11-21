@@ -12,10 +12,11 @@ import {
 
 import {
   AUTH_CHANGE_EVENT,
-  clearAuth,
   dashboardPathForRole,
+  ensureAuthCrossTabSync,
   getAccessToken,
   getStoredUser,
+  logout,
   type AuthUser,
 } from "@/lib/auth";
 
@@ -150,6 +151,7 @@ export function PublicHeader() {
   const [user, setUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
+    ensureAuthCrossTabSync();
     function syncUser() {
       setUser(getAccessToken() ? getStoredUser() : null);
     }
@@ -165,7 +167,7 @@ export function PublicHeader() {
   }, []);
 
   function handleLogout() {
-    clearAuth();
+    void logout();
   }
 
   return (

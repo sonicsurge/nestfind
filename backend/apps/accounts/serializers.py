@@ -39,10 +39,8 @@ class RegisterSerializer(serializers.Serializer):
     phone = serializers.CharField(required=False, allow_blank=True, max_length=32)
 
     def validate_email(self, value: str) -> str:
-        email = value.lower().strip()
-        if User.objects.filter(email__iexact=email).exists():
-            raise serializers.ValidationError("A user with this email already exists.")
-        return email
+        # Uniqueness is handled in the view so new/duplicate emails share one 202.
+        return value.lower().strip()
 
     def validate(self, attrs):
         role = attrs["role"]
@@ -64,7 +62,9 @@ class RegisterSerializer(serializers.Serializer):
             email=attrs["email"],
             role=role,
             poster_type=poster_type,
+            phone=attrs.get("phone", "") or "",
         )
+        # Pass user context so UserAttributeSimilarityValidator applies (NF-SEC-045).
         validate_password(attrs["password"], user=candidate)
         return attrs
 

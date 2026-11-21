@@ -416,7 +416,7 @@ class TestContactAndReport:
         staff = User.objects.create_user(
             email="staff@example.com",
             password="StrongPass123!",
-            role=Role.SEEKER,
+            role=Role.ADMIN,
             is_staff=True,
         )
         _auth_as(api_client, staff)

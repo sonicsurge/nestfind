@@ -1,14 +1,19 @@
+import base64
+import json
+
 import pytest
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.settings import api_settings
 from rest_framework.test import APIClient
 from rest_framework.throttling import SimpleRateThrottle
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import REGISTER_ACCEPTED_DETAIL, Role, User
 from apps.accounts.serializers import make_password_reset_uid
 
 
@@ -40,6 +45,18 @@ def _set_throttle_rates(settings, **rates):
     SimpleRateThrottle.THROTTLE_RATES = api_settings.DEFAULT_THROTTLE_RATES
 
 
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _compact_jwt(header: dict, payload: dict) -> str:
+    return (
+        f"{_b64url(json.dumps(header, separators=(',', ':')).encode())}."
+        f"{_b64url(json.dumps(payload, separators=(',', ':')).encode())}."
+        f"{_b64url(b'sig')}"
+    )
+
+
 @pytest.mark.django_db
 class TestRegister:
     def test_register_seeker(self, api_client):
@@ -52,10 +69,11 @@ class TestRegister:
             },
             format="json",
         )
-        assert response.status_code == status.HTTP_201_CREATED
-        assert "access" in response.data
-        assert "refresh" in response.data
-        assert response.data["user"]["role"] == Role.SEEKER
+        assert response.status_code == status.HTTP_202_ACCEPTED
+        assert response.data == {"detail": REGISTER_ACCEPTED_DETAIL}
+        assert "access" not in response.data
+        assert "refresh" not in response.data
+        assert "user" not in response.data
         assert User.objects.filter(email="seeker@example.com").exists()
 
     def test_register_student(self, api_client):
@@ -68,8 +86,9 @@ class TestRegister:
             },
             format="json",
         )
-        assert response.status_code == status.HTTP_201_CREATED
-        assert response.data["user"]["role"] == Role.STUDENT
+        assert response.status_code == status.HTTP_202_ACCEPTED
+        assert response.data == {"detail": REGISTER_ACCEPTED_DETAIL}
+        assert User.objects.get(email="student@example.com").role == Role.STUDENT
 
     def test_register_poster(self, api_client):
         response = api_client.post(
@@ -82,9 +101,38 @@ class TestRegister:
             },
             format="json",
         )
-        assert response.status_code == status.HTTP_201_CREATED
-        assert response.data["user"]["role"] == Role.POSTER
-        assert response.data["user"]["poster_type"] == "landlord"
+        assert response.status_code == status.HTTP_202_ACCEPTED
+        user = User.objects.get(email="poster@example.com")
+        assert user.role == Role.POSTER
+        assert user.poster_type == "landlord"
+
+    def test_duplicate_email_indistinguishable(self, api_client):
+        first = api_client.post(
+            reverse("auth-register"),
+            {
+                "email": "dup@example.com",
+                "password": "StrongPass123!",
+                "role": "seeker",
+            },
+            format="json",
+        )
+        second = api_client.post(
+            reverse("auth-register"),
+            {
+                "email": "dup@example.com",
+                "password": "AnotherStrong456!",
+                "role": "poster",
+                "poster_type": "agent",
+            },
+            format="json",
+        )
+        assert first.status_code == status.HTTP_202_ACCEPTED
+        assert second.status_code == status.HTTP_202_ACCEPTED
+        assert first.data == second.data == {"detail": REGISTER_ACCEPTED_DETAIL}
+        assert User.objects.filter(email="dup@example.com").count() == 1
+        existing = User.objects.get(email="dup@example.com")
+        assert existing.role == Role.SEEKER
+        assert existing.check_password("StrongPass123!")
 
     def test_reject_scout_self_signup(self, api_client):
         response = api_client.post(
@@ -111,6 +159,37 @@ class TestRegister:
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert not User.objects.filter(email="admin@example.com").exists()
+
+    def test_reject_email_similar_password(self, api_client):
+        email = "alice.hunter@example.com"
+        response = api_client.post(
+            reverse("auth-register"),
+            {
+                "email": email,
+                # Exact email attribute must fail UserAttributeSimilarityValidator.
+                "password": email,
+                "role": "seeker",
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not User.objects.filter(email=email).exists()
+
+    def test_reject_name_like_local_part_password(self, api_client):
+        # User has no first_name; the email local-part is the closest name attribute
+        # Django's similarity validator splits on non-word characters.
+        email = "micaiahnamepart@example.com"
+        response = api_client.post(
+            reverse("auth-register"),
+            {
+                "email": email,
+                "password": "micaiahnamepart",
+                "role": "seeker",
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not User.objects.filter(email=email).exists()
 
 
 @pytest.mark.django_db
@@ -164,8 +243,8 @@ class TestLoginRefreshMe:
 
 @pytest.mark.django_db
 class TestLogout:
-    def test_logout_blacklists_refresh(self, api_client):
-        User.objects.create_user(
+    def test_logout_blacklists_refresh_and_bumps_auth_version(self, api_client):
+        user = User.objects.create_user(
             email="user@example.com",
             password="StrongPass123!",
             role=Role.SEEKER,
@@ -177,6 +256,7 @@ class TestLogout:
         )
         access = login.data["access"]
         refresh = login.data["refresh"]
+        prior_version = user.auth_version
 
         api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
         logout = api_client.post(
@@ -185,14 +265,18 @@ class TestLogout:
             format="json",
         )
         assert logout.status_code == status.HTTP_204_NO_CONTENT
+        user.refresh_from_db()
+        assert user.auth_version == prior_version + 1
 
-        # Rotated refresh from login may differ; original refresh should be blacklisted
         reuse = api_client.post(
             reverse("auth-refresh"),
             {"refresh": refresh},
             format="json",
         )
         assert reuse.status_code == status.HTTP_401_UNAUTHORIZED
+
+        api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+        assert api_client.get(reverse("auth-me")).status_code == status.HTTP_401_UNAUTHORIZED
 
         # Logout remains safe to retry after the current refresh was revoked.
         assert api_client.post(
@@ -307,6 +391,116 @@ class TestPasswordReset:
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
+    def test_confirm_rejects_email_similar_password(self, api_client):
+        email = "name.similar@example.com"
+        user = User.objects.create_user(
+            email=email,
+            password="StrongPass123!",
+            role=Role.SEEKER,
+        )
+        response = api_client.post(
+            reverse("auth-password-reset-confirm"),
+            {
+                "uid": make_password_reset_uid(user),
+                "token": default_token_generator.make_token(user),
+                "password": email,
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        user.refresh_from_db()
+        assert user.check_password("StrongPass123!")
+
+
+@pytest.mark.django_db
+class TestMalformedJwt:
+    def test_refresh_malformed_token_is_4xx(self, api_client):
+        response = api_client.post(
+            reverse("auth-refresh"),
+            {"refresh": "not-a-jwt"},
+            format="json",
+        )
+        assert response.status_code in {
+            status.HTTP_400_BAD_REQUEST,
+            status.HTTP_401_UNAUTHORIZED,
+        }
+        assert response.status_code < 500
+
+    def test_refresh_deeply_nested_header_is_4xx(self, api_client):
+        nested = {"a": 1}
+        for _ in range(12):
+            nested = {"n": nested}
+        token = _compact_jwt({"alg": "HS256", "typ": "JWT", "x": nested}, {"sub": "1"})
+        response = api_client.post(
+            reverse("auth-refresh"),
+            {"refresh": token},
+            format="json",
+        )
+        assert response.status_code in {
+            status.HTTP_400_BAD_REQUEST,
+            status.HTTP_401_UNAUTHORIZED,
+        }
+        assert response.status_code < 500
+
+    def test_refresh_oversized_token_is_4xx(self, api_client):
+        huge = "a" * 20_000
+        token = _compact_jwt({"alg": "HS256", "typ": "JWT"}, {"pad": huge})
+        response = api_client.post(
+            reverse("auth-refresh"),
+            {"refresh": token},
+            format="json",
+        )
+        assert response.status_code in {
+            status.HTTP_400_BAD_REQUEST,
+            status.HTTP_401_UNAUTHORIZED,
+        }
+        assert response.status_code < 500
+
+    def test_me_rejects_malformed_bearer(self, api_client):
+        api_client.credentials(HTTP_AUTHORIZATION="Bearer not.a.jwt")
+        response = api_client.get(reverse("auth-me"))
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.django_db
+class TestPrivilegeInvariants:
+    def test_manager_rejects_staff_without_admin_role(self):
+        with pytest.raises(ValidationError):
+            User.objects.create_user(
+                email="staff-seeker@example.com",
+                password="StrongPass123!",
+                role=Role.SEEKER,
+                is_staff=True,
+            )
+
+    def test_manager_rejects_admin_without_staff(self):
+        with pytest.raises(ValidationError):
+            User.objects.create_user(
+                email="role-admin@example.com",
+                password="StrongPass123!",
+                role=Role.ADMIN,
+                is_staff=False,
+            )
+
+    def test_superuser_requires_admin_and_staff(self):
+        user = User.objects.create_superuser(
+            email="root@example.com",
+            password="StrongPass123!",
+        )
+        assert user.role == Role.ADMIN
+        assert user.is_staff is True
+        assert user.is_superuser is True
+
+    def test_database_rejects_inconsistent_row(self):
+        user = User.objects.create_user(
+            email="ok@example.com",
+            password="StrongPass123!",
+            role=Role.SEEKER,
+        )
+        with pytest.raises((IntegrityError, ValidationError)):
+            with transaction.atomic():
+                User.objects.filter(pk=user.pk).update(is_staff=True)
+
 
 @pytest.mark.django_db
 class TestAuthRateLimits:
@@ -343,7 +537,7 @@ class TestAuthRateLimits:
                 },
                 format="json",
             )
-            assert resp.status_code == status.HTTP_201_CREATED
+            assert resp.status_code == status.HTTP_202_ACCEPTED
         third = api_client.post(
             url,
             {
