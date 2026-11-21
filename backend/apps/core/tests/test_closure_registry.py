@@ -1,0 +1,72 @@
+"""PR-9.26 closure registry: map integrity + dependency pin smoke assertions."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+MAP_PATH = REPO_ROOT / "docs/security/pre-pr10/closure/FINDING-MAP.json"
+
+
+def test_finding_map_has_each_id_exactly_once():
+    node = subprocess.run(
+        ["node", str(REPO_ROOT / "docs/security/pre-pr10/repro/validate-finding-map.mjs")],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert node.returncode == 0, node.stderr + node.stdout
+    data = json.loads(MAP_PATH.read_text(encoding="utf-8"))
+    ids = [f["id"] for f in data["findings"]]
+    expected = [f"NF-SEC-{i:03d}" for i in range(1, 52)]
+    assert sorted(ids) == expected
+    assert len(set(ids)) == 51
+
+
+def test_closed_findings_reference_existing_paths():
+    data = json.loads(MAP_PATH.read_text(encoding="utf-8"))
+    for entry in data["findings"]:
+        if entry["status"] != "closed":
+            continue
+        for test_ref in entry["tests"]:
+            path = test_ref.split("::", 1)[0]
+            assert (REPO_ROOT / path).exists(), f"{entry['id']} -> {path}"
+
+
+def test_requirements_lock_pins_drf():
+    lock = (REPO_ROOT / "backend/requirements.lock").read_text(encoding="utf-8")
+    match = re.search(r"(?im)^djangorestframework==([0-9.]+)", lock)
+    assert match, "djangorestframework pin missing from requirements.lock"
+    # 3.18.0 carried the unauthenticated exhaustion advisories; patched line is ≥3.18.3.
+    parts = [int(p) for p in match.group(1).split(".")]
+    assert parts >= [3, 18, 3], match.group(1)
+
+
+def test_requirements_lock_pins_pillow():
+    lock = (REPO_ROOT / "backend/requirements.lock").read_text(encoding="utf-8")
+    assert "pillow==" in lock.lower() or "Pillow==" in lock
+
+
+def test_frontend_next_version_is_patched():
+    pkg = json.loads((REPO_ROOT / "frontend/package.json").read_text(encoding="utf-8"))
+    version = pkg["dependencies"]["next"]
+    # Patched line from PR-9.19 remediation plan.
+    assert version.startswith("15.5.")
+    patch = int(version.split(".")[2])
+    assert patch >= 29
+
+
+def test_env_production_example_lists_required_keys():
+    text = (REPO_ROOT / ".env.production.example").read_text(encoding="utf-8")
+    for key in (
+        "SECRET_KEY",
+        "DATABASE_URL",
+        "PRIVACY_SUPPORT_EMAIL",
+        "SECURITY_CACHE_URL",
+        "TRUSTED_BFF_IPS",
+    ):
+        assert key in text
