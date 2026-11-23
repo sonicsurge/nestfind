@@ -22,9 +22,9 @@ def test_finding_map_has_each_id_exactly_once():
     assert node.returncode == 0, node.stderr + node.stdout
     data = json.loads(MAP_PATH.read_text(encoding="utf-8"))
     ids = [f["id"] for f in data["findings"]]
-    expected = [f"NF-SEC-{i:03d}" for i in range(1, 52)]
+    expected = [f"NF-SEC-{i:03d}" for i in range(1, 55)]
     assert sorted(ids) == expected
-    assert len(set(ids)) == 51
+    assert len(set(ids)) == 54
 
 
 def test_closed_findings_reference_existing_paths():
@@ -35,6 +35,18 @@ def test_closed_findings_reference_existing_paths():
         for test_ref in entry["tests"]:
             path = test_ref.split("::", 1)[0]
             assert (REPO_ROOT / path).exists(), f"{entry['id']} -> {path}"
+
+
+def test_requirements_lock_pins_reviewed_django():
+    """NF-SEC-054: the lock matches the reviewed 5.2 patch, not only a scanner result."""
+    reviewed = (REPO_ROOT / "backend/REVIEWED_DJANGO_RELEASE").read_text(encoding="utf-8").strip()
+    lock = (REPO_ROOT / "backend/requirements.lock").read_text(encoding="utf-8")
+    match = re.search(r"(?im)^django==([0-9.]+)", lock)
+    assert match, "django pin missing from requirements.lock"
+    assert match.group(1) == reviewed
+    parts = [int(piece) for piece in reviewed.split(".")]
+    assert parts[:2] == [5, 2]
+    assert parts >= [5, 2, 19]
 
 
 def test_requirements_lock_pins_drf():
