@@ -22,6 +22,20 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/listings",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Pragma", value: "no-cache" },
+        ],
+      },
+      {
+        source: "/listings/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Pragma", value: "no-cache" },
+        ],
+      },
+      {
         source: "/dashboard",
         headers: [
           { key: "Cache-Control", value: "private, no-store" },
