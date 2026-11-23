@@ -68,16 +68,44 @@ class SensitiveJSONFormatter(logging.Formatter):
         )
 
 
+_SENSITIVE_PREFIXES = (
+    "/api/v1/auth/",
+    "/api/v1/poster/",
+    "/api/v1/admin/",
+    "/api/v1/seeker/",
+    "/api/v1/scout/",
+    "/api/v1/briefs/",
+    "/admin/",
+)
+
+
+def response_is_sensitive(request) -> bool:
+    """Authenticated and private responses must not enter a shared or browser cache."""
+    path = request.path or ""
+    if any(path.startswith(prefix) for prefix in _SENSITIVE_PREFIXES):
+        return True
+    if "/brief-share/" in path or "password-reset" in path or "/contact/" in path:
+        return True
+    if request.META.get("HTTP_AUTHORIZATION"):
+        return True
+    user = getattr(request, "user", None)
+    return bool(user is not None and getattr(user, "is_authenticated", False))
+
+
 class SensitiveResponseHeadersMiddleware:
-    """Capability and reset endpoints must not be cached or forwarded as referrers."""
+    """Private responses are not cached; capability URLs are not forwarded as referrers."""
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
         response = self.get_response(request)
-        path = request.path
+        path = request.path or ""
+        if response_is_sensitive(request):
+            response["Cache-Control"] = "private, no-store"
+            response["Pragma"] = "no-cache"
         if "/brief-share/" in path or "password-reset" in path:
-            response["Cache-Control"] = "no-store"
+            response["Cache-Control"] = "private, no-store"
+            response["Pragma"] = "no-cache"
             response["Referrer-Policy"] = "no-referrer"
         return response

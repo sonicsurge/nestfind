@@ -2,16 +2,16 @@
 # Print one value from the host-local QEMU operator file. Contains no secrets.
 set -euo pipefail
 
+readonly script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "${script_dir}/operator-file.sh"
+
 readonly operator_file="${NESTFIND_QEMU_OPERATOR_FILE:-${HOME}/.config/nestfind/qemu-operator.env}"
 readonly prompt="${1:-}"
 
-if [[ ! -r "$operator_file" ]]; then
-  echo "Missing QEMU operator file: $operator_file" >&2
+if ! load_operator_file "$operator_file"; then
   exit 1
 fi
-
-# shellcheck disable=SC1090
-source "$operator_file"
 
 key=""
 case "$prompt" in
@@ -31,9 +31,14 @@ case "$prompt" in
     ;;
 esac
 
-value="${!key-}"
+value=""
+case "$key" in
+  NESTFIND_QEMU_SSH_PASSPHRASE) value="${NESTFIND_QEMU_SSH_PASSPHRASE}" ;;
+  NESTFIND_QEMU_SUDO_PASSWORD) value="${NESTFIND_QEMU_SUDO_PASSWORD}" ;;
+  NESTFIND_QEMU_GUEST_USER) value="${NESTFIND_QEMU_GUEST_USER}" ;;
+esac
 if [[ -z "$value" ]]; then
-  echo "Operator file is missing ${key}." >&2
+  echo "Operator file is missing the requested value." >&2
   exit 1
 fi
 printf '%s\n' "$value"

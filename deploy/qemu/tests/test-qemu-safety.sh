@@ -38,7 +38,10 @@ readonly symlink_sentinel="deploy/qemu/.archive-symlink-$$"
 readonly tunnel_gate_output="/tmp/nestfind-tunnel-gate-$$"
 readonly askpass_output="/tmp/nestfind-askpass-$$"
 readonly fake_operator="/tmp/nestfind-fake-operator-$$"
-trap 'rm -f -- "$sentinel" "$symlink_sentinel" "$tunnel_gate_output" "$askpass_output" "$fake_operator"' EXIT
+readonly operator_link="/tmp/nestfind-operator-link-$$"
+readonly operator_fifo="/tmp/nestfind-operator-fifo-$$"
+readonly operator_exec_sentinel="/tmp/nestfind-operator-exec-$$"
+trap 'rm -f -- "$sentinel" "$symlink_sentinel" "$tunnel_gate_output" "$askpass_output" "$fake_operator" "$operator_link" "$operator_exec_sentinel"; rm -f -- "$operator_fifo"' EXIT
 printf '%s\n' 'synthetic only' > "$sentinel"
 ln -s "$sentinel" "$symlink_sentinel"
 manifest="$(deploy/qemu/staging.sh archive)"
@@ -82,16 +85,131 @@ if env -u NESTFIND_ALLOWED_MAIL -u NESTFIND_UNPROTECTED_SYNTHETIC_TEST \
 fi
 grep -Fq 'Nginx adapter is not ready' "$tunnel_gate_output"
 
-printf '%s\n' \
+source deploy/qemu/operator-file.sh
+if operator_file_metadata_ok 1 600 "regular file" 0 "$(id -u)"; then
+  echo "wrong owner metadata was accepted" >&2
+  exit 1
+fi
+if operator_file_metadata_ok "$(id -u)" 644 "regular file" 0 "$(id -u)"; then
+  echo "mode 0644 metadata was accepted" >&2
+  exit 1
+fi
+if operator_file_metadata_ok "$(id -u)" 600 "fifo" 0 "$(id -u)"; then
+  echo "fifo metadata was accepted" >&2
+  exit 1
+fi
+if operator_file_metadata_ok "$(id -u)" 600 "regular file" 1 "$(id -u)"; then
+  echo "symlink metadata was accepted" >&2
+  exit 1
+fi
+
+write_operator() {
+  local mode="$1"
+  shift
+  printf '%s\n' "$@" > "$fake_operator"
+  chmod "$mode" "$fake_operator"
+}
+
+expect_operator_reject() {
+  if NESTFIND_QEMU_OPERATOR_FILE="$1" \
+    deploy/qemu/operator-askpass.sh 'Enter passphrase for /tmp/key:' >"$askpass_output" 2>"${askpass_output}.err"; then
+    echo "operator file was accepted: $2" >&2
+    exit 1
+  fi
+  if grep -Fq 'fake-passphrase' "$askpass_output" "${askpass_output}.err"; then
+    echo "rejected operator file leaked a value: $2" >&2
+    exit 1
+  fi
+}
+
+write_operator 600 \
   'NESTFIND_QEMU_GUEST_USER=tester' \
   'NESTFIND_QEMU_SSH_PASSPHRASE=fake-passphrase' \
-  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo' \
-  > "$fake_operator"
+  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo'
 NESTFIND_QEMU_OPERATOR_FILE="$fake_operator" \
   deploy/qemu/operator-askpass.sh 'Enter passphrase for /tmp/key:' >"$askpass_output"
 grep -Fxq 'fake-passphrase' "$askpass_output"
 NESTFIND_QEMU_OPERATOR_FILE="$fake_operator" \
   deploy/qemu/operator-askpass.sh 'Nestfind QEMU guest sudo password:' >"$askpass_output"
 grep -Fxq 'fake-sudo' "$askpass_output"
+if grep -En 'source[[:space:]]+.*(\$file|\$\{?operator_file)' \
+  deploy/qemu/operator-askpass.sh deploy/qemu/staging.sh deploy/qemu/operator-file.sh; then
+  echo "operator file is still sourced" >&2
+  exit 1
+fi
+if grep -En '(^|[^[:alnum:]_])eval[[:space:]]' \
+  deploy/qemu/operator-file.sh deploy/qemu/operator-askpass.sh; then
+  echo "operator parser uses eval" >&2
+  exit 1
+fi
+
+write_operator 644 \
+  'NESTFIND_QEMU_GUEST_USER=tester' \
+  'NESTFIND_QEMU_SSH_PASSPHRASE=fake-passphrase' \
+  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo'
+expect_operator_reject "$fake_operator" "mode 0644"
+
+write_operator 660 \
+  'NESTFIND_QEMU_GUEST_USER=tester' \
+  'NESTFIND_QEMU_SSH_PASSPHRASE=fake-passphrase' \
+  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo'
+expect_operator_reject "$fake_operator" "group writable"
+
+write_operator 600 \
+  'NESTFIND_QEMU_GUEST_USER=tester' \
+  'NESTFIND_QEMU_SSH_PASSPHRASE=fake-passphrase' \
+  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo'
+ln -sfn "$fake_operator" "$operator_link"
+expect_operator_reject "$operator_link" "symlink"
+
+rm -f -- "$operator_fifo"
+mkfifo -m 600 "$operator_fifo"
+expect_operator_reject "$operator_fifo" "fifo"
+
+rm -f -- "$operator_exec_sentinel"
+printf '%s\n' \
+  'NESTFIND_QEMU_GUEST_USER=tester' \
+  "NESTFIND_QEMU_SSH_PASSPHRASE=\$(touch ${operator_exec_sentinel})" \
+  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo' \
+  'echo UNSAFE_SOURCE_EXECUTED' \
+  > "$fake_operator"
+chmod 600 "$fake_operator"
+expect_operator_reject "$fake_operator" "command substitution"
+if [[ -e "$operator_exec_sentinel" ]]; then
+  echo "operator file executed a command substitution" >&2
+  exit 1
+fi
+
+write_operator 600 \
+  'NESTFIND_QEMU_GUEST_USER=tester' \
+  'NESTFIND_QEMU_SSH_PASSPHRASE=fake-passphrase' \
+  'NESTFIND_QEMU_SSH_PASSPHRASE=other' \
+  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo'
+expect_operator_reject "$fake_operator" "duplicate key"
+
+write_operator 600 \
+  'NESTFIND_QEMU_GUEST_USER=tester' \
+  'NESTFIND_QEMU_SSH_PASSPHRASE=fake-passphrase' \
+  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo' \
+  'UNSAFE_KEY=value'
+expect_operator_reject "$fake_operator" "unknown key"
+
+write_operator 600 \
+  'NESTFIND_QEMU_GUEST_USER=tester' \
+  'NESTFIND_QEMU_SSH_PASSPHRASE=' \
+  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo'
+expect_operator_reject "$fake_operator" "empty value"
+
+printf '%s\n' \
+  'NESTFIND_QEMU_GUEST_USER=tester' \
+  'NESTFIND_QEMU_SSH_PASSPHRASE=fake-passphrase' \
+  'NESTFIND_QEMU_SUDO_PASSWORD=fake-sudo' \
+  | NESTFIND_QEMU_OPERATOR_FILE=/dev/stdin \
+    deploy/qemu/operator-askpass.sh 'Enter passphrase for /tmp/key:' >"$askpass_output" 2>"${askpass_output}.err" \
+  && { echo "stdin operator file was accepted" >&2; exit 1; }
+if grep -Fq 'fake-passphrase' "$askpass_output" "${askpass_output}.err"; then
+  echo "stdin operator file leaked a value" >&2
+  exit 1
+fi
 
 printf '%s\n' 'QEMU safety helpers passed.'

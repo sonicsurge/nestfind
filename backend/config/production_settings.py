@@ -1,6 +1,8 @@
 """Fail-closed settings for an explicitly configured Nestfind production deployment."""
 
+import ipaddress
 import os
+import socket
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -8,6 +10,38 @@ from .settings import *  # noqa: F403
 
 _DEV_SECRET = "dev-only-insecure-secret-key-change-me-32b+"
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _forbidden_origin_ip(host: str) -> bool:
+    """Reject loopback, unspecified, link-local, multicast, and reserved literals.
+
+    DNS names stay allowed. IPv4-mapped IPv6 and inet_aton spellings such as
+    127.1 or a decimal loopback are folded back to the address they mean.
+    """
+    bare = host.split("%", 1)[0].strip("[]")
+    candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    try:
+        parsed = ipaddress.ip_address(bare)
+    except ValueError:
+        parsed = None
+    if parsed is not None:
+        candidates.append(parsed)
+        mapped = getattr(parsed, "ipv4_mapped", None)
+        if mapped is not None:
+            candidates.append(mapped)
+    else:
+        try:
+            candidates.append(ipaddress.IPv4Address(socket.inet_aton(bare)))
+        except OSError:
+            return False
+    return any(
+        ip.is_loopback
+        or ip.is_unspecified
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        for ip in candidates
+    )
 
 
 def _required(name: str) -> str:
@@ -21,15 +55,38 @@ def _csv(name: str) -> list[str]:
     return [value.strip() for value in _required(name).split(",") if value.strip()]
 
 
+def _canonical_https_origin(name: str, value: str) -> str:
+    """Accept scheme, host, and an optional valid port. Nothing else is an origin."""
+    parsed = urlparse(value)
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in ("", "/")
+    ):
+        raise RuntimeError(f"{name} must contain canonical https origins only.")
+    host = parsed.hostname
+    if not host or host in _LOOPBACK_HOSTS or _forbidden_origin_ip(host):
+        raise RuntimeError(f"{name} must contain canonical https origins only.")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must contain canonical https origins only.") from exc
+    if port is not None and not 1 <= port <= 65535:
+        raise RuntimeError(f"{name} must contain canonical https origins only.")
+    display_host = f"[{host}]" if ":" in host else host
+    if port is None:
+        return f"https://{display_host}"
+    return f"https://{display_host}:{port}"
+
+
 def _https_origins(name: str) -> list[str]:
     values = _csv(name)
-    for value in values:
-        parsed = urlparse(value)
-        if parsed.scheme != "https" or not parsed.netloc or parsed.path not in ("", "/"):
-            raise RuntimeError(f"{name} must contain canonical https origins only.")
-        if parsed.hostname in _LOOPBACK_HOSTS:
-            raise RuntimeError(f"{name} must not contain a loopback origin.")
-    return [value.rstrip("/") for value in values]
+    if not values:
+        raise RuntimeError(f"{name} must contain canonical https origins only.")
+    return [_canonical_https_origin(name, value) for value in values]
 
 
 def _production_path(name: str) -> Path:

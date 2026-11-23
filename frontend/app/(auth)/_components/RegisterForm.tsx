@@ -91,7 +91,7 @@ export function RegisterForm({ mode = "page" }: Props) {
   }, [nextPath, posterIntent, seekerIntent, router]);
 
   async function onLogoutForRoleSignup() {
-    await logout();
+    await logout({ redirect: false });
     setBlockingUser(null);
     setBlockingKind(null);
   }

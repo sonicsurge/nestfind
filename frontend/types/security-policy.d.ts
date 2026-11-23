@@ -1,0 +1,23 @@
+declare module "@/lib/cache-policy.mjs" {
+  export function isSensitiveBffExchange(input?: {
+    hadSession?: boolean;
+    authPath?: string;
+    media?: boolean;
+    upstreamCacheControl?: string;
+  }): boolean;
+  export function sealCacheHeaders(headers: Headers, sensitive: boolean): Headers;
+}
+
+declare module "@/lib/protected-history-policy.mjs" {
+  export function protectedRestoreAction(input?: {
+    type?: string;
+    persisted?: boolean;
+    role?: string;
+  }): {
+    conceal: boolean;
+    revalidate: boolean;
+    clearSession: boolean;
+    navigate: string | null;
+    reason: string;
+  };
+}

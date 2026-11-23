@@ -12,12 +12,14 @@ import {
   type ReportReason,
 } from "@/lib/browse";
 import {
+  AUTH_CHANGE_EVENT,
   getAccessToken,
   getStoredUser,
   logout,
   type AuthUser,
   type Role,
 } from "@/lib/auth";
+import { protectedRestoreAction } from "@/lib/protected-history-policy.mjs";
 import type { Listing } from "@/lib/listings";
 import { fetchListingContact, type ListingContact } from "@/lib/listings";
 
@@ -54,6 +56,31 @@ function ListingDetailPage() {
   const fromParam = searchParams.get("from");
   const backHref = browseBackHref(fromParam);
   const nextPath = listingNextPath(params.id, fromParam);
+
+  useEffect(() => {
+    function concealContact() {
+      setContact(null);
+      setSeekerGateUser(null);
+    }
+    function onPageShow(event: PageTransitionEvent) {
+      const action = protectedRestoreAction({ type: "pageshow", persisted: event.persisted });
+      if (action.conceal) concealContact();
+    }
+    function onPopState() {
+      if (protectedRestoreAction({ type: "popstate" }).conceal) concealContact();
+    }
+    function onAuthChange() {
+      if (!getStoredUser()) concealContact();
+    }
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener(AUTH_CHANGE_EVENT, onAuthChange);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener(AUTH_CHANGE_EVENT, onAuthChange);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -102,7 +129,7 @@ function ListingDetailPage() {
   }
 
   async function onLogoutForSeekerSignup() {
-    await logout();
+    await logout({ redirect: false });
     setSeekerGateUser(null);
     router.push(
       `/register?role=seeker&next=${encodeURIComponent(nextPath)}`,

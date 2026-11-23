@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { API_ORIGIN } from "@/lib/api";
+import { isSensitiveBffExchange, sealCacheHeaders } from "@/lib/cache-policy.mjs";
 import {
   canonicalProxyPath,
   forwardedResponseHeaders,
@@ -106,31 +107,49 @@ async function refreshSession(refresh: string): Promise<AuthPayload | null> {
   }
 }
 
+function seal(response: NextResponse, sensitive: boolean): NextResponse {
+  sealCacheHeaders(response.headers, sensitive);
+  return response;
+}
+
 async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   const { path } = await ctx.params;
   const incoming = new URL(req.url);
+  const cookieStore = await cookies();
+  const access = cookieStore.get(ACCESS_COOKIE)?.value;
+  const refresh = cookieStore.get(REFRESH_COOKIE)?.value;
+  const csrf = cookieStore.get(CSRF_COOKIE)?.value;
+  const hadSession = Boolean(access || refresh);
   let canonicalPath: string;
   try {
     canonicalPath = canonicalProxyPath(path);
   } catch (error) {
     const detail = error instanceof ProxyInputError ? error.message : "Invalid upstream path.";
-    return NextResponse.json({ detail }, { status: 400 });
+    return seal(NextResponse.json({ detail }, { status: 400 }), hadSession);
   }
   const withSlash = `${canonicalPath}/`;
   const authPath = canonicalPath.replace(/^v1\//, "");
-  const cookieStore = await cookies();
-  const access = cookieStore.get(ACCESS_COOKIE)?.value;
-  const refresh = cookieStore.get(REFRESH_COOKIE)?.value;
-  const csrf = cookieStore.get(CSRF_COOKIE)?.value;
+  const sensitiveExchange = (upstreamCacheControl?: string | null) =>
+    isSensitiveBffExchange({
+      hadSession,
+      authPath,
+      upstreamCacheControl: upstreamCacheControl || "",
+    });
 
   if (isUnsafe(req.method)) {
     const origin = req.headers.get("origin");
     if (origin && origin !== trustedRequestOrigin(req, incoming)) {
-      return NextResponse.json({ detail: "Cross-origin request denied." }, { status: 403 });
+      return seal(
+        NextResponse.json({ detail: "Cross-origin request denied." }, { status: 403 }),
+        sensitiveExchange(),
+      );
     }
     if ((access || refresh) && !AUTH_TOKEN_PATHS.has(authPath)) {
       if (!csrf || req.headers.get("x-nestfind-csrf") !== csrf) {
-        return NextResponse.json({ detail: "CSRF validation failed." }, { status: 403 });
+        return seal(
+          NextResponse.json({ detail: "CSRF validation failed." }, { status: 403 }),
+          true,
+        );
       }
     }
   }
@@ -160,7 +179,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
         body = await limitedRequestBody(req);
       } catch (error) {
         const detail = error instanceof ProxyInputError ? error.message : "Invalid request body.";
-        return NextResponse.json({ detail }, { status: 413 });
+        return seal(NextResponse.json({ detail }, { status: 413 }), sensitiveExchange());
       }
     }
   }
@@ -191,15 +210,24 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     rotatedSession = await refreshSession(refresh);
     if (rotatedSession) upstream = await requestUpstream(rotatedSession.access);
   }
+  const refreshFailed =
+    upstream.status === 401 &&
+    Boolean(refresh) &&
+    !rotatedSession &&
+    !AUTH_TOKEN_PATHS.has(authPath) &&
+    authPath !== REGISTER_PATH;
 
   if (AUTH_TOKEN_PATHS.has(authPath)) {
     let payload: AuthPayload = {};
     try {
       payload = (await upstream.json()) as typeof payload;
     } catch {
-      return NextResponse.json(
-        { detail: "Authentication upstream returned an invalid response." },
-        { status: 502 },
+      return seal(
+        NextResponse.json(
+          { detail: "Authentication upstream returned an invalid response." },
+          { status: 502 },
+        ),
+        true,
       );
     }
     // JWTs must never be returned to JavaScript: they are HttpOnly cookies only.
@@ -210,7 +238,12 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     delete safePayload.user;
     const response = NextResponse.json(user ? { user } : safePayload, { status: upstream.status });
     if (upstream.ok) setSessionCookies(response, payload, csrf);
-    return response;
+    if (!upstream.ok) {
+      response.cookies.delete(ACCESS_COOKIE);
+      response.cookies.delete(REFRESH_COOKIE);
+      response.cookies.delete(CSRF_COOKIE);
+    }
+    return seal(response, true);
   }
 
   if (SESSION_UNSAFE_PATHS.has(authPath)) {
@@ -218,7 +251,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     response.cookies.delete(ACCESS_COOKIE);
     response.cookies.delete(REFRESH_COOKIE);
     response.cookies.delete(CSRF_COOKIE);
-    return response;
+    return seal(response, true);
   }
 
   const response = new NextResponse(upstream.body, {
@@ -226,14 +259,16 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     statusText: upstream.statusText,
     headers: forwardedResponseHeaders(upstream),
   });
-  const clearSession = upstream.ok && CLEAR_SESSION_ON_SUCCESS_PATHS.has(authPath);
+  const clearSession =
+    (upstream.ok && CLEAR_SESSION_ON_SUCCESS_PATHS.has(authPath)) || refreshFailed;
   if (clearSession) {
     response.cookies.delete(ACCESS_COOKIE);
     response.cookies.delete(REFRESH_COOKIE);
     response.cookies.delete(CSRF_COOKIE);
   }
   if (rotatedSession && !clearSession) setSessionCookies(response, rotatedSession, csrf);
-  return response;
+  const upstreamCache = upstream.headers.get("cache-control");
+  return seal(response, sensitiveExchange(upstreamCache) || clearSession || Boolean(rotatedSession));
 }
 
 export const GET = proxy;

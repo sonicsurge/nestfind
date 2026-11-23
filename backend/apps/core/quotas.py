@@ -65,14 +65,29 @@ def assert_bytes_within_quota(*, used: int, additional: int, limit: int, label: 
         raise MediaValidationError(f"{label} storage quota exceeded.")
 
 
+def _reserved_bytes(*, scope: str, user_id=None, brief_id=None) -> int:
+    from django.db.models import Sum
+
+    from apps.core.models import ByteReservation
+
+    qs = ByteReservation.objects.filter(scope=scope)
+    if user_id is not None:
+        qs = qs.filter(user_id=user_id)
+    if brief_id is not None:
+        qs = qs.filter(brief_id=brief_id)
+    return int(qs.aggregate(total=Sum("byte_count"))["total"] or 0)
+
+
 def assert_verification_quota(user, additional_bytes: int) -> None:
+    """Standalone check. Persistence must use verification_byte_reservation."""
     limit = int(getattr(settings, "NESTFIND_QUOTA_VERIFICATION_BYTES", 100 * 1024 * 1024))
     with transaction.atomic():
-        # Lock the user row so concurrent verification uploads cannot race the sum.
         from apps.accounts.models import User
 
         User.objects.select_for_update().get(pk=user.pk)
-        used = verification_bytes_for_user(user.pk)
+        used = verification_bytes_for_user(user.pk) + _reserved_bytes(
+            scope="verification", user_id=user.pk
+        )
         assert_bytes_within_quota(
             used=used,
             additional=additional_bytes,
@@ -82,12 +97,15 @@ def assert_verification_quota(user, additional_bytes: int) -> None:
 
 
 def assert_listing_quota(poster, additional_bytes: int) -> None:
+    """Standalone check. Persistence must use listing_byte_reservation."""
     limit = int(getattr(settings, "NESTFIND_QUOTA_LISTING_BYTES", 500 * 1024 * 1024))
     with transaction.atomic():
         from apps.accounts.models import User
 
         User.objects.select_for_update().get(pk=poster.pk)
-        used = listing_bytes_for_poster(poster.pk)
+        used = listing_bytes_for_poster(poster.pk) + _reserved_bytes(
+            scope="listing", user_id=poster.pk
+        )
         assert_bytes_within_quota(
             used=used,
             additional=additional_bytes,
@@ -110,13 +128,15 @@ def assert_chat_quotas(*, sender, brief, additional_bytes: int) -> None:
         User.objects.select_for_update().get(pk=sender.pk)
         ScoutBrief.objects.select_for_update().get(pk=brief.pk)
         assert_bytes_within_quota(
-            used=chat_bytes_for_brief(brief.pk),
+            used=chat_bytes_for_brief(brief.pk)
+            + _reserved_bytes(scope="chat", brief_id=brief.pk),
             additional=additional_bytes,
             limit=brief_limit,
             label="Chat brief",
         )
         assert_bytes_within_quota(
-            used=chat_bytes_for_account(sender.pk),
+            used=chat_bytes_for_account(sender.pk)
+            + _reserved_bytes(scope="chat", user_id=sender.pk),
             additional=additional_bytes,
             limit=account_limit,
             label="Chat account",

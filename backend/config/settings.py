@@ -154,6 +154,10 @@ NESTFIND_QUOTA_CHAT_BRIEF_BYTES = int(
 NESTFIND_QUOTA_CHAT_ACCOUNT_BYTES = int(
     os.getenv("NESTFIND_QUOTA_CHAT_ACCOUNT_BYTES", str(250 * 1024 * 1024))
 )
+# Open reservations older than this are released by reconcile_byte_reservations.
+NESTFIND_QUOTA_RESERVATION_TTL_SECONDS = int(
+    os.getenv("NESTFIND_QUOTA_RESERVATION_TTL_SECONDS", str(15 * 60))
+)
 
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
