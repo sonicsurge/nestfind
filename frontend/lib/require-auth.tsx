@@ -12,6 +12,7 @@ import {
   type AuthUser,
   type Role,
 } from "@/lib/auth";
+import { protectedRestoreAction } from "@/lib/protected-history-policy.mjs";
 
 type Props = {
   children: ReactNode;
@@ -97,8 +98,28 @@ export function RequireAuth({ children, allowedRoles }: Props) {
 
     void verify();
 
+    function concealForRestore(kind: "pageshow" | "popstate", persisted = false) {
+      const action = protectedRestoreAction({ type: kind, persisted });
+      if (!action.conceal) return;
+      setUser(null);
+      setReady(false);
+      if (action.clearSession) clearAuth();
+      void verify();
+    }
+
+    const onPageShow = (event: PageTransitionEvent) => {
+      concealForRestore("pageshow", event.persisted);
+    };
+    const onPopState = () => {
+      concealForRestore("popstate");
+    };
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("popstate", onPopState);
+
     return () => {
       cancelled = true;
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("popstate", onPopState);
     };
   }, [rolesKey]);
 

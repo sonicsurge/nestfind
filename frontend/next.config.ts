@@ -8,15 +8,31 @@ const nextConfig: NextConfig = {
       {
         source: "/brief-share/:token*",
         headers: [
-          { key: "Cache-Control", value: "no-store" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Pragma", value: "no-cache" },
           { key: "Referrer-Policy", value: "no-referrer" },
         ],
       },
       {
         source: "/password-reset/confirm",
         headers: [
-          { key: "Cache-Control", value: "no-store" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Pragma", value: "no-cache" },
           { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
+        source: "/dashboard",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Pragma", value: "no-cache" },
+        ],
+      },
+      {
+        source: "/dashboard/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Pragma", value: "no-cache" },
         ],
       },
     ];

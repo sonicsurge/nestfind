@@ -1,4 +1,5 @@
 import { apiUrl } from "@/lib/api";
+import { protectedRestoreAction } from "@/lib/protected-history-policy.mjs";
 
 export type Role = "seeker" | "student" | "poster" | "scout" | "admin";
 export type PosterType = "landlord" | "agent";
@@ -192,6 +193,15 @@ export function ensureAuthCrossTabSync(): void {
   };
   window.addEventListener("focus", onForeground);
   document.addEventListener("visibilitychange", onForeground);
+  window.addEventListener("pageshow", (event) => {
+    const action = protectedRestoreAction({
+      type: "pageshow",
+      persisted: event.persisted,
+    });
+    if (!action.conceal) return;
+    clearAuth();
+    void revalidateSession();
+  });
 }
 
 export async function register(input: {
@@ -246,7 +256,7 @@ export async function fetchMe(): Promise<AuthUser> {
   return body as unknown as AuthUser;
 }
 
-export async function logout(): Promise<void> {
+export async function logout(options?: { redirect?: boolean }): Promise<void> {
   try {
     await fetch(apiUrl(`/api/v1/auth/logout/`), {
       method: "POST",
@@ -257,6 +267,10 @@ export async function logout(): Promise<void> {
     // Clear in-memory state even if the BFF is unavailable.
   }
   clearAuth();
+  const action = protectedRestoreAction({ type: "logout" });
+  if (options?.redirect !== false && isBrowser() && action.navigate) {
+    window.location.replace(action.navigate);
+  }
 }
 
 export async function eraseAccount(password: string): Promise<void> {
