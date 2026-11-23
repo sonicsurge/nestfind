@@ -34,8 +34,12 @@ runs the local-boundary verification, and prints a fresh Quick Tunnel URL. The
 default tunnel is **link-only**: anyone who obtains the URL can reach the
 synthetic guest. Set `NESTFIND_ALLOWED_MAIL` only when you intentionally want
 email-PIN protection. The SSH key passphrase and guest `sudo` password come from
-the host-local file `~/.config/nestfind/qemu-operator.env` (mode 0600) through
-`deploy/qemu/operator-askpass.sh`; the launcher does not prompt. That operator
+the host-local file `~/.config/nestfind/qemu-operator.env` through
+`deploy/qemu/operator-file.sh`. That file must be a regular non-symlink owned by
+the invoking user with mode `0600`. It is parsed as data and is never sourced.
+It contains only `NESTFIND_QEMU_GUEST_USER`, `NESTFIND_QEMU_SSH_PASSPHRASE`, and
+`NESTFIND_QEMU_SUDO_PASSWORD`, each once. Values cannot contain `$`, backticks,
+backslashes, or control characters. The launcher does not prompt. The operator
 file stays outside git and outside release archives. `stop` gracefully powers
 off the guest, revoking the temporary tunnel.
 

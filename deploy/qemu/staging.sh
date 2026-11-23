@@ -51,13 +51,10 @@ EOF
 }
 
 load_operator_guest_user() {
-  if [[ -r "$operator_file" ]]; then
-    # shellcheck disable=SC1090
-    source "$operator_file"
-    if [[ -n "${NESTFIND_QEMU_GUEST_USER:-}" ]]; then
-      guest_user="${NESTFIND_QEMU_GUEST_USER}"
-    fi
-  fi
+  # shellcheck disable=SC1091
+  source "${repo_root}/deploy/qemu/operator-file.sh"
+  load_operator_file "$operator_file"
+  guest_user="${NESTFIND_QEMU_GUEST_USER}"
 }
 
 require_host_tools() {
