@@ -21,15 +21,38 @@ def _csv(name: str) -> list[str]:
     return [value.strip() for value in _required(name).split(",") if value.strip()]
 
 
+def _canonical_https_origin(name: str, value: str) -> str:
+    """Accept scheme, host, and an optional valid port. Nothing else is an origin."""
+    parsed = urlparse(value)
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in ("", "/")
+    ):
+        raise RuntimeError(f"{name} must contain canonical https origins only.")
+    host = parsed.hostname
+    if not host or host in _LOOPBACK_HOSTS:
+        raise RuntimeError(f"{name} must contain canonical https origins only.")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must contain canonical https origins only.") from exc
+    if port is not None and not 1 <= port <= 65535:
+        raise RuntimeError(f"{name} must contain canonical https origins only.")
+    display_host = f"[{host}]" if ":" in host else host
+    if port is None:
+        return f"https://{display_host}"
+    return f"https://{display_host}:{port}"
+
+
 def _https_origins(name: str) -> list[str]:
     values = _csv(name)
-    for value in values:
-        parsed = urlparse(value)
-        if parsed.scheme != "https" or not parsed.netloc or parsed.path not in ("", "/"):
-            raise RuntimeError(f"{name} must contain canonical https origins only.")
-        if parsed.hostname in _LOOPBACK_HOSTS:
-            raise RuntimeError(f"{name} must not contain a loopback origin.")
-    return [value.rstrip("/") for value in values]
+    if not values:
+        raise RuntimeError(f"{name} must contain canonical https origins only.")
+    return [_canonical_https_origin(name, value) for value in values]
 
 
 def _production_path(name: str) -> Path:
