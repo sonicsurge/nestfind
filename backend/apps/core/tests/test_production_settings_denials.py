@@ -96,6 +96,13 @@ def test_production_accepts_canonical_origins(origin):
         "http://staging.nestfind.example.ke",
         "https://127.0.0.1",
         "https://[::1]",
+        "https://[::ffff:127.0.0.1]",
+        "https://[::ffff:7f00:1]",
+        "https://0.0.0.0",
+        "https://2130706433",
+        "https://017700000001",
+        "https://127.1",
+        "https://[fe80::1%25eth0]",
         ",",
     ],
 )

@@ -1,6 +1,8 @@
 """Fail-closed settings for an explicitly configured Nestfind production deployment."""
 
+import ipaddress
 import os
+import socket
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -8,6 +10,38 @@ from .settings import *  # noqa: F403
 
 _DEV_SECRET = "dev-only-insecure-secret-key-change-me-32b+"
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _forbidden_origin_ip(host: str) -> bool:
+    """Reject loopback, unspecified, link-local, multicast, and reserved literals.
+
+    DNS names stay allowed. IPv4-mapped IPv6 and inet_aton spellings such as
+    127.1 or a decimal loopback are folded back to the address they mean.
+    """
+    bare = host.split("%", 1)[0].strip("[]")
+    candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    try:
+        parsed = ipaddress.ip_address(bare)
+    except ValueError:
+        parsed = None
+    if parsed is not None:
+        candidates.append(parsed)
+        mapped = getattr(parsed, "ipv4_mapped", None)
+        if mapped is not None:
+            candidates.append(mapped)
+    else:
+        try:
+            candidates.append(ipaddress.IPv4Address(socket.inet_aton(bare)))
+        except OSError:
+            return False
+    return any(
+        ip.is_loopback
+        or ip.is_unspecified
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        for ip in candidates
+    )
 
 
 def _required(name: str) -> str:
@@ -34,7 +68,7 @@ def _canonical_https_origin(name: str, value: str) -> str:
     ):
         raise RuntimeError(f"{name} must contain canonical https origins only.")
     host = parsed.hostname
-    if not host or host in _LOOPBACK_HOSTS:
+    if not host or host in _LOOPBACK_HOSTS or _forbidden_origin_ip(host):
         raise RuntimeError(f"{name} must contain canonical https origins only.")
     try:
         port = parsed.port

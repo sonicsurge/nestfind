@@ -22,9 +22,9 @@ def test_finding_map_has_each_id_exactly_once():
     assert node.returncode == 0, node.stderr + node.stdout
     data = json.loads(MAP_PATH.read_text(encoding="utf-8"))
     ids = [f["id"] for f in data["findings"]]
-    expected = [f"NF-SEC-{i:03d}" for i in range(1, 55)]
+    expected = [f"NF-SEC-{i:03d}" for i in range(1, 56)]
     assert sorted(ids) == expected
-    assert len(set(ids)) == 54
+    assert len(set(ids)) == 55
 
 
 def test_closed_findings_reference_existing_paths():
