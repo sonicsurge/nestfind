@@ -11,7 +11,9 @@ from django.db.models import Q, QuerySet
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from apps.accounts.models import Role
+from apps.accounts.models import Role, User
+from apps.core.media import MediaValidationError
+from apps.core.reservations import ensure_listing_quota
 from apps.listings.models import (
     Listing,
     ListingDisclosureAccessEvent,
@@ -237,17 +239,52 @@ def _restore_photos_from_snapshot(listing: Listing, photo_snaps: list) -> None:
 
 
 def publish_listing_media(listing: Listing) -> None:
-    """Copy private normalized photos into the state-bound public projection."""
-    for photo in ListingPhoto.objects.select_for_update().filter(listing=listing):
-        if photo.published_image or not photo.normalized_image:
-            continue
-        photo.normalized_image.open("rb")
+    """Copy private normalized photos into the state-bound public projection.
+
+    The poster row lock is held across the quota check and the derivative write.
+    A model-update failure deletes derivatives written in this attempt.
+    """
+
+    def _publish() -> None:
+        poster = User.objects.select_for_update().get(pk=listing.poster_id)
+        photos = list(ListingPhoto.objects.select_for_update().filter(listing=listing))
+        payloads = []
+        additional = 0
+        for photo in photos:
+            if photo.published_image or not photo.normalized_image:
+                continue
+            photo.normalized_image.open("rb")
+            try:
+                data = photo.normalized_image.read()
+            finally:
+                photo.normalized_image.close()
+            payloads.append((photo, data))
+            additional += len(data)
+        if additional:
+            try:
+                ensure_listing_quota(poster, additional)
+            except MediaValidationError as exc:
+                raise ValueError(str(exc)) from exc
+        written: list[str] = []
         try:
-            derivative = ContentFile(photo.normalized_image.read(), name="approved.jpg")
-        finally:
-            photo.normalized_image.close()
-        photo.published_image.save("approved.jpg", derivative, save=False)
-        photo.save(update_fields=["published_image"])
+            for photo, data in payloads:
+                derivative = ContentFile(data, name="approved.jpg")
+                photo.published_image.save("approved.jpg", derivative, save=False)
+                written.append(photo.published_image.name)
+                photo.save(update_fields=["published_image"])
+        except Exception:
+            from apps.verification.storage import private_media_storage
+
+            for name in written:
+                if name and private_media_storage.exists(name):
+                    private_media_storage.delete(name)
+            raise
+
+    if transaction.get_connection().in_atomic_block:
+        _publish()
+    else:
+        with transaction.atomic():
+            _publish()
 
 
 def revoke_listing_media(listing: Listing) -> None:
@@ -423,6 +460,7 @@ def approve_listing(
     student_eligibility_reason: str = "",
 ) -> Listing:
     with transaction.atomic():
+        User.objects.select_for_update().get(pk=listing.poster_id)
         listing = Listing.objects.select_for_update().select_related("poster").get(pk=listing.pk)
         if listing.status != ListingStatus.PENDING_REVIEW:
             raise ValueError("Only pending listings can be approved.")
@@ -515,6 +553,7 @@ def restore_listing_publication(listing: Listing) -> Listing:
     Used by poster restore, report restore, and any Admin-facing restore action.
     """
     with transaction.atomic():
+        User.objects.select_for_update().get(pk=listing.poster_id)
         listing = Listing.objects.select_for_update().select_related("poster").get(
             pk=listing.pk
         )

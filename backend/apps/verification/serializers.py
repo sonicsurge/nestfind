@@ -7,7 +7,7 @@ from apps.core.media import (
     MediaValidationError,
     validate_upload,
 )
-from apps.core.quotas import assert_verification_quota
+from apps.core.reservations import store_reserved_upload, verification_byte_reservation
 from apps.verification.models import VerificationApplication, VerificationStatus
 
 
@@ -80,26 +80,37 @@ class VerificationApplySerializer(serializers.Serializer):
                         ]
                     }
                 )
-        additional = sum(
-            int(getattr(attrs[key], "size", 0) or 0)
-            for key in ("id_front", "id_back", "selfie", "approval_letter")
-            if attrs.get(key) is not None
-        )
-        try:
-            assert_verification_quota(user, additional)
-        except MediaValidationError as exc:
-            raise serializers.ValidationError({"non_field_errors": [str(exc)]}) from exc
         return attrs
 
     def create(self, validated_data):
         user = self.context["request"].user
+        fields = ("id_front", "id_back", "selfie", "approval_letter")
+        additional = sum(
+            int(getattr(validated_data.get(key), "size", 0) or 0)
+            for key in fields
+            if validated_data.get(key) is not None
+        )
         try:
-            with transaction.atomic():
-                return VerificationApplication.objects.create(user=user, **validated_data)
-        except IntegrityError as exc:
-            raise serializers.ValidationError(
-                {"non_field_errors": ["You already have a pending verification application."]}
-            ) from exc
+            with verification_byte_reservation(user, additional) as session:
+                instance = VerificationApplication(user=user)
+                for key in fields:
+                    upload = validated_data.get(key)
+                    if upload is not None:
+                        store_reserved_upload(session, instance, key, upload)
+                try:
+                    with transaction.atomic():
+                        instance.save()
+                except IntegrityError as exc:
+                    raise serializers.ValidationError(
+                        {
+                            "non_field_errors": [
+                                "You already have a pending verification application."
+                            ]
+                        }
+                    ) from exc
+                return instance
+        except MediaValidationError as exc:
+            raise serializers.ValidationError({"non_field_errors": [str(exc)]}) from exc
 
 
 class VerificationStatusSerializer(serializers.Serializer):

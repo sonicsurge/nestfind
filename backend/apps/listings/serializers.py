@@ -1,9 +1,14 @@
+from django.db import transaction
 from django.urls import reverse
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
 from apps.core.media import MediaValidationError, normalize_public_image
-from apps.core.quotas import assert_listing_quota
+from apps.core.reservations import (
+    listing_byte_reservation,
+    persistence_checkpoint,
+    store_reserved_upload,
+)
 from apps.listings.models import (
     Listing,
     ListingDisclosureGrant,
@@ -616,8 +621,6 @@ class ListingWriteSerializer(serializers.Serializer):
                             )
                         }
                     )
-            from django.db import transaction
-
             with transaction.atomic():
                 instance.save(update_fields=update_fields)
                 if instance.status != ListingStatus.PUBLISHED:
@@ -672,32 +675,41 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
     sort_order = serializers.IntegerField(min_value=0, required=False)
 
     def validate(self, attrs):
-        listing: Listing = self.context["listing"]
-        if listing.photos.count() >= ListingPhoto.MAX_PHOTOS:
-            raise serializers.ValidationError(
-                f"At most {ListingPhoto.MAX_PHOTOS} photos per listing."
-            )
         try:
             attrs["normalized_image"] = normalize_public_image(attrs["image"])
-            additional = int(getattr(attrs["image"], "size", 0) or 0) + int(
-                getattr(attrs["normalized_image"], "size", 0) or 0
-            )
-            assert_listing_quota(listing.poster, additional)
         except MediaValidationError as exc:
             raise serializers.ValidationError({"image": str(exc)}) from exc
         return attrs
 
     def create(self, validated_data):
         listing: Listing = self.context["listing"]
-        sort_order = validated_data.get("sort_order")
-        if sort_order is None:
-            sort_order = listing.photos.count()
-        return ListingPhoto.objects.create(
-            listing=listing,
-            quarantine_image=validated_data["image"],
-            normalized_image=validated_data["normalized_image"],
-            sort_order=sort_order,
+        image = validated_data["image"]
+        normalized = validated_data["normalized_image"]
+        additional = int(getattr(image, "size", 0) or 0) + int(
+            getattr(normalized, "size", 0) or 0
         )
+        try:
+            with listing_byte_reservation(listing.poster, additional) as session:
+                photo = ListingPhoto(listing=listing)
+                store_reserved_upload(session, photo, "quarantine_image", image)
+                store_reserved_upload(session, photo, "normalized_image", normalized)
+                with transaction.atomic():
+                    User.objects.select_for_update().get(pk=listing.poster_id)
+                    locked = Listing.objects.select_for_update().get(pk=listing.pk)
+                    if locked.photos.count() >= ListingPhoto.MAX_PHOTOS:
+                        raise serializers.ValidationError(
+                            f"At most {ListingPhoto.MAX_PHOTOS} photos per listing."
+                        )
+                    persistence_checkpoint()
+                    sort_order = validated_data.get("sort_order")
+                    if sort_order is None:
+                        sort_order = locked.photos.count()
+                    photo.listing = locked
+                    photo.sort_order = sort_order
+                    photo.save()
+                return photo
+        except MediaValidationError as exc:
+            raise serializers.ValidationError({"image": str(exc)}) from exc
 
 
 class ListingRejectSerializer(serializers.Serializer):

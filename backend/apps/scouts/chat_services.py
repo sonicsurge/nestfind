@@ -14,7 +14,11 @@ from apps.core.media import (
     MediaValidationError,
     validate_upload,
 )
-from apps.core.quotas import assert_chat_quotas
+from apps.core.reservations import (
+    chat_byte_reservation,
+    persistence_checkpoint,
+    store_reserved_upload,
+)
 from apps.scouts.models import (
     ChatMessage,
     ChatMessageKind,
@@ -101,12 +105,20 @@ def list_messages(thread: ChatThread, *, after_id=None, limit: int = CHAT_MAX_PO
     return qs.order_by("created_at")[:page]
 
 
-def _assert_message_capacity(thread: ChatThread) -> None:
-    count = thread.messages.count()
+def _message_count_or_raise(thread_id) -> None:
+    count = ChatMessage.objects.filter(thread_id=thread_id).count()
     if count >= CHAT_MAX_MESSAGES_PER_BRIEF:
         raise ValidationError(
             f"This brief already has the maximum of {CHAT_MAX_MESSAGES_PER_BRIEF} messages."
         )
+
+
+def _persist_message(thread: ChatThread, **fields) -> ChatMessage:
+    with transaction.atomic():
+        ChatThread.objects.select_for_update().get(pk=thread.pk)
+        _message_count_or_raise(thread.pk)
+        persistence_checkpoint()
+        return ChatMessage.objects.create(thread=thread, **fields)
 
 
 def _resolve_quote_source(
@@ -175,12 +187,11 @@ def post_text_message(
         raise ValidationError(
             f"Message body must be {CHAT_MAX_BODY_CHARS} characters or fewer."
         )
-    _assert_message_capacity(thread)
     quote_source = _resolve_quote_source(
         thread, source_type=quote_source_type, source_id=quote_source_id
     )
-    return ChatMessage.objects.create(
-        thread=thread,
+    return _persist_message(
+        thread,
         sender=sender,
         kind=ChatMessageKind.TEXT,
         body=text,
@@ -206,12 +217,11 @@ def post_location_message(
         raise ValidationError(
             f"Location label must be {CHAT_MAX_LOCATION_LABEL_CHARS} characters or fewer."
         )
-    _assert_message_capacity(thread)
     quote_source = _resolve_quote_source(
         thread, source_type=quote_source_type, source_id=quote_source_id
     )
-    return ChatMessage.objects.create(
-        thread=thread,
+    return _persist_message(
+        thread,
         sender=sender,
         kind=ChatMessageKind.LOCATION,
         body=location_label,
@@ -243,16 +253,10 @@ def post_attachment_message(
         raise ValidationError(
             f"Message body must be {CHAT_MAX_BODY_CHARS} characters or fewer."
         )
-    _assert_message_capacity(thread)
     try:
         validate_upload(
             upload,
             allowed_types=IMAGE_TYPES if kind == ChatMessageKind.IMAGE else CHAT_DOCUMENT_TYPES,
-        )
-        assert_chat_quotas(
-            sender=sender,
-            brief=thread.brief,
-            additional_bytes=int(getattr(upload, "size", 0) or 0),
         )
     except MediaValidationError as exc:
         raise ValidationError(str(exc)) from exc
@@ -261,11 +265,24 @@ def post_attachment_message(
     )
     # Do not persist the client-supplied original filename in message body.
     default_body = "image" if kind == ChatMessageKind.IMAGE else "attachment"
-    return ChatMessage.objects.create(
-        thread=thread,
-        sender=sender,
-        kind=kind,
-        body=caption or default_body,
-        attachment=upload,
-        **quote_source,
-    )
+    additional = int(getattr(upload, "size", 0) or 0)
+    try:
+        with chat_byte_reservation(
+            sender=sender, brief=thread.brief, additional=additional
+        ) as session:
+            message = ChatMessage(
+                thread=thread,
+                sender=sender,
+                kind=kind,
+                body=caption or default_body,
+                **quote_source,
+            )
+            store_reserved_upload(session, message, "attachment", upload)
+            with transaction.atomic():
+                ChatThread.objects.select_for_update().get(pk=thread.pk)
+                _message_count_or_raise(thread.pk)
+                persistence_checkpoint()
+                message.save()
+            return message
+    except MediaValidationError as exc:
+        raise ValidationError(str(exc)) from exc
