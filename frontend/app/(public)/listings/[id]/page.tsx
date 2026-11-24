@@ -114,8 +114,12 @@ function ListingDetailPage() {
       concealPrivileged();
       void loadListing();
     }
+    let sessionConfirmed = false;
     function onAuthChange() {
-      if (!getStoredUser()) concealPrivileged();
+      const present = Boolean(getStoredUser());
+      if (present === sessionConfirmed) return;
+      sessionConfirmed = present;
+      if (!present) concealPrivileged();
       void loadListing();
     }
 
