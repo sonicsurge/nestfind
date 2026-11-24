@@ -151,7 +151,9 @@ export async function listAdminReports(
   if (!res.ok) {
     throw new Error(formatApiError(body, "Could not load reports."));
   }
-  return body as unknown as ListingReport[];
+  if (Array.isArray(body)) return body as unknown as ListingReport[];
+  const results = (body as { results?: ListingReport[] } | null)?.results;
+  return Array.isArray(results) ? results : [];
 }
 
 export async function resolveAdminReport(

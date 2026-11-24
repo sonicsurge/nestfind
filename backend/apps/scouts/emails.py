@@ -34,7 +34,7 @@ def send_brief_submitted_email(brief: ScoutBrief) -> None:
         [
             f"Client {brief.client.email} submitted a housing brief.",
             f"Budget: KSh {brief.budget_min_ksh}–{brief.budget_max_ksh}",
-            f"Areas: {brief.preferred_areas}",
+            f"Areas: {(brief.preferred_areas or '')[:180]}",
             f"Brief id: {brief.id}",
             "Assign a scout from the admin briefs queue.",
         ],

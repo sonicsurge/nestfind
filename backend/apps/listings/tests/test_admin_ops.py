@@ -144,7 +144,7 @@ class TestAdminReports:
         )
         _auth_as(api_client, staff)
         response = api_client.get(reverse("admin-reports-list"))
-        payload = next(item for item in response.data if item["id"] == str(current.id))
+        payload = next(item for item in response.data["results"] if item["id"] == str(current.id))
         assert payload["prior_enforcement"]
         assert payload["prior_enforcement"][0]["action"] == ReportStatus.WARNED
         assert set(payload["prior_enforcement"][0]) == {"action", "created_at"}
@@ -166,10 +166,11 @@ class TestAdminReports:
             {"status": ReportStatus.OPEN},
         )
         assert listed.status_code == status.HTTP_200_OK
-        assert len(listed.data) == 1
-        assert listed.data[0]["id"] == str(report.id)
-        assert listed.data[0]["listing_title"] == listing.title
-        assert listed.data[0]["reporter_email"] == seeker.email
+        assert listed.data["count"] == 1
+        assert len(listed.data["results"]) == 1
+        assert listed.data["results"][0]["id"] == str(report.id)
+        assert listed.data["results"][0]["listing_title"] == listing.title
+        assert listed.data["results"][0]["reporter_email"] == seeker.email
 
         resolved = api_client.post(
             reverse("admin-reports-resolve", kwargs={"report_id": report.id}),

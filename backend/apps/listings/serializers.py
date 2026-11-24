@@ -322,17 +322,22 @@ class DisclosureGrantRevokeSerializer(serializers.Serializer):
 
 class ReportCreateSerializer(serializers.Serializer):
     reason = serializers.ChoiceField(choices=ReportReason.choices)
-    details = serializers.CharField(required=False, allow_blank=True, default="")
+    details = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=2000
+    )
 
     def create(self, validated_data):
-        listing = self.context["listing"]
-        reporter = self.context["request"].user
-        return Report.objects.create(
-            listing=listing,
-            reporter=reporter,
-            reason=validated_data["reason"],
-            details=(validated_data.get("details") or "").strip(),
-        )
+        from apps.listings.services import ReportQuotaError, submit_listing_report
+
+        try:
+            return submit_listing_report(
+                listing=self.context["listing"],
+                reporter=self.context["request"].user,
+                reason=validated_data["reason"],
+                details=(validated_data.get("details") or "").strip(),
+            )
+        except ReportQuotaError as exc:
+            raise serializers.ValidationError({"non_field_errors": [str(exc)]}) from exc
 
 
 class ReportSerializer(serializers.ModelSerializer):
@@ -364,6 +369,13 @@ class ReportSerializer(serializers.ModelSerializer):
         """Moderator context only: no reporter or report-detail disclosure."""
         if not self.context.get("moderator"):
             return []
+        grouped = self.context.get("prior_by_poster")
+        if grouped is not None:
+            return [
+                {"action": item["action"], "created_at": item["created_at"]}
+                for item in grouped.get(obj.listing.poster_id, [])
+                if item["report_id"] != obj.id
+            ][:20]
         from apps.listings.models import ReportEnforcementEvent, ReportStatus
 
         return list(
@@ -391,7 +403,9 @@ class ReportResolveSerializer(serializers.Serializer):
 
 class ListingWriteSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=200)
-    description = serializers.CharField(required=False, allow_blank=True, default="")
+    description = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=4000
+    )
     property_type_id = serializers.UUIDField(required=False, allow_null=True)
     custom_property_type_name = serializers.CharField(
         max_length=100, required=False, allow_blank=True
@@ -448,6 +462,20 @@ class ListingWriteSerializer(serializers.Serializer):
             return {}
         if not isinstance(value, dict):
             raise serializers.ValidationError("utilities must be an object.")
+        if len(value) > 20:
+            raise serializers.ValidationError("utilities has too many keys.")
+        for key, item in value.items():
+            if (
+                not isinstance(key, str)
+                or not key
+                or len(key) > 40
+                or not isinstance(item, bool)
+            ):
+                raise serializers.ValidationError("utilities keys and values are invalid.")
+        import json
+
+        if len(json.dumps(value)) > 2000:
+            raise serializers.ValidationError("utilities is too large.")
         return value
 
     def validate(self, attrs):

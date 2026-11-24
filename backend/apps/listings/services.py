@@ -567,6 +567,42 @@ def restore_listing_publication(listing: Listing) -> Listing:
     return listing
 
 
+OPEN_REPORTS_PER_USER = 10
+
+
+class ReportQuotaError(ValueError):
+    pass
+
+
+def submit_listing_report(*, listing, reporter, reason: str, details: str) -> Report:
+    """Coalesce an open duplicate and cap how many open reports one account holds."""
+    with transaction.atomic():
+        User.objects.select_for_update().get(pk=reporter.pk)
+        existing = (
+            Report.objects.filter(
+                listing=listing,
+                reporter=reporter,
+                reason=reason,
+                status=ReportStatus.OPEN,
+            )
+            .order_by("created_at")
+            .first()
+        )
+        if existing is not None:
+            return existing
+        open_count = Report.objects.filter(
+            reporter=reporter, status=ReportStatus.OPEN
+        ).count()
+        if open_count >= OPEN_REPORTS_PER_USER:
+            raise ReportQuotaError("Open report quota exceeded.")
+        return Report.objects.create(
+            listing=listing,
+            reporter=reporter,
+            reason=reason,
+            details=details,
+        )
+
+
 def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Report:
     if status not in (ReportStatus.WARNED, ReportStatus.TAKEN_DOWN, ReportStatus.DISMISSED, ReportStatus.RESTORED):
         raise ValueError("Unsupported enforcement action.")
@@ -643,9 +679,12 @@ def _parse_decimal(raw: str | None) -> Decimal | None:
     if raw is None or raw == "":
         return None
     try:
-        return Decimal(str(raw))
+        value = Decimal(str(raw))
     except (InvalidOperation, TypeError, ValueError):
         return None
+    if not value.is_finite():
+        return None
+    return value
 
 
 _PUBLIC_LISTING_FILTERS = {
@@ -686,8 +725,9 @@ def validate_public_listing_filters(params) -> None:
         if raw not in (None, "") and _parse_int(raw) is None:
             raise ValueError(f"{key} must be an integer.")
     distance = params.get("max_distance_km")
+    parsed_distance = _parse_decimal(distance)
     if distance not in (None, "") and (
-        _parse_decimal(distance) is None or _parse_decimal(distance) < 0 or _parse_decimal(distance) > 100
+        parsed_distance is None or parsed_distance < 0 or parsed_distance > 100
     ):
         raise ValueError("max_distance_km must be between 0 and 100.")
 def filter_public_listings(qs: QuerySet[Listing], params) -> QuerySet[Listing]:
