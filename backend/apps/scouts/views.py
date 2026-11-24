@@ -5,6 +5,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
 from apps.core.throttles import BriefCreateThrottle
+from apps.listings.throttles import GuardianShareIPThrottle, GuardianSharePrefixThrottle
 from apps.scouts.models import ScoutBrief, ScoutStage, ViewingRecord
 from apps.scouts.permissions import IsScout, IsSeekerOrStudent
 from apps.scouts.serializers import (
@@ -147,6 +148,7 @@ class PublicBriefShareView(APIView):
 
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [GuardianShareIPThrottle, GuardianSharePrefixThrottle]
 
     def get(self, request, token):
         brief = get_active_brief_by_share_token(token)

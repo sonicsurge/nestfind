@@ -1,9 +1,11 @@
+import hashlib
+import hmac
 import secrets
 import uuid
 from datetime import timedelta
 
 from django.conf import settings
-from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.auth.hashers import check_password
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -82,12 +84,23 @@ def linked_listing_payload(must_haves, request=None) -> dict | None:
     return {"title": title, "cover_url": cover_url}
 
 
+def capability_digest(token: str) -> str:
+    """Keyed digest for a 256-bit random capability. Not an adaptive password hash."""
+    key = settings.SECRET_KEY.encode("utf-8")
+    digest = hmac.new(key, token.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"hmac-sha256${digest}"
+
+
+def _legacy_password_hash(stored: str) -> bool:
+    return bool(stored) and not stored.startswith("hmac-sha256$")
+
+
 def create_or_rotate_share(brief: ScoutBrief) -> ScoutBrief:
     """Issue a new unguessable share token (rotates any existing one)."""
     token = secrets.token_urlsafe(32)
     now = timezone.now()
     brief.share_token_prefix = token[:16]
-    brief.share_token_hash = make_password(token)
+    brief.share_token_hash = capability_digest(token)
     brief.share_created_at = now
     brief.share_expires_at = now + timedelta(days=SHARE_EXPIRY_DAYS)
     brief.save(
@@ -143,7 +156,16 @@ def get_active_brief_by_share_token(token: str) -> ScoutBrief | None:
         .filter(share_token_prefix=token[:16])
     )
     for brief in candidates:
-        if share_is_active(brief) and check_password(token, brief.share_token_hash):
+        if not share_is_active(brief):
+            continue
+        stored = brief.share_token_hash
+        if stored.startswith("hmac-sha256$"):
+            if hmac.compare_digest(stored, capability_digest(token)):
+                return brief
+            continue
+        if _legacy_password_hash(stored) and check_password(token, stored):
+            brief.share_token_hash = capability_digest(token)
+            brief.save(update_fields=["share_token_hash", "updated_at"])
             return brief
     return None
 
