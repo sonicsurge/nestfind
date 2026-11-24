@@ -20,4 +20,8 @@ declare module "@/lib/protected-history-policy.mjs" {
     navigate: string | null;
     reason: string;
   };
+  export function listingProjectionForSession<T extends { pin_precision?: string; lat?: string | null; lng?: string | null }>(
+    listing: T | null,
+    sessionConfirmed: boolean,
+  ): T | null;
 }

@@ -26,3 +26,12 @@ export function protectedRestoreAction({ type, persisted = false, role = "seeker
   }
   return { conceal: false, revalidate: false, clearSession: false, navigate: null, reason: "visible" };
 }
+
+/**
+ * Exact coordinates and other grant-only listing fields may be applied only
+ * after `/auth/me/` has succeeded. Otherwise keep the public projection.
+ */
+export function listingProjectionForSession(listing, sessionConfirmed) {
+  if (!listing || sessionConfirmed || listing.pin_precision !== "exact") return listing;
+  return { ...listing, lat: null, lng: null, pin_precision: "none" };
+}

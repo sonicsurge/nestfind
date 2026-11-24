@@ -13,13 +13,17 @@ import {
 } from "@/lib/browse";
 import {
   AUTH_CHANGE_EVENT,
+  fetchMe,
   getAccessToken,
   getStoredUser,
   logout,
   type AuthUser,
   type Role,
 } from "@/lib/auth";
-import { protectedRestoreAction } from "@/lib/protected-history-policy.mjs";
+import {
+  listingProjectionForSession,
+  protectedRestoreAction,
+} from "@/lib/protected-history-policy.mjs";
 import type { Listing } from "@/lib/listings";
 import { fetchListingContact, type ListingContact } from "@/lib/listings";
 
@@ -58,55 +62,72 @@ function ListingDetailPage() {
   const nextPath = listingNextPath(params.id, fromParam);
 
   useEffect(() => {
-    function concealContact() {
+    let seq = 0;
+    let cancelled = false;
+
+    function concealPrivileged() {
+      seq += 1;
       setContact(null);
       setSeekerGateUser(null);
+      setListing((current) => listingProjectionForSession(current, false));
     }
+
+    async function loadListing() {
+      const current = ++seq;
+      try {
+        const data = await fetchPublicListing(params.id);
+        let sessionConfirmed = false;
+        try {
+          await fetchMe();
+          sessionConfirmed = true;
+        } catch {
+          sessionConfirmed = false;
+        }
+        if (cancelled || current !== seq) return;
+        setListing(listingProjectionForSession(data, sessionConfirmed));
+        setError("");
+        if (!sessionConfirmed) {
+          setContact(null);
+          return;
+        }
+        try {
+          const disclosure = await fetchListingContact(params.id);
+          if (!cancelled && current === seq) setContact(disclosure);
+        } catch {
+          // Contact is an optional restricted projection; keep public browse usable.
+          if (!cancelled && current === seq) setContact(null);
+        }
+      } catch (err) {
+        if (cancelled || current !== seq) return;
+        setError(err instanceof Error ? err.message : "Could not load listing.");
+      }
+    }
+
     function onPageShow(event: PageTransitionEvent) {
       const action = protectedRestoreAction({ type: "pageshow", persisted: event.persisted });
-      if (action.conceal) concealContact();
+      if (!action.conceal) return;
+      concealPrivileged();
+      void loadListing();
     }
     function onPopState() {
-      if (protectedRestoreAction({ type: "popstate" }).conceal) concealContact();
+      if (!protectedRestoreAction({ type: "popstate" }).conceal) return;
+      concealPrivileged();
+      void loadListing();
     }
     function onAuthChange() {
-      if (!getStoredUser()) concealContact();
+      if (!getStoredUser()) concealPrivileged();
+      void loadListing();
     }
+
+    void loadListing();
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("popstate", onPopState);
     window.addEventListener(AUTH_CHANGE_EVENT, onAuthChange);
     return () => {
+      cancelled = true;
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener(AUTH_CHANGE_EVENT, onAuthChange);
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await fetchPublicListing(params.id);
-        if (!cancelled) {
-          setListing(data);
-          if (getAccessToken()) {
-            try {
-              const disclosure = await fetchListingContact(params.id);
-              if (!cancelled) setContact(disclosure);
-            } catch {
-              // Contact is an optional restricted projection; keep public browse usable.
-              if (!cancelled) setContact(null);
-            }
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Could not load listing.");
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
     };
   }, [params.id]);
 
