@@ -37,6 +37,8 @@ from apps.listings.serializers import (
     ReportSerializer,
 )
 from apps.listings.services import (
+    MODERATION_HOLD_MESSAGE,
+    ModerationHeldError,
     active_disclosure_grant,
     approve_listing,
     cancel_listing_edit,
@@ -430,6 +432,11 @@ class PosterListingCancelEditView(APIView):
             )
         try:
             listing = cancel_listing_edit(listing)
+        except ModerationHeldError:
+            return Response(
+                {"detail": MODERATION_HOLD_MESSAGE},
+                status=status.HTTP_409_CONFLICT,
+            )
         except ValueError as exc:
             return Response(
                 {"detail": str(exc)},

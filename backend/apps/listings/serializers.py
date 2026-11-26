@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.urls import reverse
 from rest_framework import serializers
+from rest_framework.exceptions import APIException
 
 from apps.accounts.models import Role, User
 from apps.core.media import MediaValidationError, normalize_public_image
@@ -21,6 +22,8 @@ from apps.listings.models import (
     ReportStatus,
 )
 from apps.listings.services import (
+    MODERATION_HOLD_MESSAGE,
+    ModerationHeldError,
     build_edit_snapshot,
     move_in_total,
     public_pin_payload,
@@ -30,6 +33,12 @@ from apps.listings.services import (
     revoke_listing_media,
 )
 from apps.universities.models import University
+
+
+class ModerationHoldConflict(APIException):
+    status_code = 409
+    default_detail = MODERATION_HOLD_MESSAGE
+    default_code = "moderation_hold"
 
 
 class PropertyTypeSerializer(serializers.ModelSerializer):
@@ -79,6 +88,7 @@ class ListingSerializer(serializers.ModelSerializer):
     move_in_total = serializers.SerializerMethodField()
     pin_precision = serializers.SerializerMethodField()
     can_cancel_edit = serializers.SerializerMethodField()
+    moderation_hold = serializers.SerializerMethodField()
     public_text_findings = serializers.SerializerMethodField()
 
     class Meta:
@@ -113,6 +123,7 @@ class ListingSerializer(serializers.ModelSerializer):
             "status",
             "rejection_reason",
             "can_cancel_edit",
+            "moderation_hold",
             "public_text_findings",
             "photos",
             "created_at",
@@ -129,7 +140,13 @@ class ListingSerializer(serializers.ModelSerializer):
             return "none"
         return "exact"
 
+    def get_moderation_hold(self, obj: Listing) -> bool:
+        # Boolean only: no staff identity, source, or internal reason text.
+        return obj.moderation_hold_at is not None
+
     def get_can_cancel_edit(self, obj: Listing) -> bool:
+        if obj.moderation_hold_at is not None:
+            return False
         return (
             obj.status == ListingStatus.DRAFT
             and bool(obj.edit_snapshot)
@@ -636,6 +653,8 @@ class ListingWriteSerializer(serializers.Serializer):
                     if next_status == ListingStatus.PUBLISHED:
                         try:
                             return restore_listing_publication(instance)
+                        except ModerationHeldError as exc:
+                            raise ModerationHoldConflict(MODERATION_HOLD_MESSAGE) from exc
                         except ValueError as exc:
                             raise serializers.ValidationError({"status": str(exc)}) from exc
                     instance.status = next_status

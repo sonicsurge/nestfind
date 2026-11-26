@@ -78,7 +78,11 @@ function ListingsBody() {
                 key={listing.id}
                 listing={listing}
                 href={`/dashboard/poster/listings/${listing.id}`}
-                statusText={statusLabel(listing.status)}
+                statusText={
+                  listing.moderation_hold
+                    ? "Under moderation review"
+                    : statusLabel(listing.status)
+                }
               />
             ))}
           </ul>

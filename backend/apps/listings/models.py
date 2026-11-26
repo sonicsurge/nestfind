@@ -76,6 +76,13 @@ class VerificationBadge(models.TextChoices):
     STUDENT_VERIFIED = "student_verified", "Student Verified"
 
 
+class ModerationHoldSource(models.TextChoices):
+    REPORT_TAKEDOWN = "report_takedown", "Report take-down"
+    VERIFICATION_REVOKED = "verification_revoked", "Verification revoked"
+    ELIGIBILITY_LOST = "eligibility_lost", "Student eligibility lost"
+    TRUST_RECONCILIATION = "trust_reconciliation", "Trust reconciliation"
+
+
 class Listing(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     poster = models.ForeignKey(
@@ -138,6 +145,13 @@ class Listing(models.Model):
     rejection_reason = models.TextField(blank=True)
     # Pre-edit snapshot when withdrawing published/archived → draft (Cancel edit).
     edit_snapshot = models.JSONField(null=True, blank=True)
+    # Moderation hold (PR-9.37, ADR-012/014): set by report take-down and
+    # verification/eligibility quarantine; only staff paths clear it. Reason and
+    # actor live in the immutable ListingModerationEvent, never on this row.
+    moderation_hold_at = models.DateTimeField(null=True, blank=True)
+    moderation_hold_source = models.CharField(
+        max_length=32, choices=ModerationHoldSource.choices, blank=True, default=""
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     published_at = models.DateTimeField(null=True, blank=True)
@@ -244,6 +258,8 @@ class ListingModerationAction(models.TextChoices):
     REJECTED = "rejected", "Rejected"
     VERIFICATION_REVOKED = "verification_revoked", "Verification revoked"
     STUDENT_ELIGIBILITY_LOST = "student_eligibility_lost", "Student eligibility lost"
+    HOLD_SET = "hold_set", "Moderation hold set"
+    HOLD_CLEARED = "hold_cleared", "Moderation hold cleared"
 
 
 class ListingModerationEvent(models.Model):

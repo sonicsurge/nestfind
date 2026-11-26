@@ -23,6 +23,7 @@ from apps.listings.models import (
     ListingPhoto,
     ListingStatus,
     ListingVisibility,
+    ModerationHoldSource,
     PropertyType,
     Report,
     ReportEnforcementEvent,
@@ -61,6 +62,56 @@ def assert_student_eligibility_for_publication(listing: Listing) -> None:
             "Student visibility requires a Student Verified poster or an active "
             "admin eligibility mark with a reason of at least 10 characters."
         )
+
+
+class ModerationHeldError(ValueError):
+    """Raised when a poster path tries to republish a moderation-held listing."""
+
+
+MODERATION_HOLD_MESSAGE = "This listing is under moderation review."
+
+
+def apply_moderation_hold(listing: Listing, *, reviewer, source: str, reason: str) -> None:
+    """
+    Set the hold and record an immutable event. Caller owns the transaction and
+    the row lock on the listing (PR-9.37, ADR-012/014).
+    """
+    listing.moderation_hold_at = timezone.now()
+    listing.moderation_hold_source = source
+    listing.save(
+        update_fields=["moderation_hold_at", "moderation_hold_source", "updated_at"]
+    )
+    ListingModerationEvent.objects.create(
+        listing=listing,
+        reviewer=reviewer,
+        action=ListingModerationAction.HOLD_SET,
+        checklist={},
+        finding_categories=[],
+        finding_fields=[],
+        content_fingerprint=public_text_fingerprint(listing),
+        override_reason=reason,
+    )
+
+
+def clear_moderation_hold(listing: Listing, *, reviewer, reason: str) -> None:
+    """Clear the hold (staff paths only) and record an immutable event."""
+    if listing.moderation_hold_at is None:
+        return
+    listing.moderation_hold_at = None
+    listing.moderation_hold_source = ""
+    listing.save(
+        update_fields=["moderation_hold_at", "moderation_hold_source", "updated_at"]
+    )
+    ListingModerationEvent.objects.create(
+        listing=listing,
+        reviewer=reviewer,
+        action=ListingModerationAction.HOLD_CLEARED,
+        checklist={},
+        finding_categories=[],
+        finding_fields=[],
+        content_fingerprint=public_text_fingerprint(listing),
+        override_reason=reason,
+    )
 
 
 def assert_listing_publication_allowed(listing: Listing) -> None:
@@ -113,6 +164,7 @@ def apply_student_eligibility_loss(
             return listing
 
         prior_visibility = listing.visibility
+        quarantined = False
         update_fields = [
             "visibility",
             "student_eligible_override",
@@ -130,6 +182,7 @@ def apply_student_eligibility_loss(
                 listing.status = ListingStatus.ARCHIVED
                 listing.rejection_reason = reason
                 update_fields.extend(["status", "rejection_reason"])
+                quarantined = True
             listing.visibility = ListingVisibility.GENERAL
         else:
             listing.visibility = ListingVisibility.GENERAL
@@ -146,6 +199,13 @@ def apply_student_eligibility_loss(
             content_fingerprint=public_text_fingerprint(listing),
             override_reason=reason,
         )
+        if quarantined:
+            apply_moderation_hold(
+                listing,
+                reviewer=reviewer,
+                source=ModerationHoldSource.ELIGIBILITY_LOST,
+                reason=reason,
+            )
     return listing
 
 
@@ -308,6 +368,8 @@ def cancel_listing_edit(listing: Listing) -> Listing:
         )
         if listing.status != ListingStatus.DRAFT:
             raise ValueError("Only draft listings can cancel an edit.")
+        if listing.moderation_hold_at is not None:
+            raise ModerationHeldError(MODERATION_HOLD_MESSAGE)
         snapshot = listing.edit_snapshot
         if not snapshot or not isinstance(snapshot, dict):
             raise ValueError("This listing has no cancelable edit session.")
@@ -520,6 +582,12 @@ def approve_listing(
             content_fingerprint=public_text_fingerprint(listing),
             override_reason=override_reason,
         )
+        # Staff re-approval is the only submit-path way to lift a hold.
+        clear_moderation_hold(
+            listing,
+            reviewer=reviewer,
+            reason=override_reason or "Cleared by staff re-approval.",
+        )
     return listing
 
 
@@ -546,11 +614,15 @@ def reject_listing(listing: Listing, *, reviewer, reason: str) -> Listing:
     return listing
 
 
-def restore_listing_publication(listing: Listing) -> Listing:
+def restore_listing_publication(
+    listing: Listing, *, clear_hold_by=None, clear_hold_reason: str = ""
+) -> Listing:
     """
     Sole locked path that republishes an archived listing and its media.
 
     Used by poster restore, report restore, and any Admin-facing restore action.
+    A moderation hold blocks it unless a staff caller passes ``clear_hold_by``,
+    which clears the hold in the same transaction (PR-9.37).
     """
     with transaction.atomic():
         User.objects.select_for_update().get(pk=listing.poster_id)
@@ -559,11 +631,17 @@ def restore_listing_publication(listing: Listing) -> Listing:
         )
         if listing.status != ListingStatus.ARCHIVED:
             raise ValueError("Only archived listings can be restored.")
+        if listing.moderation_hold_at is not None and clear_hold_by is None:
+            raise ModerationHeldError(MODERATION_HOLD_MESSAGE)
         assert_listing_publication_allowed(listing)
         listing.status = ListingStatus.PUBLISHED
         listing.rejection_reason = ""
         listing.save(update_fields=["status", "rejection_reason", "updated_at"])
         publish_listing_media(listing)
+        if clear_hold_by is not None:
+            clear_moderation_hold(
+                listing, reviewer=clear_hold_by, reason=clear_hold_reason
+            )
     return listing
 
 
@@ -617,20 +695,40 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
         if report.status != ReportStatus.OPEN and status != ReportStatus.RESTORED:
             raise ValueError("This report has already been resolved.")
         if status == ReportStatus.TAKEN_DOWN:
-            if listing.status != ListingStatus.PUBLISHED:
+            snapshot = listing.edit_snapshot if isinstance(listing.edit_snapshot, dict) else {}
+            withdrawn_published = (
+                listing.status == ListingStatus.DRAFT
+                and snapshot.get("from_status") == ListingStatus.PUBLISHED
+            )
+            if listing.status != ListingStatus.PUBLISHED and not withdrawn_published:
                 raise ValueError("Only a published listing can be taken down.")
             revoke_listing_media(listing)
-            listing.status = ListingStatus.ARCHIVED
-            listing.save(update_fields=["status", "updated_at"])
+            if not withdrawn_published:
+                # A withdrawn-to-draft listing keeps its draft status; the hold
+                # stops cancel-edit from republishing it unreviewed.
+                listing.status = ListingStatus.ARCHIVED
+                listing.save(update_fields=["status", "updated_at"])
+            apply_moderation_hold(
+                listing,
+                reviewer=reviewer,
+                source=ModerationHoldSource.REPORT_TAKEDOWN,
+                reason=reason,
+            )
         if status == ReportStatus.RESTORED:
             if report.status != ReportStatus.TAKEN_DOWN:
                 raise ValueError("Only a taken-down report can be restored.")
             # Shared publication primitive re-locks the listing and rechecks trust.
-            try:
-                listing = restore_listing_publication(listing)
-            except ValueError as exc:
-                # Keep the listing archived when verification/eligibility fails.
-                raise ValueError(str(exc)) from exc
+            if listing.status == ListingStatus.DRAFT and listing.moderation_hold_at:
+                # Withdrawn draft: lifting the hold lets the poster cancel-edit.
+                clear_moderation_hold(listing, reviewer=reviewer, reason=reason)
+            else:
+                try:
+                    listing = restore_listing_publication(
+                        listing, clear_hold_by=reviewer, clear_hold_reason=reason
+                    )
+                except ValueError as exc:
+                    # Keep the listing archived when verification/eligibility fails.
+                    raise ValueError(str(exc)) from exc
         report.status = status
         report.resolved_by = reviewer
         report.save(update_fields=["status", "resolved_by"])

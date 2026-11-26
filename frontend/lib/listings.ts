@@ -65,6 +65,7 @@ export type Listing = {
   status: ListingStatus;
   rejection_reason: string;
   can_cancel_edit?: boolean;
+  moderation_hold?: boolean;
   public_text_findings?: { field: string; category: string }[];
   photos: ListingPhoto[];
   created_at: string;
