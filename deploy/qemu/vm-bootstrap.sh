@@ -92,9 +92,15 @@ rm -f /etc/nginx/sites-enabled/default
 install -m 0644 "$repo_root/deploy/qemu/systemd/mailpit.service.template" /etc/systemd/system/mailpit.service
 install -m 0644 "$repo_root/deploy/qemu/systemd/nestfind-backend.service.template" /etc/systemd/system/nestfind-backend.service
 install -m 0644 "$repo_root/deploy/qemu/systemd/nestfind-frontend.service.template" /etc/systemd/system/nestfind-frontend.service
+for unit in nestfind-lifecycle nestfind-reservations; do
+  install -m 0644 "$repo_root/deploy/qemu/systemd/$unit.service.template" "/etc/systemd/system/$unit.service"
+  install -m 0644 "$repo_root/deploy/qemu/systemd/$unit.timer.template" "/etc/systemd/system/$unit.timer"
+done
 
 nginx -t
 systemctl daemon-reload
 systemctl enable --now postgresql redis-server nginx mailpit
 systemctl enable nestfind-backend nestfind-frontend
+# Timers start after a release and migrations exist (configure-rehearsal-env.sh).
+systemctl enable nestfind-lifecycle.timer nestfind-reservations.timer
 echo "Bootstrap complete. Install a verified release, then configure a tunnel URL."

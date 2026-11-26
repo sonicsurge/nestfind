@@ -29,6 +29,15 @@ and do not permit a second proxy to send these headers unless the design and
 2. Install locked backend dependencies, including Gunicorn, from
    `backend/requirements.lock`; build the frontend with its lockfile. Copy the
    systemd templates to `/etc/systemd/system/` without the `.template` suffix.
+   Also install and enable the scheduled jobs (PR-9.43): copy
+   `nestfind-lifecycle.{service,timer}.template` (hourly `run_data_lifecycle`)
+   and `nestfind-reservations.{service,timer}.template` (every 15 minutes
+   `reconcile_byte_reservations`) the same way, then
+   `systemctl enable --now nestfind-lifecycle.timer nestfind-reservations.timer`
+   and check `systemctl list-timers 'nestfind-*'`. Runs are oneshot, serialised
+   by `flock` (an overlapping run is skipped), and stderr alerts reach the
+   journal at error priority. Without them ID documents outlive the 90-day
+   retention limit and open byte reservations are never released.
 3. Create `/etc/nestfind/backend.env` and `/etc/nestfind/frontend.env` from
    `.env.production.example`, owned `root:nestfind` and mode `0640`. Keep all
    database, Redis, and mail credentials out of the repository and shell

@@ -90,6 +90,8 @@ if [[ "${NESTFIND_QEMU_DEMO_SEED:-}" == "1" ]]; then
 fi
 runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py collectstatic --noinput
 systemctl restart nestfind-backend nestfind-frontend
+# Scheduled jobs (PR-9.43): enable after migrations so the first run sees the schema.
+systemctl enable --now nestfind-lifecycle.timer nestfind-reservations.timer
 for service in nestfind-backend nestfind-frontend; do
   for _ in $(seq 1 30); do
     systemctl is-active --quiet "$service" && break

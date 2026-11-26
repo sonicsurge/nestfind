@@ -212,4 +212,29 @@ if grep -Fq 'fake-passphrase' "$askpass_output" "${askpass_output}.err"; then
   exit 1
 fi
 
+
+# PR-9.43 (FE-07): lifecycle and reservation jobs must be scheduled.
+for dir in deploy/systemd deploy/qemu/systemd; do
+  for job in lifecycle:run_data_lifecycle:hourly reservations:reconcile_byte_reservations:'*:0/15'; do
+    name="${job%%:*}"; rest="${job#*:}"; cmd="${rest%%:*}"; cal="${rest#*:}"
+    svc="$dir/nestfind-$name.service.template"; tmr="$dir/nestfind-$name.timer.template"
+    [[ -f "$svc" && -f "$tmr" ]] || { echo "missing $name unit templates in $dir" >&2; exit 1; }
+    grep -Fq "manage.py $cmd" "$svc"
+    grep -Fq 'Type=oneshot' "$svc"
+    grep -Fq 'User=nestfind' "$svc"
+    grep -Fq 'EnvironmentFile=/etc/nestfind/backend.env' "$svc"
+    grep -Fq 'flock -n' "$svc"
+    grep -Fq 'systemd-cat' "$svc"
+    grep -Fq 'NoNewPrivileges=true' "$svc"
+    grep -Fq 'ProtectSystem=strict' "$svc"
+    grep -Fq 'Persistent=true' "$tmr"
+    grep -Fxq "OnCalendar=$cal" "$tmr"
+  done
+done
+for script in deploy/qemu/vm-bootstrap.sh deploy/qemu/install-release.sh; do
+  for unit in lifecycle reservations; do
+    grep -Fq "nestfind-$unit" "$script"
+    grep -Fq ".timer.template" "$script"
+  done
+done
 printf '%s\n' 'QEMU safety helpers passed.'
