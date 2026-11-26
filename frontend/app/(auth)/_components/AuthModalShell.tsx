@@ -11,15 +11,10 @@ import {
 } from "react";
 
 import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
+import { safeNextPath } from "@/lib/safe-next-path.mjs";
 import { lockBodyScroll, unlockBodyScroll } from "@/lib/body-scroll-lock";
 
-/** Same-site path only; rejects protocol-relative and absolute URLs. */
-export function safeNextPath(next: string | null | undefined): string | null {
-  if (!next) return null;
-  if (!next.startsWith("/") || next.startsWith("//")) return null;
-  if (next.startsWith("/\\")) return null;
-  return next;
-}
+export { safeNextPath };
 
 export function withNextQuery(href: string, next: string | null): string {
   if (!next) return href;
