@@ -88,6 +88,33 @@ class PropertyTypeListView(APIView):
         return Response(PropertyTypeSerializer(qs, many=True).data)
 
 
+class AdminPropertyTypeCreateView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        name = request.data.get("name")
+        if not isinstance(name, str):
+            return Response(
+                {"detail": "Name is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        name = name.strip()
+        if not name or len(name) > 100:
+            return Response(
+                {"detail": "Name is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        property_type = PropertyType.objects.create(
+            name=name,
+            is_system=False,
+            created_by=request.user,
+        )
+        return Response(
+            PropertyTypeSerializer(property_type).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
 class PublicListingListView(APIView):
     permission_classes = [AllowAny]
 

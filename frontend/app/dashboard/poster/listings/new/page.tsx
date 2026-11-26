@@ -7,6 +7,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import { getStoredUser, type AuthUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
+import { useUtilityOptions } from "@/lib/content-hooks";
 import {
   createListing,
   fetchPropertyTypes,
@@ -30,8 +31,10 @@ function NewListingBody() {
   const [advance, setAdvance] = useState("");
   const [bedrooms, setBedrooms] = useState("0");
   const [furnished, setFurnished] = useState(false);
-  const [wifi, setWifi] = useState(false);
-  const [water, setWater] = useState(true);
+  const [utilityChecks, setUtilityChecks] = useState<Record<string, boolean>>({
+    water: true,
+  });
+  const utilityOptions = useUtilityOptions();
   const [location, setLocation] = useState("");
   const [caretakerName, setCaretakerName] = useState("");
   const [caretakerPhone, setCaretakerPhone] = useState("");
@@ -94,7 +97,9 @@ function NewListingBody() {
         advance_ksh: advanceVal,
         bedrooms: Number(bedrooms) || 0,
         is_furnished: furnished,
-        utilities: { wifi, water, electricity: true },
+        utilities: Object.fromEntries(
+          utilityOptions.map((item) => [item.key, utilityChecks[item.key] === true]),
+        ),
         location_text: location.trim(),
         caretaker_name: caretakerName.trim(),
         caretaker_phone: caretakerPhone.trim(),
@@ -227,23 +232,22 @@ function NewListingBody() {
           />
           Furnished
         </label>
-        <div className="flex gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={wifi}
-              onChange={(e) => setWifi(e.target.checked)}
-            />
-            Wifi
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={water}
-              onChange={(e) => setWater(e.target.checked)}
-            />
-            Water
-          </label>
+        <div className="flex flex-wrap gap-4 text-sm">
+          {utilityOptions.map((item) => (
+            <label key={item.key} className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={utilityChecks[item.key] === true}
+                onChange={(event) =>
+                  setUtilityChecks((current) => ({
+                    ...current,
+                    [item.key]: event.target.checked,
+                  }))
+                }
+              />
+              {item.label}
+            </label>
+          ))}
         </div>
         <label className="flex flex-col gap-1 text-sm">
           Location

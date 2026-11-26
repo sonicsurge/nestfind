@@ -12,8 +12,12 @@ import {
   useTransition,
 } from "react";
 
+import { CatalogAddDialog, type CatalogAddKind } from "@/app/(public)/_components/CatalogAddDialog";
+import { EditableText } from "@/app/(public)/_components/EditableText";
 import { ListingCard } from "@/app/(public)/_components/ListingCard";
 import { toUserFacingFetchError } from "@/lib/api";
+import { COPY } from "@/lib/content-defaults";
+import { useIsAdmin, useUtilityOptions } from "@/lib/content-hooks";
 import {
   searchListings,
   type BrowseFilters,
@@ -41,13 +45,6 @@ const BrowseMap = dynamic(
     ),
   },
 );
-
-const UTILITY_OPTIONS = [
-  { key: "wifi", label: "Wi‑Fi" },
-  { key: "water", label: "Water" },
-  { key: "power", label: "Power" },
-  { key: "garbage", label: "Garbage" },
-];
 
 const BADGE_OPTIONS = [
   { value: "", label: "Any badge" },
@@ -112,6 +109,10 @@ export function BrowseSearch({ mode, initial }: Props) {
   );
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const loadingMoreRef = useRef(false);
+  const [catalogReload, setCatalogReload] = useState(0);
+  const [addKind, setAddKind] = useState<CatalogAddKind | null>(null);
+  const isAdmin = useIsAdmin();
+  const utilityOptions = useUtilityOptions();
 
   const filterKey = useMemo(() => JSON.stringify({ ...initial, mode }), [initial, mode]);
 
@@ -141,7 +142,7 @@ export function BrowseSearch({ mode, initial }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [retryToken]);
+  }, [retryToken, catalogReload]);
 
   useEffect(() => {
     let cancelled = false;
@@ -263,21 +264,22 @@ export function BrowseSearch({ mode, initial }: Props) {
     return haversineKm(lat1, lng1, lat2, lng2);
   }
 
-  const title = mode === "student" ? "Student housing" : "General browse";
-  const subtitle =
-    mode === "student"
-      ? "Pick a university, then filter by distance and budget."
-      : "Search by location, then refine with budget and amenities.";
+  const titleKey = mode === "student" ? "browse.student_title" : "browse.general_title";
+  const titleFallback = mode === "student" ? COPY.studentPageTitle : COPY.generalTitle;
+  const subtitleKey =
+    mode === "student" ? "browse.student_subtitle" : "browse.general_subtitle";
+  const subtitleFallback =
+    mode === "student" ? COPY.studentPageSubtitle : COPY.generalSubtitle;
 
   const reachedEnd = hasLoaded && listings.length > 0 && listings.length >= totalCount;
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
       <h1 className="font-[family-name:var(--font-display)] text-3xl tracking-tight text-[var(--foreground)] sm:text-4xl">
-        {title}
+        <EditableText copyKey={titleKey} fallback={titleFallback} />
       </h1>
       <p className="mt-2 max-w-2xl font-[family-name:var(--font-sans)] text-[var(--muted)]">
-        {subtitle}
+        <EditableText copyKey={subtitleKey} fallback={subtitleFallback} />
       </p>
 
       <form
@@ -291,6 +293,12 @@ export function BrowseSearch({ mode, initial }: Props) {
               <select
                 name="university_id"
                 defaultValue={initial.university_id ?? ""}
+                onChange={(event) => {
+                  if (event.target.value === "__add__") {
+                    event.target.value = initial.university_id ?? "";
+                    setAddKind("university");
+                  }
+                }}
                 className="rounded border border-[color-mix(in_srgb,var(--accent)_25%,transparent)] bg-white/60 px-3 py-2"
               >
                 <option value="">Any university</option>
@@ -299,6 +307,7 @@ export function BrowseSearch({ mode, initial }: Props) {
                     {u.name}
                   </option>
                 ))}
+                {isAdmin ? <option value="__add__">Add…</option> : null}
               </select>
             </label>
             <label className="flex flex-col gap-1 text-sm">
@@ -351,6 +360,12 @@ export function BrowseSearch({ mode, initial }: Props) {
           <select
             name="property_type"
             defaultValue={initial.property_type ?? ""}
+            onChange={(event) => {
+              if (event.target.value === "__add__") {
+                event.target.value = initial.property_type ?? "";
+                setAddKind("property");
+              }
+            }}
             className="rounded border border-[color-mix(in_srgb,var(--accent)_25%,transparent)] bg-white/60 px-3 py-2"
           >
             <option value="">Any type</option>
@@ -359,6 +374,7 @@ export function BrowseSearch({ mode, initial }: Props) {
                 {t.name}
               </option>
             ))}
+            {isAdmin ? <option value="__add__">Add…</option> : null}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm">
@@ -400,8 +416,8 @@ export function BrowseSearch({ mode, initial }: Props) {
 
         <fieldset className="sm:col-span-2 lg:col-span-3">
           <legend className="mb-2 text-sm text-[var(--muted)]">Utilities</legend>
-          <div className="flex flex-wrap gap-3 text-sm">
-            {UTILITY_OPTIONS.map((opt) => (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            {utilityOptions.map((opt) => (
               <label key={opt.key} className="inline-flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -417,6 +433,18 @@ export function BrowseSearch({ mode, initial }: Props) {
                 {opt.label}
               </label>
             ))}
+            {isAdmin ? (
+              <button
+                type="button"
+                aria-label="Add utility"
+                onClick={() => setAddKind("utility")}
+                className="inline-flex h-7 w-7 items-center justify-center rounded border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] text-[var(--accent)]"
+              >
+                <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
+            ) : null}
           </div>
         </fieldset>
 
@@ -430,6 +458,15 @@ export function BrowseSearch({ mode, initial }: Props) {
           </button>
         </div>
       </form>
+      <CatalogAddDialog
+        key={addKind ?? "closed"}
+        kind={addKind}
+        onClose={() => setAddKind(null)}
+        onSaved={() => {
+          setAddKind(null);
+          setCatalogReload((value) => value + 1);
+        }}
+      />
 
       {error ? (
         <div className="mt-6 flex flex-wrap items-center gap-3 font-[family-name:var(--font-sans)]">

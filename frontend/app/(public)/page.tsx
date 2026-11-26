@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { EditableText } from "@/app/(public)/_components/EditableText";
 import { ForPostersCta } from "@/app/(public)/_components/ForPostersCta";
 import { OpenLoginOnHome } from "@/app/(public)/_components/OpenLoginOnHome";
+import { COPY } from "@/lib/content-defaults";
 
 export const metadata: Metadata = {
   title: "Student housing and homes in Nairobi and Kiambu | Nestfind",
@@ -114,11 +116,16 @@ export default function LandingPage() {
         </div>
 
         <h1 className="mt-8 max-w-2xl font-[family-name:var(--font-display)] text-4xl tracking-tight text-[var(--foreground)] sm:text-5xl">
-          Find a home near campus, or anywhere in town.
+          <EditableText
+            copyKey="landing.headline"
+            fallback={COPY.landingHeadline}
+          />
         </h1>
         <p className="mt-4 max-w-xl font-[family-name:var(--font-sans)] text-base text-[var(--muted)] sm:text-lg">
-          Browse rooms and houses from verified posters. Students start from
-          their university. Everyone else starts from the area.
+          <EditableText
+            copyKey="landing.subtitle"
+            fallback={COPY.landingSubtitle}
+          />
         </p>
 
         <div className="mt-10 grid w-full grid-cols-1 gap-4 text-left sm:grid-cols-2">
@@ -130,11 +137,16 @@ export default function LandingPage() {
               <GraduationCapIcon />
             </span>
             <h2 className="mt-4 font-[family-name:var(--font-sans)] text-lg font-semibold text-[var(--foreground)]">
-              I&apos;m a student
+              <EditableText
+                copyKey="landing.student_title"
+                fallback={COPY.studentTitle}
+              />
             </h2>
             <p className="mt-2 flex-1 font-[family-name:var(--font-sans)] text-sm leading-relaxed text-[var(--muted)]">
-              Hostels, bedsitters, and rooms near your university, from verified
-              posters.
+              <EditableText
+                copyKey="landing.student_body"
+                fallback={COPY.studentBody}
+              />
             </p>
             <span className="mt-4 inline-flex items-center gap-1 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]">
               Find student housing
@@ -155,11 +167,13 @@ export default function LandingPage() {
               <PersonIcon />
             </span>
             <h2 className="mt-4 font-[family-name:var(--font-sans)] text-lg font-semibold text-[var(--foreground)]">
-              I&apos;m looking for a home
+              <EditableText
+                copyKey="landing.home_title"
+                fallback={COPY.homeTitle}
+              />
             </h2>
             <p className="mt-2 flex-1 font-[family-name:var(--font-sans)] text-sm leading-relaxed text-[var(--muted)]">
-              Houses and rooms across Nairobi and Kiambu, filtered to your
-              budget.
+              <EditableText copyKey="landing.home_body" fallback={COPY.homeBody} />
             </p>
             <span className="mt-4 inline-flex items-center gap-1 font-[family-name:var(--font-sans)] text-sm text-[var(--accent)]">
               Start your search
@@ -175,7 +189,10 @@ export default function LandingPage() {
 
         <p className="mt-8 flex items-center justify-center gap-2 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
           <ShieldIcon />
-          Every listing comes from a verified poster.
+          <EditableText
+            copyKey="landing.verified_line"
+            fallback={COPY.verifiedLine}
+          />
         </p>
       </div>
     </main>
