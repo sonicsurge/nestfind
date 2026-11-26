@@ -262,11 +262,119 @@ def _queue_field(
         )
 
 
+RETAINED_EVIDENCE_DAYS = 365 * 2  # ADR-017: same two-year audit retention.
+
+
+def _retain_evidence_pseudonymised(user, digest: str) -> None:
+    """ADR-017: keep reports, moderation, viewing and finance evidence.
+
+    Rows other people or staff depend on stay, tied to the tombstone digest.
+    Only the erased user's own free text, contact data and media are removed.
+    """
+    from apps.listings.models import Listing, ListingPhoto, ListingStatus, Report
+    from apps.scouts.models import ChatThread, ScoutBrief
+
+    for listing in Listing.objects.select_for_update().filter(poster=user):
+        # Per-instance deletes fire the lifecycle signals that queue blob removal.
+        for photo in ListingPhoto.objects.filter(listing=listing):
+            photo.delete()
+    Listing.objects.filter(poster=user).update(
+        poster_tombstone_digest=digest,
+        status=ListingStatus.ARCHIVED,
+        title="",
+        description="",
+        location_text="",
+        lat=None,
+        lng=None,
+        caretaker_name="",
+        caretaker_phone="",
+        utilities={},
+        edit_snapshot=None,
+        viewing_scheduled_at=None,
+    )
+    Report.objects.filter(reporter=user).update(
+        reporter=None, reporter_tombstone_digest=digest, details=""
+    )
+    # Chat is client/scout conversation, not evidence: remove it (and attachments).
+    ChatThread.objects.filter(brief__client=user).delete()
+    ScoutBrief.objects.filter(client=user).update(
+        client_tombstone_digest=digest,
+        preferred_areas="",
+        must_haves={},
+        move_in_date=None,
+        guardian_safe_note="",
+        share_token_prefix="",
+        share_token_hash="",
+        share_created_at=None,
+        share_expires_at=None,
+    )
+
+
+def record_blocked_erasure(user) -> None:
+    """Staff queue item for an erasure that could not complete (409 path)."""
+    AccountErasureRequest.objects.get_or_create(
+        user_id=user.pk, outcome="blocked", completed_at=None
+    )
+
+
+def expire_retained_evidence(*, now=None) -> int:
+    """Purge ADR-017 retained evidence two years after the subject's erasure."""
+    from apps.listings.models import (
+        Listing,
+        ListingModerationEvent,
+        Report,
+        ReportEnforcementEvent,
+    )
+    from apps.scouts.models import (
+        ScoutAuditEvent,
+        ScoutBrief,
+        ScoutStageLog,
+        ViewingRecord,
+    )
+
+    now = now or timezone.now()
+    digests = list(
+        ErasureTombstone.objects.filter(
+            completed_at__lt=now - timedelta(days=RETAINED_EVIDENCE_DAYS)
+        ).values_list("subject_digest", flat=True)
+    )
+    if not digests:
+        return 0
+    purged = 0
+    with transaction.atomic():
+        # Querysets bypass the immutable model-level delete() on purpose: this
+        # privileged job is the only expiry path for retained evidence.
+        briefs = ScoutBrief.objects.filter(client_tombstone_digest__in=digests)
+        brief_ids = list(briefs.values_list("pk", flat=True))
+        purged += ScoutAuditEvent.objects.filter(brief_id__in=brief_ids).delete()[0]
+        purged += ViewingRecord.objects.filter(brief_id__in=brief_ids).delete()[0]
+        purged += ScoutStageLog.objects.filter(brief_id__in=brief_ids).delete()[0]
+        purged += ScoutBrief.objects.filter(pk__in=brief_ids).delete()[0]
+        reports = Report.objects.filter(
+            reporter_tombstone_digest__in=digests
+        ) | Report.objects.filter(listing__poster_tombstone_digest__in=digests)
+        report_ids = list(reports.values_list("pk", flat=True))
+        purged += ReportEnforcementEvent.objects.filter(
+            report_id__in=report_ids
+        ).delete()[0]
+        purged += Report.objects.filter(pk__in=report_ids).delete()[0]
+        # A shell still referenced by another client's viewing stays until that
+        # brief's own retention ends.
+        shells = Listing.objects.filter(
+            poster_tombstone_digest__in=digests, viewingrecord__isnull=True
+        )
+        shell_ids = list(shells.values_list("pk", flat=True))
+        purged += ListingModerationEvent.objects.filter(
+            listing_id__in=shell_ids
+        ).delete()[0]
+        purged += Listing.objects.filter(pk__in=shell_ids).delete()[0]
+    return purged
+
+
 def erase_account(user) -> AccountErasureRequest:
     """Irreversibly de-identify an authenticated account and remove owned content."""
     from apps.accounts.models import Role, User
-    from apps.listings.models import Listing
-    from apps.scouts.models import ChatMessage, ScoutBrief
+    from apps.scouts.models import ChatMessage
     from apps.verification.models import VerificationApplication
 
     with transaction.atomic():
@@ -304,9 +412,7 @@ def erase_account(user) -> AccountErasureRequest:
                     "updated_at",
                 ]
             )
-        # Cascades invoke lifecycle signals for photos and chat attachments.
-        Listing.objects.filter(poster=user).delete()
-        ScoutBrief.objects.filter(client=user).delete()
+        _retain_evidence_pseudonymised(user, digest)
         ChatMessage.objects.filter(quote_from=user.email).update(
             quote_body="", quote_from=""
         )

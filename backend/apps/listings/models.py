@@ -87,9 +87,12 @@ class Listing(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     poster = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="listings",
     )
+    # ADR-017: set when the poster erased their account; the row stays as a
+    # non-public shell that reports, moderation events and viewings reference.
+    poster_tombstone_digest = models.CharField(max_length=64, blank=True, default="")
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     property_type = models.ForeignKey(
@@ -267,7 +270,7 @@ class ListingModerationEvent(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     listing = models.ForeignKey(
-        Listing, on_delete=models.CASCADE, related_name="moderation_events"
+        Listing, on_delete=models.PROTECT, related_name="moderation_events"
     )
     reviewer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -349,14 +352,18 @@ class Report(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     listing = models.ForeignKey(
         Listing,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="reports",
     )
+    # ADR-017: a reporter's erasure detaches them but keeps the report.
     reporter = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="listing_reports",
     )
+    reporter_tombstone_digest = models.CharField(max_length=64, blank=True, default="")
     reason = models.CharField(max_length=32, choices=ReportReason.choices)
     details = models.TextField(blank=True)
     status = models.CharField(

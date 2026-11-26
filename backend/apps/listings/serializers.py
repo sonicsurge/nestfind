@@ -359,9 +359,10 @@ class ReportCreateSerializer(serializers.Serializer):
 
 class ReportSerializer(serializers.ModelSerializer):
     listing_id = serializers.UUIDField(read_only=True)
-    listing_title = serializers.CharField(source="listing.title", read_only=True)
-    reporter_id = serializers.UUIDField(read_only=True)
-    reporter_email = serializers.EmailField(source="reporter.email", read_only=True)
+    listing_title = serializers.SerializerMethodField()
+    reporter_id = serializers.SerializerMethodField()
+    reporter_email = serializers.SerializerMethodField()
+    subject_erased = serializers.SerializerMethodField()
     resolved_by_id = serializers.UUIDField(allow_null=True, read_only=True)
     prior_enforcement = serializers.SerializerMethodField()
 
@@ -373,6 +374,7 @@ class ReportSerializer(serializers.ModelSerializer):
             "listing_title",
             "reporter_id",
             "reporter_email",
+            "subject_erased",
             "reason",
             "details",
             "status",
@@ -381,6 +383,19 @@ class ReportSerializer(serializers.ModelSerializer):
             "prior_enforcement",
         )
         read_only_fields = fields
+
+    def get_listing_title(self, obj):
+        return "Subject erased" if obj.listing.poster_tombstone_digest else obj.listing.title
+
+    def get_reporter_id(self, obj):
+        return str(obj.reporter_id) if obj.reporter_id else None
+
+    def get_reporter_email(self, obj):
+        # ADR-017: an erased reporter is shown as a tombstone label only.
+        return obj.reporter.email if obj.reporter_id else "Reporter erased"
+
+    def get_subject_erased(self, obj):
+        return bool(obj.listing.poster_tombstone_digest)
 
     def get_prior_enforcement(self, obj):
         """Moderator context only: no reporter or report-detail disclosure."""

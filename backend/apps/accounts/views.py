@@ -1,8 +1,8 @@
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
-from django.db import transaction
-from django.db.models import F
+from django.db import IntegrityError, transaction
+from django.db.models import F, ProtectedError
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -115,12 +115,14 @@ class ErasureView(APIView):
     def post(self, request):
         serializer = ErasureSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        from apps.lifecycle.services import erase_account
+        from apps.lifecycle.services import erase_account, record_blocked_erasure
 
         try:
             erase_account(request.user)
-        except PermissionError:
-            # Do not reveal the nature or timing of a legal hold to an end user.
+        except (PermissionError, ProtectedError, IntegrityError):
+            # Do not reveal the nature or timing of a legal hold or integrity
+            # conflict to an end user (ADR-017: never a 500). Staff get a queue row.
+            record_blocked_erasure(request.user)
             return Response(
                 {"detail": "This request cannot be completed."},
                 status=status.HTTP_409_CONFLICT,

@@ -42,8 +42,9 @@ export type ListingReport = {
   id: string;
   listing_id: string;
   listing_title?: string;
-  reporter_id: string;
+  reporter_id: string | null;
   reporter_email?: string;
+  subject_erased?: boolean;
   reason: ReportReason;
   details: string;
   status: ReportStatus;

@@ -701,6 +701,12 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
         report = Report.objects.select_for_update().get(pk=report.pk)
         if report.status != ReportStatus.OPEN and status != ReportStatus.RESTORED:
             raise ValueError("This report has already been resolved.")
+        if listing.poster_tombstone_digest and status in (
+            ReportStatus.TAKEN_DOWN,
+            ReportStatus.RESTORED,
+        ):
+            # ADR-017: an erased poster's shell is never public again.
+            raise ValueError("The listing subject has erased their account.")
         if status == ReportStatus.TAKEN_DOWN:
             snapshot = listing.edit_snapshot if isinstance(listing.edit_snapshot, dict) else {}
             withdrawn_published = (
