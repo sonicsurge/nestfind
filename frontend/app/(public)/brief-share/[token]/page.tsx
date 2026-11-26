@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { EditableText } from "@/app/(public)/_components/EditableText";
 import { LinkedListingBlock } from "@/app/dashboard/_components/ScoutUi";
+import { COPY } from "@/lib/content-defaults";
 import {
-  PROMISE_BANNER,
   SCOUT_STAGES,
   fetchPublicBriefShare,
   type PublicBriefShare,
@@ -97,7 +98,10 @@ export default function PublicBriefSharePage() {
         role="status"
         className="mt-6 border-l-4 border-[var(--accent)] bg-[var(--accent)]/8 px-4 py-3 text-sm"
       >
-        {PROMISE_BANNER}
+        <EditableText
+          copyKey="shared.promise_banner"
+          fallback={COPY.promiseBanner}
+        />
       </p>
 
       <section className="mt-8">

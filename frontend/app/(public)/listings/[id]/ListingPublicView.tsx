@@ -2,16 +2,11 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 
+import { EditableText } from "@/app/(public)/_components/EditableText";
 import { ListingPhotoGallery } from "@/app/(public)/listings/[id]/ListingPhotoGallery";
-import { SELF_SERVE_PROMISE } from "@/lib/browse";
+import { COPY } from "@/lib/content-defaults";
+import { useUtilityOptions } from "@/lib/content-hooks";
 import type { Listing, ListingContact } from "@/lib/listings";
-
-const UTILITY_LABELS: Record<string, string> = {
-  wifi: "Wi‑Fi",
-  water: "Water",
-  power: "Power",
-  garbage: "Garbage",
-};
 
 const DESCRIPTION_PREVIEW = 320;
 
@@ -32,10 +27,11 @@ function bedsLabel(bedrooms: number): string {
 
 function utilityPills(
   utilities: Record<string, boolean> | undefined,
+  labels: Record<string, string>,
 ): string[] {
   if (!utilities) return [];
   const pills: string[] = [];
-  for (const [key, label] of Object.entries(UTILITY_LABELS)) {
+  for (const [key, label] of Object.entries(labels)) {
     if (utilities[key] === true) pills.push(label);
   }
   return pills;
@@ -110,7 +106,10 @@ function CostPanel({
           </div>
 
           <p className="mt-5 text-sm leading-relaxed text-[var(--muted)]">
-            {SELF_SERVE_PROMISE}
+            <EditableText
+              copyKey="shared.self_serve_promise"
+              fallback={COPY.selfServePromise}
+            />
           </p>
           {reportMsg ? (
             <p className="mt-3 text-sm text-[var(--accent)]">{reportMsg}</p>
@@ -149,10 +148,15 @@ export function ListingPublicView({
 }: ListingPublicViewProps) {
   const [descExpanded, setDescExpanded] = useState(false);
   const isPublic = variant === "public";
+  const utilityOptions = useUtilityOptions();
+  const utilityLabels = useMemo(
+    () => Object.fromEntries(utilityOptions.map((item) => [item.key, item.label])),
+    [utilityOptions],
+  );
 
   const pills = useMemo(
-    () => utilityPills(listing.utilities),
-    [listing.utilities],
+    () => utilityPills(listing.utilities, utilityLabels),
+    [listing.utilities, utilityLabels],
   );
 
   const badge = badgeLabel(listing.verification_badge);

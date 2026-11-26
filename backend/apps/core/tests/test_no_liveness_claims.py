@@ -14,12 +14,20 @@ FORBIDDEN_PATTERNS = (
 )
 
 PATHS = (
-    "frontend/app/(public)/privacy/page.tsx",
-    "frontend/app/(public)/verification-disclaimer/page.tsx",
+    "frontend/lib/content-defaults.ts",
+    "backend/apps/content/defaults.py",
     "frontend/app/dashboard/poster/verification/page.tsx",
     "frontend/app/dashboard/admin/verification/[id]/page.tsx",
     "docs/security/data-flow-inventory.md",
 )
+
+# Surfaces that discuss verification must still deny liveness / live capture.
+MUST_DENY_LIVENESS = {
+    "frontend/lib/content-defaults.ts",
+    "backend/apps/content/defaults.py",
+    "frontend/app/dashboard/poster/verification/page.tsx",
+    "frontend/app/dashboard/admin/verification/[id]/page.tsx",
+}
 
 
 def test_product_copy_does_not_claim_liveness():
@@ -29,6 +37,5 @@ def test_product_copy_does_not_claim_liveness():
         text = (REPO_ROOT / rel).read_text(encoding="utf-8").lower()
         for pattern in FORBIDDEN_PATTERNS:
             assert not re.search(pattern, text), f"{rel} matches {pattern!r}"
-        # Positive: pages that discuss verification must deny liveness.
-        if "verification" in rel or rel.endswith("privacy/page.tsx"):
+        if rel in MUST_DENY_LIVENESS:
             assert "liveness" in text or "live-capture" in text or "live capture" in text

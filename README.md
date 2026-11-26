@@ -39,7 +39,7 @@ Demo accounts from seed:
 - Scout: `demo.scout@nestfind.local` / `DemoScout123!`
 - Seeker: `demo.seeker@nestfind.local` / `DemoSeeker123!` (sample brief in scouting)
 - Student: `demo.student@nestfind.local` / `DemoStudent123!` (unassigned brief)
-- Admin: `demo.admin@nestfind.local` / `DemoAdmin123!` (staff; Next.js `/dashboard/admin` incl. **Poster verification**, Django `/admin/` backup; ~30 pending listings)
+- Admin: `demo.admin@nestfind.local` / `DemoAdmin123!` (Django superuser / staff; Next.js `/dashboard/admin` incl. **Poster verification**, Django Admin at `/admin/` as backup; ~30 pending listings)
 
 The public seed includes **[Seed] Six-photo 2BR house in Kilimani**, a synthetic
 six-image gallery fixture for testing listing-detail image layouts.
@@ -50,6 +50,7 @@ six-image gallery fixture for testing listing-detail image layouts.
 - Browse (general): [http://localhost:3000/browse/general](http://localhost:3000/browse/general)
 - Register: [http://localhost:3000/register](http://localhost:3000/register)
 - Login: [http://localhost:3000/login](http://localhost:3000/login)
+- Django Admin: [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/) — `demo.admin@nestfind.local` / `DemoAdmin123!`
 
 The browser talks to the Next.js app only. App Router handlers under `/api` and `/media` proxy to Django (`NEXT_PUBLIC_API_URL`, default `http://127.0.0.1:8000`). The launcher keeps Django running while you use browse.
 

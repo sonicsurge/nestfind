@@ -718,7 +718,9 @@ def validate_public_listing_filters(params) -> None:
         except (TypeError, ValueError) as exc:
             raise ValueError("university_id must be a UUID.") from exc
     utilities = params.getlist("utilities") if hasattr(params, "getlist") else []
-    if len(utilities) > 5 or any(not re.fullmatch(r"[a-z_]{1,40}", value or "") for value in utilities):
+    if len(utilities) > 20 or any(
+        not re.fullmatch(r"[a-z_]{1,40}", value or "") for value in utilities
+    ):
         raise ValueError("Invalid utilities filter.")
     for key in ("budget_min", "budget_max", "bedrooms", "page", "page_size"):
         raw = params.get(key)

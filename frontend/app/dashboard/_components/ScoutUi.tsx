@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { EditableText } from "@/app/(public)/_components/EditableText";
 import {
   PROMISE_BANNER,
   SCOUT_PROMISE_BANNER,
@@ -20,13 +21,19 @@ export function PromiseBanner({
   audience?: "client" | "scout";
   className?: string;
 }) {
-  const copy = audience === "scout" ? SCOUT_PROMISE_BANNER : PROMISE_BANNER;
   return (
     <p
       role="status"
       className={`${className} border-l-4 border-[var(--accent)] bg-[var(--accent)]/8 px-3 py-2 font-[family-name:var(--font-sans)] text-sm text-[var(--foreground)]`}
     >
-      {copy}
+      <EditableText
+        copyKey={
+          audience === "scout"
+            ? "shared.scout_promise_banner"
+            : "shared.promise_banner"
+        }
+        fallback={audience === "scout" ? SCOUT_PROMISE_BANNER : PROMISE_BANNER}
+      />
     </p>
   );
 }
