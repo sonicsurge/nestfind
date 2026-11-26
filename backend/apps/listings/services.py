@@ -625,10 +625,14 @@ def restore_listing_publication(
     which clears the hold in the same transaction (PR-9.37).
     """
     with transaction.atomic():
-        User.objects.select_for_update().get(pk=listing.poster_id)
-        listing = Listing.objects.select_for_update().select_related("poster").get(
-            pk=listing.pk
+        # Lock order (PR-9.37): Listing, then poster User, then Report rows.
+        # ``of=("self",)`` keeps the join from taking the User lock early.
+        listing = (
+            Listing.objects.select_for_update(of=("self",))
+            .select_related("poster")
+            .get(pk=listing.pk)
         )
+        User.objects.select_for_update().get(pk=listing.poster_id)
         if listing.status != ListingStatus.ARCHIVED:
             raise ValueError("Only archived listings can be restored.")
         if listing.moderation_hold_at is not None and clear_hold_by is None:
@@ -688,10 +692,13 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
     if len(reason) < 10:
         raise ValueError("An enforcement reason of at least 10 characters is required.")
     with transaction.atomic():
-        report = Report.objects.select_for_update().select_related("listing").get(pk=report.pk)
-        # Reports against the same listing must serialize so a take-down and a
-        # restore cannot publish/revoke media out of order.
-        listing = Listing.objects.select_for_update().get(pk=report.listing_id)
+        # Lock order (PR-9.37): Listing first, then Report, matching
+        # restore_listing_publication (Listing, poster User). Reports against the
+        # same listing serialize on the Listing row, so a take-down and a restore
+        # cannot publish/revoke media out of order or deadlock.
+        listing_id = Report.objects.values_list("listing_id", flat=True).get(pk=report.pk)
+        listing = Listing.objects.select_for_update().get(pk=listing_id)
+        report = Report.objects.select_for_update().get(pk=report.pk)
         if report.status != ReportStatus.OPEN and status != ReportStatus.RESTORED:
             raise ValueError("This report has already been resolved.")
         if status == ReportStatus.TAKEN_DOWN:
