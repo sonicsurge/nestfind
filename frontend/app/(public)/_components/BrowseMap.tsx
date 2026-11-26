@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Map as LeafletMap, Marker } from "leaflet";
 
@@ -10,6 +11,12 @@ const KENYA_BOUNDS: [[number, number], [number, number]] = [
   [-4.8, 33.9],
   [5.0, 42.0],
 ];
+
+/**
+ * Closest default camera. A tight pin cluster must stay a neighbourhood view
+ * so the group is visible, not a street-level zoom.
+ */
+const CLUSTER_MAX_ZOOM = 12;
 
 export type BrowseMapPin = {
   id: string;
@@ -22,10 +29,40 @@ type Props = {
   listings: Listing[];
   activeListingId: string | null;
   onActiveChange: (listingId: string | null) => void;
+  /** Browse origin for listing links (`?from=`). */
+  browseFrom?: "student" | "general";
+  /**
+   * Changes when filters change. The camera fits pins only when this changes,
+   * not when infinite scroll appends more listings.
+   */
+  fitKey?: string;
   className?: string;
   /** Bump when the panel becomes visible (e.g. mobile Map tab) so Leaflet recalculates size. */
   layoutKey?: string | number;
 };
+
+function fitMapToPins(
+  map: LeafletMap,
+  L: typeof import("leaflet"),
+  pins: BrowseMapPin[],
+) {
+  if (pins.length === 0) {
+    map.fitBounds(KENYA_BOUNDS, { padding: [12, 12] });
+    return;
+  }
+  if (pins.length === 1) {
+    map.setView([pins[0].lat, pins[0].lng], CLUSTER_MAX_ZOOM);
+    return;
+  }
+  const bounds = L.latLngBounds(
+    pins.map((pin) => [pin.lat, pin.lng] as [number, number]),
+  );
+  // pad() adds geographic margin around the cluster before the zoom cap.
+  map.fitBounds(bounds.pad(0.45), {
+    padding: [28, 28],
+    maxZoom: CLUSTER_MAX_ZOOM,
+  });
+}
 
 export function listingsToPins(listings: Listing[]): BrowseMapPin[] {
   const pins: BrowseMapPin[] = [];
@@ -76,17 +113,26 @@ export function BrowseMap({
   listings,
   activeListingId,
   onActiveChange,
+  browseFrom,
+  fitKey,
   className,
   layoutKey,
 }: Props) {
+  const router = useRouter();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const markersRef = useRef<Map<string, Marker>>(new Map());
   const onActiveChangeRef = useRef(onActiveChange);
   onActiveChangeRef.current = onActiveChange;
+  const browseFromRef = useRef(browseFrom);
+  browseFromRef.current = browseFrom;
+  const routerRef = useRef(router);
+  routerRef.current = router;
   const [mapReady, setMapReady] = useState(false);
 
   const pins = useMemo(() => listingsToPins(listings), [listings]);
+  const pinsRef = useRef(pins);
+  pinsRef.current = pins;
   const pinKey = useMemo(
     () => pins.map((p) => `${p.id}:${p.lat}:${p.lng}:${p.rentLabel}`).join("|"),
     [pins],
@@ -109,7 +155,6 @@ export function BrowseMap({
         maxZoom: 18,
       }).addTo(map);
       mapRef.current = map;
-      map.fitBounds(KENYA_BOUNDS, { padding: [12, 12] });
       requestAnimationFrame(() => {
         map.invalidateSize();
         if (!cancelled) setMapReady(true);
@@ -149,14 +194,15 @@ export function BrowseMap({
         marker.on("mouseout", () => onActiveChangeRef.current(null));
         marker.on("click", () => {
           onActiveChangeRef.current(pin.id);
-          const el = document.querySelector(`[data-listing-id="${pin.id}"]`);
-          el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          const from = browseFromRef.current;
+          const path = from
+            ? `/listings/${pin.id}?from=${from}`
+            : `/listings/${pin.id}`;
+          routerRef.current.push(path);
         });
         markersRef.current.set(pin.id, marker);
       }
 
-      // Always open on Kenya; do not re-zoom to pin clusters on each page load.
-      map.fitBounds(KENYA_BOUNDS, { padding: [12, 12] });
       requestAnimationFrame(() => map.invalidateSize());
     }
 
@@ -165,6 +211,26 @@ export function BrowseMap({
       cancelled = true;
     };
   }, [mapReady, pinKey, pins]);
+
+  useEffect(() => {
+    if (!mapReady) return;
+    const map = mapRef.current;
+    if (!map) return;
+    let cancelled = false;
+
+    async function fit() {
+      const L = (await import("leaflet")).default;
+      if (cancelled || !map) return;
+      // Pins at filter time only. Infinite-scroll appends must not move the camera.
+      fitMapToPins(map, L, pinsRef.current);
+      requestAnimationFrame(() => map.invalidateSize());
+    }
+
+    void fit();
+    return () => {
+      cancelled = true;
+    };
+  }, [fitKey, mapReady]);
 
   useEffect(() => {
     if (!mapReady) return;

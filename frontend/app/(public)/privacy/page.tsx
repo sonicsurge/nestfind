@@ -78,6 +78,16 @@ export default function PrivacyPage() {
           expiry-dated legal hold or a minimal tombstone where required.
         </p>
         <h2 className="mt-8 font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
+          Cookies
+        </h2>
+        <p className="mt-3">
+          Essential session cookies keep you signed in and protect account
+          actions. They stay on whether you accept or reject the cookie banner.
+          Analytics cookies, used to understand how the site is used, load only
+          if you choose Accept. Your choice is stored in this browser; clear
+          site data to see the banner again.
+        </p>
+        <h2 className="mt-8 font-[family-name:var(--font-display)] text-xl text-[var(--foreground)]">
           Contact
         </h2>
         {privacySupportEmail ? (

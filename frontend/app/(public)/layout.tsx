@@ -1,3 +1,4 @@
+import { CookieConsentBanner } from "./_components/CookieConsentBanner";
 import { PublicFooter, PublicHeader } from "./_components/PublicChrome";
 
 export default function PublicLayout({
@@ -10,6 +11,7 @@ export default function PublicLayout({
       <PublicHeader />
       <div className="flex-1">{children}</div>
       <PublicFooter />
+      <CookieConsentBanner />
     </div>
   );
 }

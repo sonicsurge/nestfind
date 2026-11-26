@@ -541,6 +541,8 @@ export function BrowseSearch({ mode, initial }: Props) {
                 listings={listings}
                 activeListingId={activeListingId}
                 onActiveChange={setActiveListingId}
+                browseFrom={mode}
+                fitKey={filterKey}
                 layoutKey={mobileView}
                 className="h-full min-h-[24rem] lg:min-h-0"
               />

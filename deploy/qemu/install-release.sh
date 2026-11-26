@@ -50,7 +50,9 @@ if [[ ! -f "$release_dir/.nestfind-release-ready" ]]; then
     npm --prefix "$stage_dir/frontend" run build
   mv "$stage_dir" "$release_dir"
   runuser --user=nestfind -- python3 -m venv "$release_dir/.venv"
-  runuser --user=nestfind -- "$release_dir/.venv/bin/pip" install --require-hashes -r "$release_dir/backend/requirements.lock"
+  runuser --user=nestfind -- "$release_dir/.venv/bin/pip" install \
+    --require-hashes --timeout 120 --retries 10 --resume-retries 5 \
+    -r "$release_dir/backend/requirements.lock"
   touch "$release_dir/.nestfind-release-ready"
   chown nestfind:nestfind "$release_dir/.nestfind-release-ready"
   trap - EXIT
