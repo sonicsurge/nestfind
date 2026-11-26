@@ -21,6 +21,7 @@ import {
   type Role,
 } from "@/lib/auth";
 import {
+  listingAuthChangeAction,
   listingProjectionForSession,
   protectedRestoreAction,
 } from "@/lib/protected-history-policy.mjs";
@@ -64,9 +65,11 @@ function ListingDetailPage() {
   useEffect(() => {
     let seq = 0;
     let cancelled = false;
+    let sessionConfirmed = false;
 
     function concealPrivileged() {
       seq += 1;
+      sessionConfirmed = false;
       setContact(null);
       setSeekerGateUser(null);
       setListing((current) => listingProjectionForSession(current, false));
@@ -76,17 +79,18 @@ function ListingDetailPage() {
       const current = ++seq;
       try {
         const data = await fetchPublicListing(params.id);
-        let sessionConfirmed = false;
+        let confirmed = false;
         try {
           await fetchMe();
-          sessionConfirmed = true;
+          confirmed = true;
         } catch {
-          sessionConfirmed = false;
+          confirmed = false;
         }
         if (cancelled || current !== seq) return;
-        setListing(listingProjectionForSession(data, sessionConfirmed));
+        sessionConfirmed = confirmed;
+        setListing(listingProjectionForSession(data, confirmed));
         setError("");
-        if (!sessionConfirmed) {
+        if (!confirmed) {
           setContact(null);
           return;
         }
@@ -114,13 +118,14 @@ function ListingDetailPage() {
       concealPrivileged();
       void loadListing();
     }
-    let sessionConfirmed = false;
     function onAuthChange() {
-      const present = Boolean(getStoredUser());
-      if (present === sessionConfirmed) return;
-      sessionConfirmed = present;
-      if (!present) concealPrivileged();
-      void loadListing();
+      const action = listingAuthChangeAction({
+        storedUserPresent: Boolean(getStoredUser()),
+        sessionConfirmed,
+      });
+      if (!action.conceal && !action.reload) return;
+      if (action.conceal) concealPrivileged();
+      if (action.reload) void loadListing();
     }
 
     void loadListing();

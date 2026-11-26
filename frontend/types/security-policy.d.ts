@@ -24,4 +24,12 @@ declare module "@/lib/protected-history-policy.mjs" {
     listing: T | null,
     sessionConfirmed: boolean,
   ): T | null;
+  export function listingAuthChangeAction(input?: {
+    storedUserPresent?: boolean;
+    sessionConfirmed?: boolean;
+  }): {
+    conceal: boolean;
+    reload: boolean;
+    sessionConfirmed: boolean;
+  };
 }

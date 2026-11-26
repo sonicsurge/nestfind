@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { isSensitiveBffExchange, sealCacheHeaders } from "../lib/cache-policy.mjs";
 import {
   PROTECTED_ROLES,
+  listingAuthChangeAction,
   listingProjectionForSession,
   protectedRestoreAction,
 } from "../lib/protected-history-policy.mjs";
@@ -72,4 +73,32 @@ test("exact listing coordinates stay withheld until the session check succeeds",
   assert.equal(listingProjectionForSession(exact, true), exact);
   assert.equal(listingProjectionForSession(approximate, false), approximate);
   assert.equal(listingProjectionForSession(null, false), null);
+});
+
+test("peer-tab logout conceals listing disclosure before the session flag is set", () => {
+  assert.deepEqual(listingAuthChangeAction({ storedUserPresent: false, sessionConfirmed: false }), {
+    conceal: true,
+    reload: true,
+    sessionConfirmed: false,
+  });
+  assert.deepEqual(listingAuthChangeAction({ storedUserPresent: false, sessionConfirmed: true }), {
+    conceal: true,
+    reload: true,
+    sessionConfirmed: false,
+  });
+  assert.deepEqual(listingAuthChangeAction({ storedUserPresent: true, sessionConfirmed: false }), {
+    conceal: false,
+    reload: true,
+    sessionConfirmed: true,
+  });
+  assert.deepEqual(listingAuthChangeAction({ storedUserPresent: true, sessionConfirmed: true }), {
+    conceal: false,
+    reload: false,
+    sessionConfirmed: true,
+  });
+  assert.deepEqual(listingAuthChangeAction(), {
+    conceal: true,
+    reload: true,
+    sessionConfirmed: false,
+  });
 });
