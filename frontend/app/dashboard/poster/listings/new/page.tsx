@@ -108,7 +108,7 @@ function NewListingBody() {
         university_id:
           visibility === "general" ? null : universityId || null,
       });
-      if (photo) {
+      if (photo && user?.is_verified_poster) {
         await uploadListingPhoto(listing.id, photo);
       }
       router.push(`/dashboard/poster/listings/${listing.id}`);
@@ -311,8 +311,15 @@ function NewListingBody() {
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
+            disabled={!user?.is_verified_poster}
             onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
           />
+          {!user?.is_verified_poster ? (
+            <span className="text-xs text-[var(--muted)]" data-testid="photos-locked">
+              Photos unlock after your account is verified. You can draft the
+              listing text now.
+            </span>
+          ) : null}
         </label>
         {error ? <p className="text-sm text-red-700">{error}</p> : null}
         <button

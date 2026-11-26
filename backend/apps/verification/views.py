@@ -4,6 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.media import ensure_disk_headroom
 from apps.verification.models import VerificationApplication, VerificationStatus
 from apps.verification.permissions import IsPoster
 from apps.verification.serializers import (
@@ -48,6 +49,7 @@ class VerificationApplyView(APIView):
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request):
+        ensure_disk_headroom()
         serializer = VerificationApplySerializer(
             data=request.data, context={"request": request}
         )

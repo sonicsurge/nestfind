@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import warnings
 import zipfile
 from xml.etree import ElementTree
@@ -14,6 +15,7 @@ from django.http import FileResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
+from rest_framework.exceptions import APIException
 
 
 def _restore_gate_open() -> bool:
@@ -25,6 +27,34 @@ def _restore_gate_open() -> bool:
 
 class MediaValidationError(ValueError):
     """An upload is not safe for the requested media route."""
+
+
+class MediaVolumeFull(APIException):
+    """The media volume is below its free-space floor (PR-9.42, ADR-011)."""
+
+    status_code = 503
+    default_detail = "Uploads are temporarily unavailable. Please try again later."
+    default_code = "media_volume_low"
+
+
+def ensure_disk_headroom() -> None:
+    """Refuse a new upload before any write when free space is below the floor."""
+    floor = int(getattr(settings, "NESTFIND_MEDIA_MIN_FREE_BYTES", 0) or 0)
+    if floor <= 0:
+        return
+    try:
+        free = shutil.disk_usage(settings.MEDIA_ROOT).free
+    except OSError:
+        # MEDIA_ROOT may not exist yet; measure the nearest existing parent.
+        probe = os.path.dirname(os.path.abspath(str(settings.MEDIA_ROOT)))
+        while probe and not os.path.isdir(probe):
+            probe = os.path.dirname(probe)
+        try:
+            free = shutil.disk_usage(probe or "/").free
+        except OSError as exc:
+            raise MediaVolumeFull() from exc
+    if free < floor:
+        raise MediaVolumeFull()
 
 
 # Verification identity documents: JPEG/PNG/PDF only (ADR-011 / PR-9.23).
@@ -123,7 +153,7 @@ def _read_upload(upload) -> bytes:
 
 
 def _validate_image(data: bytes) -> None:
-    max_pixels = getattr(settings, "MEDIA_MAX_IMAGE_PIXELS", 30_000_000)
+    max_pixels = getattr(settings, "MEDIA_MAX_IMAGE_PIXELS", 16_000_000)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)

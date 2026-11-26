@@ -136,6 +136,11 @@ LISTING_MAX_UPLOAD_BYTES = int(
 MEDIA_MAX_UPLOAD_BYTES = int(
     os.getenv("MEDIA_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))
 )
+# PR-9.42 / ADR-011: lower decode ceiling and global free-disk floor.
+MEDIA_MAX_IMAGE_PIXELS = int(os.getenv("MEDIA_MAX_IMAGE_PIXELS", "16000000"))
+NESTFIND_MEDIA_MIN_FREE_BYTES = int(
+    os.getenv("NESTFIND_MEDIA_MIN_FREE_BYTES", str(512 * 1024 * 1024))
+)
 MEDIA_MAX_PDF_BYTES = int(os.getenv("MEDIA_MAX_PDF_BYTES", str(5 * 1024 * 1024)))
 MEDIA_MAX_PDF_PAGES = int(os.getenv("MEDIA_MAX_PDF_PAGES", "50"))
 MEDIA_MAX_OOXML_UNCOMPRESSED_BYTES = int(

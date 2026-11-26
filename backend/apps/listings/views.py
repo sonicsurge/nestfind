@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
-from apps.core.media import safe_image_response
+from apps.core.media import ensure_disk_headroom, safe_image_response
 from apps.core.throttles import ListingCreateThrottle, ListingPhotoThrottle
 from apps.listings.models import (
     PUBLIC_PROPERTY_TYPE_STATUSES,
@@ -408,6 +408,13 @@ class PosterListingPhotoView(APIView):
     throttle_classes = [ListingPhotoThrottle]
 
     def post(self, request, listing_id):
+        # PR-9.42 (ADR-011): photos unlock only after poster verification.
+        if not getattr(request.user, "is_verified_poster", False):
+            return Response(
+                {"detail": "Verify your account to add photos."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        ensure_disk_headroom()
         try:
             listing = Listing.objects.get(pk=listing_id, poster=request.user)
         except Listing.DoesNotExist:

@@ -478,8 +478,18 @@ function ListingDetailBody() {
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
+                    disabled={!user?.is_verified_poster}
                     onChange={(e) => void onPhoto(e.target.files?.[0] ?? null)}
                   />
+                  {!user?.is_verified_poster ? (
+                    <span
+                      className="text-xs text-[var(--muted)]"
+                      data-testid="photos-locked"
+                    >
+                      Photos unlock after your account is verified. You can
+                      draft the listing text now.
+                    </span>
+                  ) : null}
                 </label>
                 <div className="mt-2 flex flex-wrap gap-3">
                   <button
