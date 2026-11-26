@@ -11,7 +11,8 @@ import { RequireAuth } from "@/lib/require-auth";
 import {
   cancelListingEdit,
   fetchMyListing,
-  fetchPropertyTypes,
+  fetchPosterPropertyTypes,
+  propertyTypeLabel,
   fetchUniversities,
   statusLabel,
   submitListing,
@@ -77,7 +78,7 @@ function ListingDetailBody() {
     void (async () => {
       try {
         const [t, u] = await Promise.all([
-          fetchPropertyTypes(),
+          fetchPosterPropertyTypes(),
           fetchUniversities(),
         ]);
         setTypes(t);
@@ -359,7 +360,7 @@ function ListingDetailBody() {
                   >
                     {types.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.name}
+                        {propertyTypeLabel(t)}
                       </option>
                     ))}
                   </select>

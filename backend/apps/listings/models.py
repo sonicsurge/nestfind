@@ -24,11 +24,40 @@ def listing_photo_published_upload_to(instance, filename):
     return f"listing-media/{uuid.uuid4().hex}/published/{uuid.uuid4().hex}.jpg"
 
 
+def normalize_property_type_name(name: str) -> str:
+    """Case-folded, whitespace-collapsed key used to deduplicate type names."""
+    return " ".join((name or "").split()).casefold()
+
+
+class PropertyTypeStatus(models.TextChoices):
+    SYSTEM = "system", "System"
+    APPROVED = "approved", "Approved"
+    PENDING = "pending", "Pending review"
+    REJECTED = "rejected", "Rejected"
+
+
+PUBLIC_PROPERTY_TYPE_STATUSES = (
+    PropertyTypeStatus.SYSTEM,
+    PropertyTypeStatus.APPROVED,
+)
+
+
 class PropertyType(models.Model):
+    # Custom names are public text: moderated like listing copy (PR-9.41, ADR-007).
+    MAX_PENDING_PER_ACCOUNT = 3
+    PUBLIC_LIST_CAP = 200
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=100)
+    normalized_name = models.CharField(max_length=100, editable=False)
     slug = models.SlugField(max_length=120, unique=True)
     is_system = models.BooleanField(default=False)
+    status = models.CharField(
+        max_length=16,
+        choices=PropertyTypeStatus.choices,
+        default=PropertyTypeStatus.APPROVED,
+        db_index=True,
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -40,11 +69,20 @@ class PropertyType(models.Model):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["normalized_name"], name="uniq_property_type_normalized_name"
+            )
+        ]
 
     def __str__(self) -> str:
         return self.name
 
     def save(self, *args, **kwargs):
+        self.name = " ".join((self.name or "").split())
+        self.normalized_name = normalize_property_type_name(self.name)
+        if self.is_system:
+            self.status = PropertyTypeStatus.SYSTEM
         if not self.slug:
             base = slugify(self.name) or "property-type"
             slug = base

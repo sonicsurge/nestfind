@@ -1,3 +1,4 @@
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
@@ -8,14 +9,17 @@ from apps.accounts.models import Role, User
 from apps.core.media import safe_image_response
 from apps.core.throttles import ListingCreateThrottle, ListingPhotoThrottle
 from apps.listings.models import (
+    PUBLIC_PROPERTY_TYPE_STATUSES,
     DisclosureAccessDecision,
     Listing,
     ListingDisclosureGrant,
     ListingPhoto,
     ListingStatus,
     PropertyType,
+    PropertyTypeStatus,
     Report,
     ReportStatus,
+    normalize_property_type_name,
 )
 from apps.listings.permissions import IsPoster, IsVerifiedPoster
 from apps.listings.serializers import (
@@ -44,6 +48,7 @@ from apps.listings.services import (
     cancel_listing_edit,
     create_disclosure_grant,
     filter_public_listings,
+    moderate_property_type,
     paginate_queryset,
     record_contact_access,
     reject_listing,
@@ -55,6 +60,7 @@ from apps.listings.services import (
 from apps.listings.throttles import (
     ContactAccountThrottle,
     ContactIPThrottle,
+    CustomPropertyTypeThrottle,
     ReportAccountThrottle,
     ReportIPThrottle,
 )
@@ -86,8 +92,62 @@ class PropertyTypeListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        qs = PropertyType.objects.all().order_by("name")
+        qs = PropertyType.objects.filter(
+            status__in=PUBLIC_PROPERTY_TYPE_STATUSES
+        ).order_by("name")[: PropertyType.PUBLIC_LIST_CAP]
         return Response(PropertyTypeSerializer(qs, many=True).data)
+
+
+class PosterPropertyTypeListView(APIView):
+    """System and approved types plus the caller's own pending names only."""
+
+    permission_classes = [IsAuthenticated, IsPoster]
+
+    def get(self, request):
+        qs = PropertyType.objects.filter(
+            Q(status__in=PUBLIC_PROPERTY_TYPE_STATUSES)
+            | Q(status=PropertyTypeStatus.PENDING, created_by=request.user)
+        ).order_by("name")[: PropertyType.PUBLIC_LIST_CAP + PropertyType.MAX_PENDING_PER_ACCOUNT]
+        return Response(PropertyTypeSerializer(qs, many=True).data)
+
+
+class AdminPendingPropertyTypeListView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        qs = PropertyType.objects.filter(
+            status=PropertyTypeStatus.PENDING
+        ).order_by("created_at")[:200]
+        return Response(PropertyTypeSerializer(qs, many=True).data)
+
+
+class _AdminPropertyTypeModerateView(APIView):
+    permission_classes = [IsAdminUser]
+    approve = True
+
+    def post(self, request, type_id):
+        try:
+            property_type = PropertyType.objects.get(pk=type_id)
+        except PropertyType.DoesNotExist:
+            return Response(
+                {"detail": "Property type not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        try:
+            property_type = moderate_property_type(
+                property_type, approve=self.approve
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(PropertyTypeSerializer(property_type).data)
+
+
+class AdminPropertyTypeApproveView(_AdminPropertyTypeModerateView):
+    approve = True
+
+
+class AdminPropertyTypeRejectView(_AdminPropertyTypeModerateView):
+    approve = False
 
 
 class AdminPropertyTypeCreateView(APIView):
@@ -106,9 +166,17 @@ class AdminPropertyTypeCreateView(APIView):
                 {"detail": "Name is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        key = normalize_property_type_name(name)
+        if PropertyType.objects.filter(normalized_name=key).exists():
+            return Response(
+                {"detail": "A property type with this name already exists."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # Staff-created types are approved immediately; poster names are not.
         property_type = PropertyType.objects.create(
             name=name,
             is_system=False,
+            status=PropertyTypeStatus.APPROVED,
             created_by=request.user,
         )
         return Response(
@@ -257,7 +325,7 @@ class PublicListingReportView(APIView):
 class PosterListingListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsPoster]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
-    throttle_classes = [ListingCreateThrottle]
+    throttle_classes = [ListingCreateThrottle, CustomPropertyTypeThrottle]
 
     def get(self, request):
         qs = (
@@ -289,6 +357,7 @@ class PosterListingListCreateView(APIView):
 class PosterListingDetailView(APIView):
     permission_classes = [IsAuthenticated, IsPoster]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
+    throttle_classes = [CustomPropertyTypeThrottle]
 
     def _get_owned(self, request, listing_id) -> Listing | None:
         try:

@@ -51,11 +51,11 @@ class ListingPhotoInline(admin.TabularInline):
 
 @admin.register(PropertyType)
 class PropertyTypeAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "is_system", "created_by", "created_at")
-    list_filter = ("is_system",)
+    list_display = ("name", "slug", "status", "is_system", "created_by", "created_at")
+    list_filter = ("status", "is_system")
     search_fields = ("name", "slug")
     prepopulated_fields = {"slug": ("name",)}
-    readonly_fields = ("id", "created_at")
+    readonly_fields = ("id", "normalized_name", "created_at")
 
 
 @admin.register(Listing)

@@ -10,7 +10,8 @@ import { RequireAuth } from "@/lib/require-auth";
 import { useUtilityOptions } from "@/lib/content-hooks";
 import {
   createListing,
-  fetchPropertyTypes,
+  fetchPosterPropertyTypes,
+  propertyTypeLabel,
   fetchUniversities,
   uploadListingPhoto,
   type PropertyType,
@@ -51,7 +52,7 @@ function NewListingBody() {
     void (async () => {
       try {
         const [t, u] = await Promise.all([
-          fetchPropertyTypes(),
+          fetchPosterPropertyTypes(),
           fetchUniversities(),
         ]);
         setTypes(t);
@@ -168,8 +169,7 @@ function NewListingBody() {
           >
             {types.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name}
-                {t.is_system ? "" : " (custom)"}
+                {propertyTypeLabel(t)}
               </option>
             ))}
           </select>

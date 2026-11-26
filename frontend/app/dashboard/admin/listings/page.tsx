@@ -8,8 +8,11 @@ import { PublicHeader } from "@/app/(public)/_components/PublicChrome";
 import { getStoredUser, type AuthUser } from "@/lib/auth";
 import {
   listPendingListings,
+  listPendingPropertyTypes,
+  moderatePropertyType,
   statusLabel,
   type Listing,
+  type PropertyType,
 } from "@/lib/listings";
 import { RequireAuth } from "@/lib/require-auth";
 import { AdminNav } from "../_components/AdminNav";
@@ -17,12 +20,28 @@ import { AdminNav } from "../_components/AdminNav";
 function AdminListingsBody() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [pending, setPending] = useState<Listing[]>([]);
+  const [pendingTypes, setPendingTypes] = useState<PropertyType[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  async function decideType(id: string, action: "approve" | "reject") {
+    setError(null);
+    try {
+      await moderatePropertyType(id, action);
+      setPendingTypes(await listPendingPropertyTypes());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update type.");
+    }
+  }
 
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      setPending(await listPendingListings());
+      const [listings, types] = await Promise.all([
+        listPendingListings(),
+        listPendingPropertyTypes(),
+      ]);
+      setPending(listings);
+      setPendingTypes(types);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load queue.");
     }
@@ -54,6 +73,46 @@ function AdminListingsBody() {
             {error}
           </p>
         ) : null}
+
+        <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
+          Pending property types
+        </h2>
+        <p className="mt-2 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+          Custom type names are public text. Approve a name before the listing
+          that uses it can be approved.
+        </p>
+        {pendingTypes.length === 0 ? (
+          <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
+            No property types pending review.
+          </p>
+        ) : (
+          <ul className="mt-4 grid gap-2">
+            {pendingTypes.map((t) => (
+              <li
+                key={t.id}
+                className="flex items-center justify-between gap-3 rounded border border-[var(--muted)]/40 px-3 py-2 font-[family-name:var(--font-sans)] text-sm"
+              >
+                <span>{t.name}</span>
+                <span className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void decideType(t.id, "approve")}
+                    className="rounded border border-[var(--accent)] px-3 py-1 text-[var(--accent)]"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void decideType(t.id, "reject")}
+                    className="rounded border border-[var(--muted)]/60 px-3 py-1"
+                  >
+                    Reject
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
 
         <h2 className="mt-10 font-[family-name:var(--font-display)] text-xl">
           Pending queue

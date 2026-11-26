@@ -24,13 +24,17 @@ from apps.listings.models import (
 from apps.listings.services import (
     MODERATION_HOLD_MESSAGE,
     ModerationHeldError,
+    PropertyTypeNameError,
     build_edit_snapshot,
+    discard_unused_pending_types,
     move_in_total,
     public_pin_payload,
     public_text_disclosure_findings,
     publish_listing_media,
+    resolve_custom_property_type,
     restore_listing_publication,
     revoke_listing_media,
+    validate_custom_property_type_name,
 )
 from apps.universities.models import University
 
@@ -44,7 +48,8 @@ class ModerationHoldConflict(APIException):
 class PropertyTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = PropertyType
-        fields = ("id", "name", "slug", "is_system", "created_by", "created_at")
+        # No created_by: creator identity never reaches public or poster lists.
+        fields = ("id", "name", "slug", "is_system", "status", "created_at")
         read_only_fields = fields
 
 
@@ -519,6 +524,12 @@ class ListingWriteSerializer(serializers.Serializer):
             "property_type_id" in attrs or "custom_property_type_name" in attrs
         )
         if custom_name:
+            try:
+                custom_name = validate_custom_property_type_name(custom_name)
+            except PropertyTypeNameError as exc:
+                raise serializers.ValidationError(
+                    {"custom_property_type_name": str(exc)}
+                ) from exc
             attrs["property_type"] = None
             attrs["custom_property_type_name"] = custom_name
         elif property_type_id:
@@ -571,7 +582,7 @@ class ListingWriteSerializer(serializers.Serializer):
                 )
         return attrs
 
-    def _resolve_property_type(self, validated_data, user):
+    def _resolve_property_type(self, validated_data, user, replacing=None):
         custom_name = (
             validated_data.pop("custom_property_type_name", None) or ""
         ).strip()
@@ -579,11 +590,14 @@ class ListingWriteSerializer(serializers.Serializer):
         validated_data.pop("property_type_id", None)
         validated_data.pop("university_id", None)
         if custom_name:
-            return PropertyType.objects.create(
-                name=custom_name,
-                is_system=False,
-                created_by=user,
-            )
+            try:
+                return resolve_custom_property_type(
+                    user, custom_name, replacing=replacing
+                )
+            except PropertyTypeNameError as exc:
+                raise serializers.ValidationError(
+                    {"custom_property_type_name": str(exc)}
+                ) from exc
         return property_type
 
     def create(self, validated_data):
@@ -699,7 +713,9 @@ class ListingWriteSerializer(serializers.Serializer):
             or "custom_property_type_name" in self.initial_data
         )
         if has_type_change:
-            instance.property_type = self._resolve_property_type(validated_data, user)
+            instance.property_type = self._resolve_property_type(
+                validated_data, user, replacing=instance.property_type
+            )
         else:
             validated_data.pop("property_type", None)
             validated_data.pop("property_type_id", None)
@@ -729,6 +745,8 @@ class ListingWriteSerializer(serializers.Serializer):
             instance.status = ListingStatus.DRAFT
             instance.rejection_reason = ""
         instance.save()
+        if has_type_change:
+            discard_unused_pending_types(user)
         return instance
 
 

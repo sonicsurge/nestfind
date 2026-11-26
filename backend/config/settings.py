@@ -235,6 +235,7 @@ REST_FRAMEWORK = {
         "password_reset_confirm_ip": "10/hour",
         "listing_create": "10/day",
         "listing_photo": "50/day",
+        "custom_property_type": "20/hour",
         "brief_create": "10/day",
         "chat_write": "30/min",
         "chat_poll": "60/min",

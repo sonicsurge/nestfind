@@ -21,6 +21,7 @@ urlpatterns = [
     path("api/v1/admin/content/", include("apps.content.admin_urls")),
     path("api/v1/admin/utilities/", include("apps.content.utility_admin_urls")),
     path("api/v1/property-types/", include("apps.listings.property_type_urls")),
+    path("api/v1/poster/property-types/", include("apps.listings.poster_property_type_urls")),
     path(
         "api/v1/admin/property-types/",
         include("apps.listings.property_type_admin_urls"),

@@ -15,6 +15,7 @@ from apps.accounts.models import Role, User
 from apps.core.media import MediaValidationError
 from apps.core.reservations import ensure_listing_quota
 from apps.listings.models import (
+    PUBLIC_PROPERTY_TYPE_STATUSES,
     Listing,
     ListingDisclosureAccessEvent,
     ListingDisclosureGrant,
@@ -25,10 +26,12 @@ from apps.listings.models import (
     ListingVisibility,
     ModerationHoldSource,
     PropertyType,
+    PropertyTypeStatus,
     Report,
     ReportEnforcementEvent,
     ReportStatus,
     VerificationBadge,
+    normalize_property_type_name,
 )
 from apps.universities.models import University
 
@@ -467,14 +470,9 @@ def _normalise_public_text(value: str) -> str:
     return re.sub(r"[^a-z0-9@.]+", "", value)
 
 
-def public_text_disclosure_findings(listing: Listing) -> list[dict[str, str]]:
-    """Return non-PII categories/fields that require moderator review."""
+def text_disclosure_findings(fields: dict[str, str]) -> list[dict[str, str]]:
+    """Scan named public text fields; return non-PII categories and field names."""
     findings: list[dict[str, str]] = []
-    fields = {
-        "title": listing.title,
-        "description": listing.description,
-        "location_text": listing.location_text,
-    }
     phone = re.compile(r"(?<!\d)(?:\+?254|0)?[\s().-]*7\d(?:[\s().-]*\d){7}(?!\d)")
     email = re.compile(r"[\w.+-]+\s*@\s*[\w-]+\s*(?:\.|\[dot\]|\(dot\))\s*[a-z]{2,}", re.I)
     url = re.compile(r"(?:https?://|www\.|[\w-]+\s*(?:\.|\[dot\]|\(dot\))\s*(?:com|co\.ke|ke|org|net))", re.I)
@@ -495,6 +493,17 @@ def public_text_disclosure_findings(listing: Listing) -> list[dict[str, str]]:
             ):
                 findings.append({"field": field, "category": category})
     return findings
+
+
+def public_text_disclosure_findings(listing: Listing) -> list[dict[str, str]]:
+    """Return non-PII categories/fields that require moderator review."""
+    return text_disclosure_findings(
+        {
+            "title": listing.title,
+            "description": listing.description,
+            "location_text": listing.location_text,
+        }
+    )
 
 
 def public_text_fingerprint(listing: Listing) -> str:
@@ -528,6 +537,13 @@ def approve_listing(
             raise ValueError("Only pending listings can be approved.")
         if not listing.poster.is_verified_poster:
             raise ValueError("Current poster verification is required for publication.")
+        if (
+            listing.property_type_id
+            and listing.property_type.status not in PUBLIC_PROPERTY_TYPE_STATUSES
+        ):
+            raise ValueError(
+                "Approve the custom property type before approving the listing."
+            )
         checked = _validated_checklist(checklist)
         findings = public_text_disclosure_findings(listing)
         override_reason = (override_reason or "").strip()
@@ -1072,3 +1088,84 @@ def public_pin_payload(listing: Listing, viewer) -> dict:
         "lng": fuzzed_lng,
         "pin_precision": "approximate",
     }
+
+
+class PropertyTypeNameError(ValueError):
+    """A custom property type name cannot be accepted (shown to the poster)."""
+
+
+def validate_custom_property_type_name(name: str) -> str:
+    name = " ".join((name or "").split())
+    if not name:
+        raise PropertyTypeNameError("Property type name is required.")
+    if text_disclosure_findings({"custom_property_type_name": name}):
+        raise PropertyTypeNameError(
+            "Property type names cannot contain contact details, links, or "
+            "payment instructions."
+        )
+    return name
+
+
+def discard_unused_pending_types(user) -> None:
+    """Drop a poster's pending names that no listing uses any more."""
+    PropertyType.objects.filter(
+        created_by=user,
+        status=PropertyTypeStatus.PENDING,
+        listings__isnull=True,
+    ).delete()
+
+
+def resolve_custom_property_type(
+    user, name: str, *, replacing: PropertyType | None = None
+) -> PropertyType:
+    """Return the type for a poster-supplied name; new names start pending."""
+    name = validate_custom_property_type_name(name)
+    key = normalize_property_type_name(name)
+    with transaction.atomic():
+        # Serialise per account so the pending cap cannot be raced.
+        User.objects.select_for_update().get(pk=user.pk)
+        existing = PropertyType.objects.filter(normalized_name=key).first()
+        if existing is not None:
+            if existing.status in PUBLIC_PROPERTY_TYPE_STATUSES:
+                return existing
+            if (
+                existing.status == PropertyTypeStatus.PENDING
+                and existing.created_by_id == user.pk
+            ):
+                return existing
+            raise PropertyTypeNameError("This property type name is not available.")
+        discard_unused_pending_types(user)
+        pending = PropertyType.objects.filter(
+            created_by=user, status=PropertyTypeStatus.PENDING
+        ).count()
+        if (
+            replacing is not None
+            and replacing.status == PropertyTypeStatus.PENDING
+            and replacing.created_by_id == user.pk
+            and replacing.listings.count() == 1
+        ):
+            # The listing's own pending name is discarded after the swap.
+            pending -= 1
+        if pending >= PropertyType.MAX_PENDING_PER_ACCOUNT:
+            raise PropertyTypeNameError(
+                "You already have the maximum number of custom property types "
+                "awaiting review."
+            )
+        return PropertyType.objects.create(
+            name=name,
+            is_system=False,
+            status=PropertyTypeStatus.PENDING,
+            created_by=user,
+        )
+
+
+def moderate_property_type(property_type: PropertyType, *, approve: bool) -> PropertyType:
+    with transaction.atomic():
+        locked = PropertyType.objects.select_for_update().get(pk=property_type.pk)
+        if locked.status != PropertyTypeStatus.PENDING:
+            raise ValueError("Only pending property types can be moderated.")
+        locked.status = (
+            PropertyTypeStatus.APPROVED if approve else PropertyTypeStatus.REJECTED
+        )
+        locked.save(update_fields=["status"])
+    return locked
