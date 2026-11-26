@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { API_ORIGIN } from "@/lib/api";
+import { applyForwardingHeaders, createRefreshDeduper, refreshUpstream } from "@/lib/bff-refresh.mjs";
 import { isSensitiveBffExchange, sealCacheHeaders } from "@/lib/cache-policy.mjs";
 import {
   canonicalProxyPath,
@@ -91,20 +92,30 @@ function setSessionCookies(response: NextResponse, payload: AuthPayload, csrf: s
   });
 }
 
-async function refreshSession(refresh: string): Promise<AuthPayload | null> {
-  const response = await fetch(`${API_ORIGIN}/api/v1/auth/refresh/`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ refresh }),
-    redirect: "manual",
-  });
-  if (!response.ok) return null;
-  try {
-    const payload = (await response.json()) as AuthPayload;
-    return payload.access && payload.refresh ? payload : null;
-  } catch {
-    return null;
-  }
+type Forwarding = { forwardedProto: "http" | "https" | null; clientIp: string | null };
+
+function forwardingFor(req: Request): Forwarding {
+  // Nginx overwrites x-forwarded-proto at the TLS edge. Only its tightly
+  // constrained value is forwarded so SECURE_SSL_REDIRECT can tell the
+  // production HTTPS path apart without trusting a browser. Shared by the
+  // proxy and refresh calls so they cannot drift (PR-9.39).
+  return {
+    forwardedProto: trustedForwardedProto(req.headers.get("x-forwarded-proto")),
+    clientIp: edgeClientIp(req),
+  };
+}
+
+const refreshDeduper = createRefreshDeduper();
+
+async function refreshSession(refresh: string, forwarding: Forwarding) {
+  const digest = Buffer.from(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(refresh)),
+  ).toString("hex");
+  return refreshDeduper.run(digest, () =>
+    refreshUpstream({ apiOrigin: API_ORIGIN, refresh, forwarding }),
+  ) as Promise<
+    { status: "ok"; payload: AuthPayload } | { status: "failed" } | { status: "misconfigured" }
+  >;
 }
 
 function seal(response: NextResponse, sensitive: boolean): NextResponse {
@@ -159,15 +170,8 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
-  // Nginx overwrites this header at the TLS edge. Forward only its tightly
-  // constrained value to the loopback Django upstream so SECURE_SSL_REDIRECT
-  // can distinguish the production HTTPS path without trusting a browser.
-  const forwardedProto = trustedForwardedProto(req.headers.get("x-forwarded-proto"));
-  if (forwardedProto) {
-    headers.set("x-forwarded-proto", forwardedProto);
-  }
-  const clientIp = edgeClientIp(req);
-  if (clientIp) headers.set("x-nestfind-client-ip", clientIp);
+  const forwarding = forwardingFor(req);
+  applyForwardingHeaders(headers, forwarding);
   let body: BodyInit | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
     if (authPath === "auth/refresh" || authPath === "auth/logout") {
@@ -207,8 +211,18 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     !AUTH_TOKEN_PATHS.has(authPath) &&
     authPath !== REGISTER_PATH
   ) {
-    rotatedSession = await refreshSession(refresh);
-    if (rotatedSession) upstream = await requestUpstream(rotatedSession.access);
+    const refreshed = await refreshSession(refresh, forwarding);
+    if (refreshed.status === "misconfigured") {
+      // Keep the cookies: a deployment fault must not log the user out.
+      return seal(
+        NextResponse.json({ detail: "Session refresh is temporarily unavailable." }, { status: 502 }),
+        true,
+      );
+    }
+    if (refreshed.status === "ok") {
+      rotatedSession = refreshed.payload;
+      upstream = await requestUpstream(rotatedSession.access);
+    }
   }
   const refreshFailed =
     upstream.status === 401 &&
