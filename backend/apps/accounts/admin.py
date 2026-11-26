@@ -1,15 +1,41 @@
+import contextvars
+
 from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+from django.contrib.auth.forms import AdminPasswordChangeForm
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils.html import format_html
 
-from .models import Role, User, assert_privilege_invariant
+from .models import AdminCredentialEvent, Role, User, assert_privilege_invariant
+
+_password_actor = contextvars.ContextVar("nestfind_password_actor", default=None)
+
+
+class PasswordSummaryWidget(forms.Widget):
+    def render(self, name, value, attrs=None, renderer=None):
+        if not value or str(value).startswith("!"):
+            text = "No usable password is set."
+        else:
+            text = "A password is set. The encoded hash is not shown."
+        return format_html("<div>{}</div>", text)
 
 
 class UserChangeForm(forms.ModelForm):
+    password = forms.CharField(
+        label="Password",
+        required=False,
+        widget=PasswordSummaryWidget,
+    )
+
     class Meta:
         model = User
         fields = "__all__"
+
+    def clean_password(self):
+        return self.initial.get("password")
 
     def clean(self):
         cleaned = super().clean()
@@ -40,6 +66,11 @@ class UserCreationForm(forms.ModelForm):
         password2 = cleaned.get("password2")
         if password1 and password2 and password1 != password2:
             raise forms.ValidationError("Passwords do not match.")
+        if password1:
+            try:
+                validate_password(password1)
+            except ValidationError as exc:
+                raise forms.ValidationError(exc.messages) from exc
         role = cleaned.get("role", Role.SEEKER)
         is_staff = bool(cleaned.get("is_staff", False))
         is_superuser = bool(cleaned.get("is_superuser", False))
@@ -59,8 +90,40 @@ class UserCreationForm(forms.ModelForm):
         return user
 
 
+class NestfindAdminPasswordChangeForm(AdminPasswordChangeForm):
+    def save(self, commit=True):
+        user = self.user
+        user.set_password(self.cleaned_data["password1"])
+        user.auth_version = int(user.auth_version or 0) + 1
+        if commit:
+            with transaction.atomic():
+                user.save(update_fields=["password", "auth_version"])
+                actor_id = getattr(self, "actor_id", None) or _password_actor.get()
+                if actor_id:
+                    AdminCredentialEvent.objects.create(
+                        actor_id=actor_id,
+                        subject=user,
+                        action="password_set",
+                    )
+        return user
+
+
+def _revoke_password(actor, user, action: str) -> None:
+    with transaction.atomic():
+        locked = User.objects.select_for_update().get(pk=user.pk)
+        locked.set_unusable_password()
+        locked.auth_version = int(locked.auth_version or 0) + 1
+        locked.save(update_fields=["password", "auth_version"])
+        AdminCredentialEvent.objects.create(
+            actor=actor,
+            subject=locked,
+            action=action,
+        )
+
+
 @admin.register(User)
 class UserAdmin(DjangoUserAdmin):
+    change_password_form = NestfindAdminPasswordChangeForm
     form = UserChangeForm
     add_form = UserCreationForm
     ordering = ("email",)
@@ -101,3 +164,17 @@ class UserAdmin(DjangoUserAdmin):
     )
 
     filter_horizontal = ("groups", "user_permissions")
+    actions = ("mark_passwords_unusable",)
+
+    def user_change_password(self, request, id, form_url=""):
+        token = _password_actor.set(request.user.pk)
+        try:
+            return super().user_change_password(request, id, form_url)
+        finally:
+            _password_actor.reset(token)
+
+    @admin.action(description="Mark passwords unusable and revoke sessions")
+    def mark_passwords_unusable(self, request, queryset):
+        for user in queryset:
+            _revoke_password(request.user, user, "password_unusable")
+        self.message_user(request, "Selected passwords are unusable and sessions were revoked.")

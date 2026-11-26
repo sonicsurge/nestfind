@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { isSensitiveBffExchange, sealCacheHeaders } from "../lib/cache-policy.mjs";
-import { PROTECTED_ROLES, protectedRestoreAction } from "../lib/protected-history-policy.mjs";
+import {
+  PROTECTED_ROLES,
+  listingAuthChangeAction,
+  listingProjectionForSession,
+  protectedRestoreAction,
+} from "../lib/protected-history-policy.mjs";
 
 test("sensitive BFF exchanges are private no-store and public listings pass through", () => {
   const sensitiveCases = [
@@ -54,4 +59,46 @@ test("logout, failed refresh, back, and bfcache conceal every role", () => {
     const visible = protectedRestoreAction({ type: "pageshow", persisted: false, role });
     assert.equal(visible.conceal, false);
   }
+});
+
+test("exact listing coordinates stay withheld until the session check succeeds", () => {
+  const exact = { id: "listing", lat: "1.292100", lng: "36.821900", pin_precision: "exact" };
+  const approximate = { id: "listing", lat: "1.290000", lng: "36.820000", pin_precision: "approximate" };
+  assert.deepEqual(listingProjectionForSession(exact, false), {
+    id: "listing",
+    lat: null,
+    lng: null,
+    pin_precision: "none",
+  });
+  assert.equal(listingProjectionForSession(exact, true), exact);
+  assert.equal(listingProjectionForSession(approximate, false), approximate);
+  assert.equal(listingProjectionForSession(null, false), null);
+});
+
+test("peer-tab logout conceals listing disclosure before the session flag is set", () => {
+  assert.deepEqual(listingAuthChangeAction({ storedUserPresent: false, sessionConfirmed: false }), {
+    conceal: true,
+    reload: true,
+    sessionConfirmed: false,
+  });
+  assert.deepEqual(listingAuthChangeAction({ storedUserPresent: false, sessionConfirmed: true }), {
+    conceal: true,
+    reload: true,
+    sessionConfirmed: false,
+  });
+  assert.deepEqual(listingAuthChangeAction({ storedUserPresent: true, sessionConfirmed: false }), {
+    conceal: false,
+    reload: true,
+    sessionConfirmed: true,
+  });
+  assert.deepEqual(listingAuthChangeAction({ storedUserPresent: true, sessionConfirmed: true }), {
+    conceal: false,
+    reload: false,
+    sessionConfirmed: true,
+  });
+  assert.deepEqual(listingAuthChangeAction(), {
+    conceal: true,
+    reload: true,
+    sessionConfirmed: false,
+  });
 });

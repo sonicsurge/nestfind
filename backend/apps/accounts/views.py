@@ -6,7 +6,6 @@ from django.db.models import F
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.views import TokenRefreshView
@@ -27,9 +26,11 @@ from .serializers import (
     make_password_reset_uid,
 )
 from .throttles import (
+    LoginIPThrottle,
     PasswordResetConfirmIPThrottle,
     PasswordResetIdentifierThrottle,
     PasswordResetIPThrottle,
+    RegisterIPThrottle,
 )
 
 
@@ -44,8 +45,7 @@ def tokens_for_user(user: User) -> dict:
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "register"
+    throttle_classes = [RegisterIPThrottle]
 
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
@@ -69,8 +69,7 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "login"
+    throttle_classes = [LoginIPThrottle]
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={"request": request})

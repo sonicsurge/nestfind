@@ -2,7 +2,6 @@ from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
@@ -51,7 +50,12 @@ from apps.listings.services import (
     submit_listing,
     validate_public_listing_filters,
 )
-from apps.listings.throttles import ContactAccountThrottle, ContactIPThrottle
+from apps.listings.throttles import (
+    ContactAccountThrottle,
+    ContactIPThrottle,
+    ReportAccountThrottle,
+    ReportIPThrottle,
+)
 
 
 def serialize_listing(listing: Listing, request) -> dict:
@@ -200,8 +204,7 @@ class PublicListingContactView(APIView):
 
 class PublicListingReportView(APIView):
     permission_classes = [IsAuthenticated]
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "report"
+    throttle_classes = [ReportIPThrottle, ReportAccountThrottle]
 
     def post(self, request, listing_id):
         listing = _get_published_listing(listing_id)
@@ -614,7 +617,9 @@ class AdminReportListView(APIView):
     permission_classes = [IsAdminUser]
 
     def get(self, request):
-        qs = Report.objects.select_related("listing", "reporter", "resolved_by")
+        qs = Report.objects.select_related("listing", "reporter", "resolved_by").order_by(
+            "-created_at"
+        )
         status_filter = request.query_params.get("status")
         if status_filter:
             if status_filter not in ReportStatus.values:
@@ -623,7 +628,55 @@ class AdminReportListView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             qs = qs.filter(status=status_filter)
-        return Response(ReportSerializer(qs, many=True, context={"moderator": True}).data)
+        try:
+            page = int(request.query_params.get("page") or 1)
+            page_size = int(request.query_params.get("page_size") or 20)
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "page and page_size must be integers."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if page < 1 or page_size < 1 or page_size > 50:
+            return Response(
+                {"detail": "page_size must be between 1 and 50."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        total = qs.count()
+        rows = list(qs[(page - 1) * page_size : page * page_size])
+        poster_ids = {row.listing.poster_id for row in rows}
+        from apps.listings.models import ReportEnforcementEvent
+
+        grouped: dict = {}
+        if poster_ids:
+            events = (
+                ReportEnforcementEvent.objects.filter(
+                    report__listing__poster_id__in=poster_ids,
+                    action__in=(ReportStatus.WARNED, ReportStatus.TAKEN_DOWN),
+                )
+                .order_by("-created_at")
+                .values(
+                    "report__listing__poster_id",
+                    "report_id",
+                    "action",
+                    "created_at",
+                )
+            )
+            for event in events:
+                bucket = grouped.setdefault(event["report__listing__poster_id"], [])
+                if len(bucket) < 20:
+                    bucket.append(event)
+        return Response(
+            {
+                "count": total,
+                "page": page,
+                "page_size": page_size,
+                "results": ReportSerializer(
+                    rows,
+                    many=True,
+                    context={"moderator": True, "prior_by_poster": grouped, "request": request},
+                ).data,
+            }
+        )
 
 
 class AdminReportResolveView(APIView):

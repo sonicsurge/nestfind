@@ -1,3 +1,5 @@
+import json
+
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
@@ -14,6 +16,22 @@ from apps.scouts.services import (
     render_guardian_update,
     sanitize_public_must_haves,
 )
+
+
+def _bounded_must_haves(value: dict) -> dict:
+    if len(value) > 20:
+        raise serializers.ValidationError({"must_haves": "Too many keys."})
+    cleaned = {}
+    for key, item in value.items():
+        if not isinstance(key, str) or not key or len(key) > 40:
+            raise serializers.ValidationError({"must_haves": "Invalid key."})
+        if isinstance(item, bool) or (isinstance(item, str) and len(item) <= 80):
+            cleaned[key] = item
+        else:
+            raise serializers.ValidationError({"must_haves": "Invalid value."})
+    if len(json.dumps(cleaned)) > 2000:
+        raise serializers.ValidationError({"must_haves": "Payload is too large."})
+    return cleaned
 
 
 class ScoutStageLogSerializer(serializers.ModelSerializer):
@@ -124,7 +142,7 @@ class AdminScoutBriefSerializer(ScoutBriefSerializer):
 class ScoutBriefCreateSerializer(serializers.Serializer):
     budget_min_ksh = serializers.IntegerField(min_value=0)
     budget_max_ksh = serializers.IntegerField(min_value=0)
-    preferred_areas = serializers.CharField()
+    preferred_areas = serializers.CharField(max_length=500)
     must_haves = serializers.JSONField(required=False, default=dict)
     move_in_date = serializers.DateField(required=False, allow_null=True)
 
@@ -138,6 +156,8 @@ class ScoutBriefCreateSerializer(serializers.Serializer):
             attrs["must_haves"] = {}
         elif not isinstance(must_haves, dict):
             raise serializers.ValidationError({"must_haves": "Must be a JSON object."})
+        else:
+            attrs["must_haves"] = _bounded_must_haves(must_haves)
         return attrs
 
     def create(self, validated_data):
@@ -254,7 +274,7 @@ class PublicBriefShareSerializer(serializers.Serializer):
             "current_stage": brief.current_stage,
             "budget_min_ksh": brief.budget_min_ksh,
             "budget_max_ksh": brief.budget_max_ksh,
-            "preferred_areas": brief.preferred_areas,
+            "preferred_areas": (brief.preferred_areas or "")[:500],
             "must_haves": sanitize_public_must_haves(raw_must),
             "move_in_date": brief.move_in_date,
             "linked_listing": linked_listing_payload(raw_must, request),
