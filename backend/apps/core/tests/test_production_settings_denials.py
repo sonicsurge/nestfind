@@ -113,3 +113,73 @@ def test_production_rejects_noncanonical_origins(origin):
     result = _import_production(env)
     assert result.returncode != 0
     assert "canonical https origins" in (result.stderr + result.stdout)
+
+
+# ---------------------------------------------------------------------------
+# FE-12: BFF upstream host must be in ALLOWED_HOSTS (PR-9.48)
+# ---------------------------------------------------------------------------
+
+_HEALTH_PROBE_SCRIPT = """
+import django
+django.setup()
+from django.test import Client
+c = Client(raise_request_exception=False)
+r = c.get("/api/v1/health/", HTTP_HOST={host!r}, HTTP_X_FORWARDED_PROTO="https")
+print(r.status_code)
+"""
+
+
+def _run_health_probe(env: dict[str, str], http_host: str) -> subprocess.CompletedProcess[str]:
+    """Run a health probe against production-configured Django using the given Host header.
+
+    X-Forwarded-Proto: https is included to match the production BFF path, so
+    SECURE_SSL_REDIRECT does not shadow a DisallowedHost result.
+    """
+    script = _HEALTH_PROBE_SCRIPT.format(host=http_host)
+    prod_env = dict(env)
+    prod_env["DJANGO_SETTINGS_MODULE"] = "config.production_settings"
+    return subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(BACKEND_ROOT),
+        env=prod_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_bff_loopback_host_disallowed_in_production():
+    """Reproducing check for FE-12.
+
+    .env.production.example formerly set API_ORIGIN=http://127.0.0.1:8000.
+    The Next BFF then sent every upstream request with Host: 127.0.0.1:8000.
+    Django rejects this with 400 DisallowedHost because ALLOWED_HOSTS never
+    contains loopback addresses in production settings (PR-9.30).
+    """
+    env = _base_env()
+    result = _run_health_probe(env, "127.0.0.1:8000")
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "400" in result.stdout, (
+        f"Expected Django to reject loopback Host with 400, got: {result.stdout!r}\n"
+        f"{result.stderr}"
+    )
+
+
+def test_bff_public_hostname_accepted_in_production():
+    """Documented fix for FE-12.
+
+    When API_ORIGIN uses the public hostname (the documented approach), the
+    BFF sends requests with Host: <public-hostname>. Django accepts this
+    because the public hostname is in ALLOWED_HOSTS.
+
+    On a real server /etc/hosts (or DNS) maps the public hostname to 127.0.0.1
+    so TCP still connects to loopback — the same mechanism the QEMU rehearsal
+    script uses (configure-rehearsal-env.sh).
+    """
+    env = _base_env()
+    result = _run_health_probe(env, "staging.nestfind.example.ke")
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "200" in result.stdout, (
+        f"Expected Django to accept public hostname with 200, got: {result.stdout!r}\n"
+        f"{result.stderr}"
+    )

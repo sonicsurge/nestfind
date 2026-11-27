@@ -103,4 +103,15 @@ for service in nestfind-backend nestfind-frontend; do
     exit 1
   fi
 done
+# BFF upstream health probe (ADR-010 / PR-9.48 / FE-12): verify that Django
+# accepts requests from the BFF using the public hostname via the /etc/hosts
+# loopback mapping.  A 400 here means the mapping above did not take effect.
+bff_status="$(curl -s -o /dev/null -w "%{http_code}" \
+  -H "Host: ${hostname}" http://127.0.0.1:8000/api/v1/health/)"
+if [[ "${bff_status}" != "200" ]]; then
+  echo "BFF health probe failed: http://127.0.0.1:8000/api/v1/health/ returned ${bff_status}" >&2
+  echo "Ensure /etc/hosts maps ${hostname} to 127.0.0.1 and API_ORIGIN matches." >&2
+  exit 1
+fi
+echo "BFF health probe: 200 OK (${hostname} -> 127.0.0.1:8000)"
 echo "Configured ${hostname}. QEMU demo data is not persisted as a service setting."

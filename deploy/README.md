@@ -43,6 +43,26 @@ and do not permit a second proxy to send these headers unless the design and
    database, Redis, and mail credentials out of the repository and shell
    history. `API_ORIGIN` and `NESTFIND_EDGE_CLIENT_IP_HEADER` belong only in
    the frontend file; Django settings belong in the backend file.
+
+   **BFF upstream host rule (ADR-010 / FE-12):** `API_ORIGIN` in
+   `frontend.env` must use the public hostname (the same value as
+   `ALLOWED_HOSTS`), not `127.0.0.1`. Django's production settings reject any
+   request whose `Host` header is not in `ALLOWED_HOSTS`; a loopback origin
+   causes every BFF request to return 400. After writing `frontend.env`, add a
+   loopback mapping so TCP still stays on the same server:
+
+   ```
+   echo "127.0.0.1 <hostname>  # nestfind-bff-upstream" >> /etc/hosts
+   ```
+
+   Verify before starting services:
+
+   ```bash
+   curl -s -o /dev/null -w "%{http_code}" \
+     -H "Host: <hostname>" http://127.0.0.1:8000/api/v1/health/
+   # Must print 200
+   ```
+
 4. Replace `__STAGING_HOSTNAME__` in the Nginx template, obtain the
    certificate, run `nginx -t`, then enable the site. Bind PostgreSQL and Redis
    to private service networks/loopback only; Nginx is the sole public app
