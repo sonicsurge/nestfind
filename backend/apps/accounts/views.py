@@ -4,6 +4,7 @@ from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import F, ProtectedError
 from rest_framework import status
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -26,11 +27,14 @@ from .serializers import (
     make_password_reset_uid,
 )
 from .throttles import (
+    LoginAccountThrottle,
     LoginIPThrottle,
     PasswordResetConfirmIPThrottle,
     PasswordResetIdentifierThrottle,
     PasswordResetIPThrottle,
     RegisterIPThrottle,
+    record_login_failure,
+    reset_login_counter,
 )
 
 
@@ -69,11 +73,27 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [LoginIPThrottle]
+    # LoginAccountThrottle checks for an active per-account back-off window.
+    # LoginIPThrottle limits the overall request rate from one IP (ADR-006 / PR-9.32).
+    throttle_classes = [LoginIPThrottle, LoginAccountThrottle]
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
+        email = str(request.data.get("email", "")).strip().lower()
+        try:
+            serializer.is_valid(raise_exception=True)
+        except DRFValidationError:
+            # Record a failure against the account so the per-account back-off
+            # accumulates across IPs.  The generic 400 body is unchanged; we do
+            # not reveal whether the account exists or is in back-off.
+            if email:
+                record_login_failure(email)
+            raise
+        # Successful login: clear the failure counter so the account is no longer
+        # in back-off and an attacker cannot see success/fail by watching the
+        # back-off window expire.
+        if email:
+            reset_login_counter(email)
         return Response(tokens_for_user(serializer.validated_data["user"]))
 
 

@@ -1,10 +1,15 @@
 """Shared-cache auth abuse throttles."""
 
 import hashlib
+import hmac as _hmac_mod
+import logging
+import time
 
 from django.conf import settings
 from django.core.cache import caches
-from rest_framework.throttling import SimpleRateThrottle
+from rest_framework.throttling import BaseThrottle, SimpleRateThrottle
+
+logger = logging.getLogger("nestfind.auth")
 
 
 class _SecurityThrottle(SimpleRateThrottle):
@@ -67,3 +72,118 @@ class RegisterIPThrottle(_SecurityThrottle):
         if request.method != "POST":
             return None
         return self.cache_format % {"scope": self.scope, "ident": self._ip(request)}
+
+
+# ---------------------------------------------------------------------------
+# PR-9.47 — per-account failed-login back-off (FE-11)
+# ---------------------------------------------------------------------------
+
+# Backoff table: (failure_count_threshold, backoff_duration_seconds).
+# Applied in ascending threshold order; the highest matching entry wins.
+_LOGIN_BACKOFF_TABLE: tuple[tuple[int, int], ...] = (
+    (5, 30),    # >=5  failures ->  30 s
+    (10, 120),  # >=10 failures ->   2 min
+    (15, 300),  # >=15 failures ->   5 min
+    (20, 900),  # >=20 failures ->  15 min  (cap; no permanent lock)
+)
+
+# Counter TTL: auto-expire the failure counter after 24 h of inactivity so
+# a dormant account is not locked for ever.
+_LOGIN_FAIL_COUNTER_TTL = 86_400
+
+
+def _account_key(email: str, prefix: str) -> tuple[str, object]:
+    """Return (cache_key, security_cache) for a normalised email.
+
+    The key uses HMAC-SHA256 keyed by SECRET_KEY so the raw email never
+    appears in cache keys (ADR-006 amendment PR-9.47).
+    """
+    secret = settings.SECRET_KEY.encode()
+    digest = _hmac_mod.new(
+        secret, email.strip().lower().encode("utf-8"), digestmod=hashlib.sha256
+    ).hexdigest()
+    alias = getattr(settings, "SECURITY_CACHE_ALIAS", "security")
+    return f"{prefix}:{digest}", caches[alias]
+
+
+def record_login_failure(email: str) -> None:
+    """Increment the per-account failure counter; set a backoff key when a threshold is crossed.
+
+    Called by LoginView on any ValidationError from the login serializer
+    (wrong password, inactive account).  Fails open on cache write errors
+    so a brief cache hiccup does not silently lock the account; the read
+    path in LoginAccountThrottle.allow_request fails closed.
+    """
+    fail_key, cache = _account_key(email, "login_fail")
+    backoff_key, _ = _account_key(email, "login_backoff")
+    try:
+        count = (cache.get(fail_key) or 0) + 1
+        cache.set(fail_key, count, timeout=_LOGIN_FAIL_COUNTER_TTL)
+        backoff_seconds = 0
+        for threshold, duration in _LOGIN_BACKOFF_TABLE:
+            if count >= threshold:
+                backoff_seconds = duration
+        if backoff_seconds:
+            until = time.time() + backoff_seconds
+            cache.set(backoff_key, until, timeout=backoff_seconds + 60)
+            # Log at the exact threshold crossings to aid alerting (PR-9.5.5).
+            if count in {t for t, _ in _LOGIN_BACKOFF_TABLE}:
+                # Emit only the first 8 hex chars of the HMAC digest — enough for
+                # correlation in logs but not enough to brute-force the email.
+                logger.warning(
+                    "login_account_spike key_prefix=%s count=%d backoff_s=%d",
+                    fail_key[fail_key.index(":") + 1 :][:8],
+                    count,
+                    backoff_seconds,
+                )
+    except Exception:
+        pass  # Fail open on write; throttle reads fail closed
+
+
+def reset_login_counter(email: str) -> None:
+    """Clear the per-account failure counter and backoff after a successful login."""
+    fail_key, cache = _account_key(email, "login_fail")
+    backoff_key, _ = _account_key(email, "login_backoff")
+    try:
+        cache.delete_many([fail_key, backoff_key])
+    except Exception:
+        pass
+
+
+class LoginAccountThrottle(BaseThrottle):
+    """Per-account failed-login back-off (PR-9.47 / FE-11).
+
+    Key: HMAC-SHA256 of the normalised email — no raw email in the cache.
+    Returns 429 while the account is in its back-off window.
+    A cache outage fails closed (allow_request returns False).
+
+    Does not use SimpleRateThrottle's sliding window; expiry is managed
+    explicitly by record_login_failure / reset_login_counter.
+    """
+
+    @property
+    def _cache(self):
+        alias = getattr(settings, "SECURITY_CACHE_ALIAS", "security")
+        return caches[alias]
+
+    def allow_request(self, request, view) -> bool:  # type: ignore[override]
+        if request.method != "POST":
+            return True
+        email = str(request.data.get("email", ""))
+        if not email:
+            return True
+        try:
+            backoff_key, cache = _account_key(email, "login_backoff")
+            backoff_until = cache.get(backoff_key)
+            if backoff_until is None:
+                return True
+            remaining = backoff_until - time.time()
+            if remaining <= 0:
+                return True
+            self._remaining_wait = float(remaining)
+            return False
+        except Exception:
+            return False  # Fail closed on cache outage
+
+    def wait(self) -> float:  # type: ignore[override]
+        return getattr(self, "_remaining_wait", 0.0)
