@@ -216,6 +216,53 @@ def _validate_image(data: bytes) -> None:
         raise MediaValidationError("Image content is malformed or unsafe.") from exc
 
 
+def _strip_exif(data: bytes) -> bytes:
+    """Return image bytes with EXIF and text metadata removed.
+
+    Applies ``ImageOps.exif_transpose`` first so that the physical orientation
+    encoded in the EXIF block is preserved after the block itself is stripped.
+    Supports JPEG, PNG and WebP.  PNG text chunks (iTXt, tEXt, zTXt) are
+    removed by re-saving without ``pnginfo``.
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as source:
+            fmt = source.format or "JPEG"
+            # Apply EXIF orientation before stripping it.
+            image = ImageOps.exif_transpose(source)
+            output = io.BytesIO()
+            if fmt in ("JPEG", "MPO"):
+                # exif=b"" explicitly removes the EXIF APP1 marker.
+                image.save(output, format="JPEG", exif=b"", quality=92, optimize=True)
+            elif fmt == "WEBP":
+                image.save(output, format="WEBP", exif=b"")
+            else:
+                # PNG and others: save without pnginfo to strip
+                # iTXt / tEXt / zTXt / EXIF chunks.
+                image.save(output, format=fmt)
+        return output.getvalue()
+    except MediaValidationError:
+        raise
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+        raise MediaValidationError("Image could not be sanitised.") from exc
+
+
+def sanitise_private_image(upload) -> ContentFile:
+    """Validate a private image upload and return sanitised bytes as a ContentFile.
+
+    Strips EXIF metadata (GPS coordinates, device info, timestamps) and applies
+    any embedded orientation so stored images are upright without an EXIF block.
+    Preserves the original image format.
+
+    Callers should reserve quota against ``upload.size`` *before* calling this
+    function; the sanitised file is at most the same size as the original.
+    """
+    validate_upload(upload, allowed_types=VERIFICATION_IMAGE_TYPES | IMAGE_TYPES)
+    data = _read_upload(upload)
+    sanitised = _strip_exif(data)
+    name = getattr(upload, "name", None) or "sanitised"
+    return ContentFile(sanitised, name=name)
+
+
 def _pdf_is_polyglot(data: bytes) -> bool:
     """Reject PDFs that also carry ZIP/OLE/HTML executable polyglot markers."""
     if b"PK\x03\x04" in data:

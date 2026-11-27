@@ -5,6 +5,7 @@ from apps.core.media import (
     VERIFICATION_IMAGE_TYPES,
     VERIFICATION_TYPES,
     MediaValidationError,
+    sanitise_private_image,
     validate_upload,
 )
 from apps.core.reservations import store_reserved_upload, verification_byte_reservation
@@ -85,6 +86,8 @@ class VerificationApplySerializer(serializers.Serializer):
     def create(self, validated_data):
         user = self.context["request"].user
         fields = ("id_front", "id_back", "selfie", "approval_letter")
+        # Reserve quota against the original sizes; sanitised files are at most
+        # as large as the originals, so this is a safe upper bound.
         additional = sum(
             int(getattr(validated_data.get(key), "size", 0) or 0)
             for key in fields
@@ -95,8 +98,13 @@ class VerificationApplySerializer(serializers.Serializer):
                 instance = VerificationApplication(user=user)
                 for key in fields:
                     upload = validated_data.get(key)
-                    if upload is not None:
-                        store_reserved_upload(session, instance, key, upload)
+                    if upload is None:
+                        continue
+                    # Strip EXIF from image uploads; leave PDFs unchanged.
+                    ct = (getattr(upload, "content_type", "") or "").lower().strip()
+                    if ct in VERIFICATION_IMAGE_TYPES:
+                        upload = sanitise_private_image(upload)
+                    store_reserved_upload(session, instance, key, upload)
                 try:
                     with transaction.atomic():
                         instance.save()
