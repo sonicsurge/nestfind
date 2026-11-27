@@ -3,6 +3,7 @@ import json
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
+from apps.listings.services import text_disclosure_findings
 from apps.scouts.models import (
     GuardianUpdateCode,
     ScoutBrief,
@@ -16,6 +17,9 @@ from apps.scouts.services import (
     render_guardian_update,
     sanitize_public_must_haves,
 )
+
+# PR-9.46: categories from text_disclosure_findings that must not appear in notes.
+_NOTE_BLOCKED_CATEGORIES = {"payment_instruction"}
 
 
 def _bounded_must_haves(value: dict) -> dict:
@@ -167,10 +171,29 @@ class ScoutBriefCreateSerializer(serializers.Serializer):
 
 class ScoutStageUpdateSerializer(serializers.Serializer):
     stage = serializers.ChoiceField(choices=ScoutStage.choices)
-    notes = serializers.CharField(required=False, allow_blank=True, default="")
+    # PR-9.46: explicit 2,000-character bound (ADR-010 / PR-9.33).
+    notes = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=2000
+    )
     guardian_update = serializers.ChoiceField(
         choices=GuardianUpdateCode.choices, required=False
     )
+
+    def validate_notes(self, value: str) -> str:
+        # PR-9.46: reject notes that contain payment instructions.
+        if value and value.strip():
+            findings = text_disclosure_findings({"notes": value})
+            blocked = [
+                f["category"]
+                for f in findings
+                if f["category"] in _NOTE_BLOCKED_CATEGORIES
+            ]
+            if blocked:
+                raise serializers.ValidationError(
+                    "Scout notes must not contain payment instructions. "
+                    "Direct the client to the Nestfind dashboard instead."
+                )
+        return value
 
     def validate(self, attrs):
         unexpected = set(self.initial_data) - {"stage", "notes", "guardian_update"}

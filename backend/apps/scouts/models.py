@@ -154,6 +154,9 @@ class ScoutStageLog(models.Model):
         related_name="stage_logs",
     )
     stage = models.CharField(max_length=20, choices=ScoutStage.choices)
+    # PR-9.46: explicit 2,000-character bound enforced at the serializer layer
+    # (ADR-010 / PR-9.33) and mirrored as a database CHECK constraint added in
+    # migration 0010_pr946_scout_stage_notes_bounds via RunSQL.
     notes = models.TextField(blank=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
