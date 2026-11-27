@@ -2,6 +2,8 @@
 # Static regression checks for deploy/backup/backup.sh.template.
 # Reproduces FE-15: plaintext files staged under mktemp -d (usually /tmp)
 # before age encryption, and system python used instead of venv.
+# Also reproduces NF-SEC-060: backup unit and script used QEMU layout paths
+# instead of VPS layout paths (NESTFIND_PYTHON / NESTFIND_BACKEND_DIR).
 #
 # These checks FAIL on the old code and PASS on the fixed streaming version.
 # No VM, network, database, or secrets required.
@@ -10,6 +12,8 @@ set -euo pipefail
 readonly repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 readonly backup_script="$repo_root/deploy/backup/backup.sh.template"
 readonly restore_script="$repo_root/deploy/backup/restore-stage.sh.template"
+readonly backup_service_template="$repo_root/deploy/systemd/nestfind-backup.service.template"
+readonly backend_service_template="$repo_root/deploy/systemd/nestfind-backend.service.template"
 failures=0
 
 check_pass() { echo "PASS: $1"; }
@@ -35,15 +39,18 @@ else
   check_pass "tar does not write plaintext --file= into workdir"
 fi
 
-# --- Check 3: venv python must be used, not system python ---
-echo "--- 3. venv python must be used for export_tombstone_ledger ---"
+# --- Check 3: NESTFIND_PYTHON env var must be used, not system python ---
+# (Originally FE-15: system vs venv python; updated for NF-SEC-060 to verify
+# that the interpreter is supplied via NESTFIND_PYTHON rather than a hardcoded
+# QEMU path.)
+echo "--- 3. NESTFIND_PYTHON env var must be used for export_tombstone_ledger ---"
 if grep -qE '^\s*python ' "$backup_script" || grep -q 'python /var/nestfind/backend/manage.py' "$backup_script"; then
-  check_fail "system python is called directly (not the release venv)"
+  check_fail "system python is called directly (not via NESTFIND_PYTHON)"
 fi
-if ! grep -q '/var/nestfind/current/.venv/bin/python' "$backup_script"; then
-  check_fail "venv python path /var/nestfind/current/.venv/bin/python not found in script"
+if ! grep -q 'NESTFIND_PYTHON' "$backup_script"; then
+  check_fail "NESTFIND_PYTHON env var not referenced in script (venv python not invoked via env var)"
 else
-  check_pass "venv python /var/nestfind/current/.venv/bin/python is used"
+  check_pass "NESTFIND_PYTHON env var is used for python interpreter"
 fi
 
 # --- Check 4: mktemp must not default to /tmp ---
@@ -100,6 +107,59 @@ if grep -q 'sha256sum --check' "$restore_script"; then
   check_pass "sha256sum --check present in restore script"
 else
   check_fail "sha256sum --check not found in restore script"
+fi
+
+echo ""
+echo "=== NF-SEC-060 layout-mismatch checks (backup-unit-layout) ==="
+
+# --- Check 10: backup script must NOT use the hardcoded QEMU venv path ---
+echo "--- 10. (NF-SEC-060) QEMU venv path must not be hardcoded in backup script ---"
+if grep -q '/var/nestfind/current/.venv/bin/python' "$backup_script"; then
+  check_fail "QEMU layout path /var/nestfind/current/.venv/bin/python is still hardcoded (use NESTFIND_PYTHON env var)"
+else
+  check_pass "hardcoded QEMU venv path not found; env-var approach expected"
+fi
+
+# --- Check 11: backup script must default NESTFIND_PYTHON to VPS venv path ---
+echo "--- 11. (NF-SEC-060) NESTFIND_PYTHON must default to VPS path /var/nestfind/venv/bin/python ---"
+if ! grep -q '/var/nestfind/venv/bin/python' "$backup_script"; then
+  check_fail "VPS default /var/nestfind/venv/bin/python not found in backup script"
+else
+  check_pass "NESTFIND_PYTHON defaults to /var/nestfind/venv/bin/python (VPS layout)"
+fi
+
+# --- Check 12: backup script must NOT use the hardcoded QEMU manage.py path ---
+echo "--- 12. (NF-SEC-060) QEMU backend path must not be hardcoded in backup script ---"
+if grep -q '/var/nestfind/current/backend' "$backup_script"; then
+  check_fail "QEMU layout path /var/nestfind/current/backend is still hardcoded (use NESTFIND_BACKEND_DIR env var)"
+elif ! grep -q '/var/nestfind/backend' "$backup_script"; then
+  check_fail "VPS default /var/nestfind/backend not found in backup script (NESTFIND_BACKEND_DIR default missing)"
+else
+  check_pass "NESTFIND_BACKEND_DIR defaults to /var/nestfind/backend; hardcoded QEMU path absent"
+fi
+
+# --- Check 13: backup service ExecStart must reference the installed path ---
+echo "--- 13. (NF-SEC-060) backup service ExecStart must use /usr/local/lib/nestfind/backup.sh ---"
+if grep -q '/var/nestfind/current/deploy/backup' "$backup_service_template"; then
+  check_fail "ExecStart still references /var/nestfind/current/deploy/backup (run from release tree)"
+elif ! grep -q '/usr/local/lib/nestfind/backup.sh' "$backup_service_template"; then
+  check_fail "ExecStart does not use the documented install path /usr/local/lib/nestfind/backup.sh"
+else
+  check_pass "ExecStart uses installed path /usr/local/lib/nestfind/backup.sh"
+fi
+
+# --- Check 14: NESTFIND_BACKEND_DIR default must match backend service WorkingDirectory ---
+echo "--- 14. (NF-SEC-060) NESTFIND_BACKEND_DIR default must match nestfind-backend WorkingDirectory ---"
+backend_working_dir=$(grep '^WorkingDirectory=' "$backend_service_template" | cut -d= -f2-)
+backup_backend_default=$(grep 'NESTFIND_BACKEND_DIR:=' "$backup_script" | sed 's/.*NESTFIND_BACKEND_DIR:=//;s/}.*//' | head -1)
+if [[ -z "$backend_working_dir" ]]; then
+  check_fail "WorkingDirectory not found in $backend_service_template"
+elif [[ -z "$backup_backend_default" ]]; then
+  check_fail "NESTFIND_BACKEND_DIR default not found in backup script"
+elif [[ "$backup_backend_default" != "$backend_working_dir" ]]; then
+  check_fail "NESTFIND_BACKEND_DIR default ($backup_backend_default) does not match backend WorkingDirectory ($backend_working_dir)"
+else
+  check_pass "NESTFIND_BACKEND_DIR default matches backend WorkingDirectory ($backend_working_dir)"
 fi
 
 echo ""

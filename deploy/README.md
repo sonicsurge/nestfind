@@ -76,3 +76,41 @@ The Nginx template serves `/static/` from disk and returns 404 for `/media/`.
 Public listing photos are released only through state-checked Nestfind API
 responses (ADR-012). Verify that during PR-10; a successful config test does
 not prove an object is authorized for public delivery.
+
+## Backup timer (PR-9.51 / PR-9.55)
+
+The backup script (`deploy/backup/backup.sh.template`) writes no plaintext to
+disk at any point; `pg_dump` and `tar` pipe directly through `age`.
+
+### Install
+
+The service unit (`deploy/systemd/nestfind-backup.service.template`) runs the
+script from a fixed installed path, **not** from the release tree.  Install it
+once (and after every update to the script) as root:
+
+```bash
+install -d -o root -g root -m 0755 /usr/local/lib/nestfind
+install -o root -g root -m 0755 \
+  /var/nestfind/current/deploy/backup/backup.sh.template \
+  /usr/local/lib/nestfind/backup.sh
+```
+
+### Configuration
+
+Create `/etc/nestfind/backup.env` from `deploy/backup/backup.env.example`,
+owned `root:nestfind`, mode `0640`.  The required keys are:
+
+| Key | VPS default | Notes |
+|---|---|---|
+| `BACKUP_AGE_RECIPIENT` | — | age public key; see §7.4 key-custody runbook |
+| `BACKUP_DESTINATION` | — | rclone remote:bucket/path |
+| `NESTFIND_BACKUP_CONFIRMED` | — | `synthetic-staging` or `real-data-approved-YYYY-MM-DD` |
+| `NESTFIND_PYTHON` | `/var/nestfind/venv/bin/python` | Override only on non-VPS layouts |
+| `NESTFIND_BACKEND_DIR` | `/var/nestfind/backend` | Override only on non-VPS layouts |
+
+Both `NESTFIND_PYTHON` and `NESTFIND_BACKEND_DIR` must be absolute paths to
+existing files or directories; the script exits non-zero and names the variable
+if either check fails.
+
+See `docs/sdlc/10-Deployment-Operations.md` §7 for the full key-custody
+runbook and first-run PR-10 evidence requirement.

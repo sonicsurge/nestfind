@@ -17,7 +17,7 @@ EnvironmentFile=/etc/nestfind/backup.env
 # flock -n exits 75 (treated as success) when a previous run is still holding
 # the lock, so a slow backup does not queue a concurrent second run.
 ExecStart=/usr/bin/flock -n -E 75 /var/nestfind/logs/backup.lock \
-    /usr/bin/bash /var/nestfind/current/deploy/backup/backup.sh.template
+    /usr/bin/bash /usr/local/lib/nestfind/backup.sh
 SuccessExitStatus=75
 # 4 hours: allow time for large private-media archives on slow uplinks.
 TimeoutStartSec=14400

@@ -64,9 +64,27 @@ for command in age pg_dump rclone sha256sum tar; do
   }
 done
 
-venv_python="/var/nestfind/current/.venv/bin/python"
-if [[ ! -x "$venv_python" ]]; then
-  echo "venv python not found at $venv_python; check /var/nestfind/current symlink" >&2
+# Paths sourced from /etc/nestfind/backup.env (above) with VPS defaults.
+# On the QEMU rehearsal guest, set NESTFIND_PYTHON and NESTFIND_BACKEND_DIR
+# in backup.env to the QEMU release-tree values if the backup unit is installed
+# there; on the VPS the defaults are correct.
+: "${NESTFIND_PYTHON:=/var/nestfind/venv/bin/python}"
+: "${NESTFIND_BACKEND_DIR:=/var/nestfind/backend}"
+
+if [[ "${NESTFIND_PYTHON:0:1}" != "/" ]]; then
+  echo "NESTFIND_PYTHON must be an absolute path: $NESTFIND_PYTHON" >&2
+  exit 1
+fi
+if [[ "${NESTFIND_BACKEND_DIR:0:1}" != "/" ]]; then
+  echo "NESTFIND_BACKEND_DIR must be an absolute path: $NESTFIND_BACKEND_DIR" >&2
+  exit 1
+fi
+if [[ ! -x "$NESTFIND_PYTHON" ]]; then
+  echo "NESTFIND_PYTHON not found or not executable: $NESTFIND_PYTHON" >&2
+  exit 1
+fi
+if [[ ! -d "$NESTFIND_BACKEND_DIR" ]]; then
+  echo "NESTFIND_BACKEND_DIR not found: $NESTFIND_BACKEND_DIR" >&2
   exit 1
 fi
 
@@ -117,7 +135,7 @@ stream_to_age private-media.tar \
 # 4. Tombstone ledger — written to encrypted volume, encrypted, then removed.
 #    The plaintext JSON exists only briefly on the encrypted volume.
 # ---------------------------------------------------------------------------
-"$venv_python" /var/nestfind/current/backend/manage.py export_tombstone_ledger \
+"$NESTFIND_PYTHON" "$NESTFIND_BACKEND_DIR/manage.py" export_tombstone_ledger \
   --output "$workdir/tombstone-ledger.json"
 age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" \
   --output "$workdir/tombstone-ledger.json.age" \
