@@ -1,0 +1,22 @@
+# Shared security response headers (PR-9.50).
+#
+# USAGE: include this file in every location block that adds its own
+# add_header directives.  Nginx drops all headers inherited from the
+# enclosing server block as soon as a location block defines any add_header
+# of its own, so this snippet must be repeated explicitly in each such block.
+#
+# Content-Security-Policy is intentionally NOT included here.
+# - Proxied routes (/): Next.js middleware emits a per-request nonce-based CSP.
+# - Static assets (/static/): the location block sets a static resource CSP.
+# Adding a second CSP header to proxied responses would force the browser to
+# evaluate the intersection of both policies, invalidating the nonce.
+#
+# Install as /etc/nginx/snippets/nestfind-security-headers.conf after
+# substituting __STAGING_HOSTNAME__ wherever needed.
+
+add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "DENY" always;
+add_header Referrer-Policy "no-referrer" always;
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+add_header Permissions-Policy "geolocation=(self), camera=(), microphone=()" always;
