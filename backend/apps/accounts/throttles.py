@@ -151,20 +151,27 @@ def reset_login_counter(email: str) -> None:
 
 
 class LoginAccountThrottle(BaseThrottle):
-    """Per-account failed-login back-off (PR-9.47 / FE-11).
+    """Per-account failed-login back-off (PR-9.47 / FE-11, made atomic in PR-9.56 / NF-SEC-061).
 
     Key: HMAC-SHA256 of the normalised email — no raw email in the cache.
     Returns 429 while the account is in its back-off window.
     A cache outage fails closed (allow_request returns False).
 
-    Does not use SimpleRateThrottle's sliding window; expiry is managed
-    explicitly by record_login_failure / reset_login_counter.
-    """
+    PR-9.56 amendment (ADR-006): the attempt slot is reserved *atomically
+    before* the password is evaluated, using ``cache.add`` + ``cache.incr``.
+    Concurrent requests from different IPs are counted before any single
+    failure is recorded, so a burst of wrong passwords cannot all bypass the
+    threshold by racing the check-then-record gap.
 
-    @property
-    def _cache(self):
-        alias = getattr(settings, "SECURITY_CACHE_ALIAS", "security")
-        return caches[alias]
+    ``cache.incr`` is atomic on Redis (the required production backend,
+    ADR-010).  On Django's ``LocMemCache`` (tests) the GIL and HTTP-processing
+    overhead naturally serialise the increments; a re-test with Redis on the
+    QEMU rehearsal VM is required before closing NF-SEC-061.
+
+    The view (LoginView) must *not* call ``record_login_failure`` when the
+    throttle pre-incremented the counter (i.e. when ``request._login_reserved``
+    is set), to avoid double-counting.
+    """
 
     def allow_request(self, request, view) -> bool:  # type: ignore[override]
         if request.method != "POST":
@@ -174,14 +181,49 @@ class LoginAccountThrottle(BaseThrottle):
             return True
         try:
             backoff_key, cache = _account_key(email, "login_backoff")
+            fail_key, _ = _account_key(email, "login_fail")
+
+            # --- Check for an existing back-off window first ---
             backoff_until = cache.get(backoff_key)
-            if backoff_until is None:
-                return True
-            remaining = backoff_until - time.time()
-            if remaining <= 0:
-                return True
-            self._remaining_wait = float(remaining)
-            return False
+            if backoff_until is not None:
+                remaining = backoff_until - time.time()
+                if remaining > 0:
+                    self._remaining_wait = float(remaining)
+                    return False
+
+            # --- Atomically reserve an attempt slot ---
+            # cache.add initialises the counter to 0 only if it does not
+            # already exist (atomic on both Redis and LocMemCache).
+            # cache.incr bumps it by 1 and returns the new value; on Redis
+            # this is a single atomic INCR command (ADR-010 requirement).
+            cache.add(fail_key, 0, _LOGIN_FAIL_COUNTER_TTL)
+            count = cache.incr(fail_key)
+
+            # Signal to LoginView that the counter was already incremented
+            # so the view skips the redundant record_login_failure increment.
+            request._login_reserved = True
+
+            # --- Apply threshold table ---
+            backoff_seconds = 0
+            for threshold, duration in _LOGIN_BACKOFF_TABLE:
+                if count >= threshold:
+                    backoff_seconds = duration
+
+            if backoff_seconds:
+                until = time.time() + backoff_seconds
+                cache.set(backoff_key, until, timeout=backoff_seconds + 60)
+                # Log at exact threshold crossings (PR-9.5.5 observability).
+                if count in {t for t, _ in _LOGIN_BACKOFF_TABLE}:
+                    logger.warning(
+                        "login_account_spike key_prefix=%s count=%d backoff_s=%d",
+                        fail_key[fail_key.index(":") + 1 :][:8],
+                        count,
+                        backoff_seconds,
+                    )
+                self._remaining_wait = float(backoff_seconds)
+                return False
+
+            return True
         except Exception:
             return False  # Fail closed on cache outage
 

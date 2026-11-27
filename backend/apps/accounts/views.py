@@ -83,10 +83,12 @@ class LoginView(APIView):
         try:
             serializer.is_valid(raise_exception=True)
         except DRFValidationError:
-            # Record a failure against the account so the per-account back-off
-            # accumulates across IPs.  The generic 400 body is unchanged; we do
-            # not reveal whether the account exists or is in back-off.
-            if email:
+            # PR-9.56 / NF-SEC-061: LoginAccountThrottle atomically pre-incremented
+            # the fail counter before the password was evaluated (request._login_reserved
+            # is set).  Calling record_login_failure here would double-count.  Only
+            # fall back to it when the throttle did not run (blank email or unexpected
+            # code path that left _login_reserved unset).
+            if email and not getattr(request, "_login_reserved", False):
                 record_login_failure(email)
             raise
         # Successful login: clear the failure counter so the account is no longer
