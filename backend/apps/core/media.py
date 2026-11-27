@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
 import shutil
 import warnings
@@ -16,6 +17,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from rest_framework.exceptions import APIException
+
+logger = logging.getLogger(__name__)
 
 
 def _restore_gate_open() -> bool:
@@ -373,7 +376,21 @@ def safe_image_response(file_field) -> FileResponse:
         from django.http import Http404
 
         raise Http404("Media serving is disabled pending restore reconciliation.")
-    response = FileResponse(file_field.open("rb"), content_type="image/jpeg")
+    try:
+        fh = file_field.open("rb")
+    except FileNotFoundError:
+        # The blob was deleted out-of-band (e.g. a revoked derivative whose
+        # on_commit cleanup ran between the DB read and this open).  Return 404
+        # so callers see a recoverable error rather than a 500 (PR-9.44).
+        # Log at warning without the storage key to avoid leaking internal paths.
+        logger.warning(
+            "Public media blob missing at response boundary (field=%s).",
+            file_field.field.name,
+        )
+        from django.http import Http404
+
+        raise Http404("Image not found.")
+    response = FileResponse(fh, content_type="image/jpeg")
     # Both authenticated previews and public derivatives are state-bound URLs.
     # Do not let an intermediary continue serving a photo after revocation.
     response["Cache-Control"] = "private, no-store"

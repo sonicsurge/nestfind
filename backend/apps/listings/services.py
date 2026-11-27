@@ -288,14 +288,17 @@ def _restore_photos_from_snapshot(listing: Listing, photo_snaps: list) -> None:
         photo.image.name = entry.get("image") or ""
         photo.quarantine_image.name = entry.get("quarantine_image") or ""
         photo.normalized_image.name = entry.get("normalized_image") or ""
-        photo.published_image.name = entry.get("published_image") or ""
+        # published_image is intentionally NOT restored here (PR-9.44 / ADR-012).
+        # cancel_listing_edit calls publish_listing_media after this function to
+        # regenerate the derivative from normalized_image, so a stale blob name
+        # (whose underlying file may have been deleted by revoke_listing_media's
+        # on_commit callback) is never written back to the DB.
         photo.sort_order = int(entry.get("sort_order") or 0)
         photo.save(
             update_fields=[
                 "image",
                 "quarantine_image",
                 "normalized_image",
-                "published_image",
                 "sort_order",
             ]
         )
@@ -425,6 +428,12 @@ def cancel_listing_edit(listing: Listing) -> Listing:
         listing.edit_snapshot = None
         listing.save()
         _restore_photos_from_snapshot(listing, snapshot.get("photos") or [])
+        if from_status == ListingStatus.PUBLISHED:
+            # Regenerate the public derivative from normalized_image (PR-9.44,
+            # ADR-012).  _restore_photos_from_snapshot never writes published_image,
+            # so publish_listing_media always regenerates from scratch here rather
+            # than finding an existing derivative and skipping the photo.
+            publish_listing_media(listing)
     return listing
 
 
