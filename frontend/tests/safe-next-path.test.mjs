@@ -33,6 +33,24 @@ test("off-origin and malformed next values are rejected", () => {
   }
 });
 
+test("dot-segment payloads are rejected (PR-9.53 / FE-02 reopened)", () => {
+  // These bypass the origin check by having the URL parser normalise the
+  // dot-segment away, leaving a pathname starting with "//".  Next.js then
+  // treats "//evil.example/pay" as a protocol-relative URL.
+  const dotSegments = [
+    "/.//evil.example/pay",
+    "/..//evil.example/pay",
+    "/x/..//evil.example/pay",
+    "/%2e//evil.example",         // percent-encoded single dot
+    "/%2E%2E//evil.example",       // percent-encoded double dot
+    "/.%2f/evil.example",          // dot then encoded slash
+  ];
+  for (const value of dotSegments) {
+    const result = safeNextPath(value, ORIGIN);
+    assert.equal(result, null, `expected null for dot-segment ${JSON.stringify(value)}`);
+  }
+});
+
 test("same-origin paths are accepted and normalised", () => {
   assert.equal(safeNextPath("/dashboard", ORIGIN), "/dashboard");
   assert.equal(safeNextPath("/listings/abc?x=1#y", ORIGIN), "/listings/abc?x=1#y");
