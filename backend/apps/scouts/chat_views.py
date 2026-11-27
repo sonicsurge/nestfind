@@ -60,6 +60,8 @@ class BriefChatView(APIView):
             limit = clamp_poll_limit(request.query_params.get("limit"))
             messages = list_messages(
                 thread,
+                brief=brief,
+                caller=request.user,
                 after_id=request.query_params.get("after"),
                 limit=limit,
             )

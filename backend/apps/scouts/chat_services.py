@@ -87,7 +87,21 @@ def clamp_poll_limit(raw_limit) -> int:
     return limit
 
 
-def list_messages(thread: ChatThread, *, after_id=None, limit: int = CHAT_MAX_POLL_PAGE):
+def list_messages(
+    thread: ChatThread,
+    *,
+    brief: ScoutBrief | None = None,
+    caller=None,
+    after_id=None,
+    limit: int = CHAT_MAX_POLL_PAGE,
+):
+    """Return messages for the thread, filtered by caller role.
+
+    PR-9.60: when the caller is the currently assigned scout (not the client),
+    messages are capped to those created on or after brief.scout_assigned_at.
+    The client always sees the full history.  Pass ``brief`` explicitly so the
+    caller can supply the already-loaded ScoutBrief and avoid a second DB hit.
+    """
     page = min(max(int(limit), 1), CHAT_MAX_POLL_PAGE)
     qs = thread.messages.select_related(
         "sender",
@@ -96,6 +110,18 @@ def list_messages(thread: ChatThread, *, after_id=None, limit: int = CHAT_MAX_PO
         "quoted_stage_log",
         "quoted_stage_log__updated_by",
     )
+
+    # Apply scout history cap: if the caller is the assigned scout (not the
+    # client) and scout_assigned_at is set, hide pre-assignment messages.
+    if caller is not None and brief is not None:
+        if (
+            brief.assigned_scout_id is not None
+            and brief.assigned_scout_id == getattr(caller, "id", None)
+            and brief.assigned_scout_id != brief.client_id
+            and brief.scout_assigned_at is not None
+        ):
+            qs = qs.filter(created_at__gte=brief.scout_assigned_at)
+
     cursor = parse_poll_cursor(after_id)
     if cursor is not None:
         try:

@@ -86,6 +86,9 @@ class ScoutBrief(models.Model):
         blank=True,
         related_name="assigned_briefs",
     )
+    # PR-9.60: timestamp set when assigned_scout is set; cleared on unassign.
+    # list_messages caps the scout's view to messages on or after this date.
+    scout_assigned_at = models.DateTimeField(null=True, blank=True)
     budget_min_ksh = models.PositiveIntegerField()
     budget_max_ksh = models.PositiveIntegerField()
     preferred_areas = models.TextField()

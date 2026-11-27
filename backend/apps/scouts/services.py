@@ -238,9 +238,13 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
         _cancel_future_scheduled_viewings(brief, actor=assigned_by)
 
     brief.assigned_scout = scout
+    # PR-9.60: stamp the assignment time so list_messages can cap the scout's view.
+    brief.scout_assigned_at = timezone.now()
     if brief.current_stage == ScoutStage.BRIEF:
         brief.current_stage = ScoutStage.SCOUTING
-        brief.save(update_fields=["assigned_scout", "current_stage", "updated_at"])
+        brief.save(
+            update_fields=["assigned_scout", "scout_assigned_at", "current_stage", "updated_at"]
+        )
         ScoutStageLog.objects.create(
             brief=brief,
             stage=ScoutStage.SCOUTING,
@@ -254,7 +258,7 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
             )
         )
     else:
-        brief.save(update_fields=["assigned_scout", "updated_at"])
+        brief.save(update_fields=["assigned_scout", "scout_assigned_at", "updated_at"])
         transaction.on_commit(lambda: send_scout_assigned_email(brief))
     ScoutAuditEvent.objects.create(
         brief=brief,

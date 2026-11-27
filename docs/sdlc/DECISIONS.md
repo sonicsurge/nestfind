@@ -83,6 +83,8 @@ Prompted by **pr-navigator**: save important decisions here before coding.
 
 - Amendment 2026-11-27 (PR-9.59, finding I-03 part 1): **Chat image attachments are EXIF-stripped before storage.** `sanitise_private_image` applies `ImageOps.exif_transpose` to preserve physical orientation, then re-saves the image without the EXIF block (`exif=b""` for JPEG/WebP, no `pnginfo` for PNG). The quota reservation is taken against the original upload size (a safe upper bound). Non-image attachments (PDF, DOCX, XLSX, text) are unaffected.
 
+- Amendment 2026-11-27 (PR-9.60, finding I-03 part 2, user decision 2026-11-27): **Reassigned scout sees chat history from their assignment date only.** `ScoutBrief` gains a `scout_assigned_at` (nullable `DateTimeField`). `assign_scout` sets it to `timezone.now()` on every assignment (initial and reassignment) and clears it when `assigned_scout` is set to `None`. `list_messages` applies `created_at__gte=brief.scout_assigned_at` when the caller is the currently assigned scout and `scout_assigned_at` is set; the brief's client always sees the full history. The `is_chat_participant` gate (`user_can_access_brief_chat`) is unchanged. The `after` cursor works within the capped window. A first-ever assignment with no prior messages in the thread is unaffected (the cap applies from the moment of assignment, not retroactively). Closing I-03 (part 2) requires a dated independent re-test against the merged revision.
+
 ### ADR-010 — Same-origin BFF authentication and forwarding boundary (PR-9.3/9.4; amended PR-9.20)
 - Date: 2026-10; amended 2026-11
 - Status: Accepted
