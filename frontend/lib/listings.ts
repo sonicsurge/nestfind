@@ -67,6 +67,8 @@ export type Listing = {
   can_cancel_edit?: boolean;
   moderation_hold?: boolean;
   public_text_findings?: { field: string; category: string }[];
+  /** Staff-only: number of open reports. Present only on admin queue responses. */
+  open_report_count?: number;
   photos: ListingPhoto[];
   created_at: string;
   updated_at: string;

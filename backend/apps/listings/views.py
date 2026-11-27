@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import Count, Q
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
@@ -23,6 +23,7 @@ from apps.listings.models import (
 )
 from apps.listings.permissions import IsPoster, IsVerifiedPoster
 from apps.listings.serializers import (
+    AdminListingSerializer,
     DisclosureGrantCreateSerializer,
     DisclosureGrantRevokeSerializer,
     DisclosureGrantSerializer,
@@ -534,9 +535,15 @@ class AdminPendingListingListView(APIView):
             Listing.objects.filter(status=ListingStatus.PENDING_REVIEW)
             .select_related("property_type", "university", "poster")
             .prefetch_related("photos")
+            .annotate(
+                open_report_count=Count(
+                    "reports",
+                    filter=Q(reports__status=ReportStatus.OPEN),
+                )
+            )
         )
         return Response(
-            ListingSerializer(qs, many=True, context={"request": request}).data
+            AdminListingSerializer(qs, many=True, context={"request": request}).data
         )
 
 

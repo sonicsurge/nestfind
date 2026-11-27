@@ -733,19 +733,31 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
             # ADR-017: an erased poster's shell is never public again.
             raise ValueError("The listing subject has erased their account.")
         if status == ReportStatus.TAKEN_DOWN:
-            snapshot = listing.edit_snapshot if isinstance(listing.edit_snapshot, dict) else {}
-            withdrawn_published = (
-                listing.status == ListingStatus.DRAFT
-                and snapshot.get("from_status") == ListingStatus.PUBLISHED
-            )
-            if listing.status != ListingStatus.PUBLISHED and not withdrawn_published:
-                raise ValueError("Only a published listing can be taken down.")
+            # ADR-012 (amended PR-9.57): take-down accepts every non-archived
+            # state so a reported poster cannot evade enforcement by withdrawing
+            # and resubmitting. Allowed transitions:
+            #   published     → archived  (revoke media; remove from browse)
+            #   pending_review→ draft     (remove from approval queue; hold blocks
+            #                              cancel-edit and republish)
+            #   draft         → draft     (hold blocks cancel-edit and republish)
+            _TAKEDOWN_ALLOWED = frozenset({
+                ListingStatus.PUBLISHED,
+                ListingStatus.DRAFT,
+                ListingStatus.PENDING_REVIEW,
+            })
+            if listing.status not in _TAKEDOWN_ALLOWED:
+                raise ValueError("Only a non-archived listing can be taken down.")
             revoke_listing_media(listing)
-            if not withdrawn_published:
-                # A withdrawn-to-draft listing keeps its draft status; the hold
-                # stops cancel-edit from republishing it unreviewed.
+            if listing.status == ListingStatus.PUBLISHED:
                 listing.status = ListingStatus.ARCHIVED
                 listing.save(update_fields=["status", "updated_at"])
+            elif listing.status == ListingStatus.PENDING_REVIEW:
+                # Remove from the approval queue; the hold set below blocks
+                # the poster from republishing without staff review.
+                listing.status = ListingStatus.DRAFT
+                listing.save(update_fields=["status", "updated_at"])
+            # DRAFT stays DRAFT; the hold set below blocks cancel-edit and
+            # any direct republish attempt.
             apply_moderation_hold(
                 listing,
                 reviewer=reviewer,

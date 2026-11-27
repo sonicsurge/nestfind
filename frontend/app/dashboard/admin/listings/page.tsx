@@ -124,12 +124,18 @@ function AdminListingsBody() {
         ) : (
           <ul className="mt-8 grid grid-cols-1 gap-4">
             {pending.map((listing) => (
-              <ListingCard
-                key={listing.id}
-                listing={listing}
-                href={`/dashboard/admin/listings/${listing.id}`}
-                statusText={statusLabel(listing.status)}
-              />
+              <li key={listing.id} className="relative">
+                {(listing.open_report_count ?? 0) > 0 && (
+                  <span className="absolute right-3 top-3 z-10 rounded bg-red-600 px-2 py-0.5 font-[family-name:var(--font-sans)] text-xs font-semibold text-white">
+                    Open report
+                  </span>
+                )}
+                <ListingCard
+                  listing={listing}
+                  href={`/dashboard/admin/listings/${listing.id}`}
+                  statusText={statusLabel(listing.status)}
+                />
+              </li>
             ))}
           </ul>
         )}

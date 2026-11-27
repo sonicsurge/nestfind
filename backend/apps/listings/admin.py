@@ -1,4 +1,5 @@
 from django.contrib import admin, messages
+from django.db.models import Count, Q
 
 from apps.listings.models import (
     Listing,
@@ -10,6 +11,7 @@ from apps.listings.models import (
     PropertyType,
     Report,
     ReportEnforcementEvent,
+    ReportStatus,
 )
 from apps.listings.services import reject_listing
 
@@ -72,8 +74,22 @@ class ListingAdmin(admin.ModelAdmin):
         "viewing_scheduled_at",
         "published_at",
         "created_at",
+        "open_report_count",
     )
     list_filter = ("status", "visibility", "is_furnished")
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return qs.annotate(
+            open_report_count=Count(
+                "reports",
+                filter=Q(reports__status=ReportStatus.OPEN),
+            )
+        )
+
+    @admin.display(description="Open reports", ordering="open_report_count")
+    def open_report_count(self, obj):
+        return obj.open_report_count
     search_fields = ("title", "location_text", "poster__email", "caretaker_name")
     readonly_fields = (
         "id",

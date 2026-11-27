@@ -164,6 +164,21 @@ class ListingSerializer(serializers.ModelSerializer):
         return public_text_disclosure_findings(obj)
 
 
+class AdminListingSerializer(ListingSerializer):
+    """Staff-only extension of ListingSerializer.
+
+    Adds ``open_report_count`` sourced from a queryset annotation.  This field
+    must NEVER appear on ``ListingSerializer`` itself, so poster and public
+    responses never carry it (PR-9.57 scope contract).
+    """
+
+    open_report_count = serializers.IntegerField(read_only=True)
+
+    class Meta(ListingSerializer.Meta):
+        fields = ListingSerializer.Meta.fields + ("open_report_count",)
+        read_only_fields = fields
+
+
 class PublicListingSerializer(serializers.ModelSerializer):
     """Public browse — fuzzed pin until unlock; never includes phones."""
 
