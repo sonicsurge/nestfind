@@ -62,6 +62,10 @@ install -d -o nestfind -g nestfind -m 0750 \
 install -d -o nestfind -g nestfind -m 0750 /var/nestfind/media/public
 install -d -o nestfind -g nestfind -m 0700 /var/nestfind/media/private
 install -d -o root -g nestfind -m 0750 /etc/nestfind
+# Rehearsal marker: seed_demo refuses production_settings without this file.
+# It is root-owned and readable only inside the guest. Creating it here (and
+# only here) means it cannot be pre-created on a real VPS by setting an env var.
+install -m 0444 -o root -g nestfind /dev/null /etc/nestfind/rehearsal.marker
 
 # Unix-socket peer authentication means the service has no PostgreSQL password
 # to place in an env file. PostgreSQL remains local-only by its packaged

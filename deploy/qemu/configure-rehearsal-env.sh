@@ -85,8 +85,14 @@ runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/
 runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py migrate --noinput
 if [[ "${NESTFIND_QEMU_DEMO_SEED:-}" == "1" ]]; then
   echo "Seeding approved synthetic QEMU staging demo data; the testing flag is scoped to this command." >&2
+  # --credentials-out receives a 0600 file written by seed_demo itself.
+  # The host reads it via scp after the guest finishes; it is never printed to
+  # stdout or logged. mode 0600 is set by seed_demo; chown reinforces it.
   runuser --user=nestfind -- env NESTFIND_TESTING=1 \
-    /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py seed_demo
+    /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py seed_demo \
+    --credentials-out /var/nestfind/demo-credentials
+  chown nestfind:nestfind /var/nestfind/demo-credentials
+  chmod 0600 /var/nestfind/demo-credentials
 fi
 runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py collectstatic --noinput
 systemctl restart nestfind-backend nestfind-frontend

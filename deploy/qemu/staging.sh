@@ -258,6 +258,24 @@ start_vm() {
     echo "Guest finished without reporting a temporary Cloudflare URL." >&2
     exit 1
   }
+
+  # Fetch the generated demo credentials from the guest to a host-local 0600
+  # file. The guest file is 0600 / nestfind-owned; we use sudo to read it.
+  # The host-local file never enters source control.
+  local host_creds_dir="${host_home}/.config/nestfind"
+  local host_creds="${host_creds_dir}/demo-credentials"
+  mkdir -p "$host_creds_dir"
+  if NESTFIND_QEMU_OPERATOR_FILE="$operator_file" "$askpass" "Nestfind QEMU guest sudo password:" \
+    | ssh -T "${ssh_options[@]}" "${guest_user}@${ip}" \
+      "sudo -S -p '' sh -c 'test -f /var/nestfind/demo-credentials && cat /var/nestfind/demo-credentials'" \
+    > "$host_creds"; then
+    chmod 0600 "$host_creds"
+    echo "Demo credentials written to: ${host_creds} (mode 0600, host-only)"
+  else
+    echo "Warning: could not fetch demo credentials from guest (demo seeding may not have run)." >&2
+    rm -f "$host_creds"
+  fi
+
   for _ in $(seq 1 15); do
     if curl --fail --silent --show-error --max-time 10 "$public_url/" >/dev/null; then
       echo "QEMU synthetic staging is publicly ready: $public_url"
