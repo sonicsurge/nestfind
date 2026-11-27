@@ -174,6 +174,34 @@ class TestListingsFlow:
         assert data["status"] == ListingStatus.DRAFT
         assert Listing.objects.filter(pk=data["id"]).exists()
 
+    def test_create_with_status_field_returns_400(
+        self, api_client, verified_poster, property_type
+    ):
+        """PR-9.45 / FE-09: POSTing status on create must return 400, not 500."""
+        _auth_as(api_client, verified_poster)
+        count_before = Listing.objects.count()
+        response = api_client.post(
+            reverse("poster-listings-list"),
+            {
+                "title": "Status smuggle attempt",
+                "property_type_id": str(property_type.id),
+                "rent_ksh": 9000,
+                "location_text": "Nairobi",
+                "visibility": "general",
+                "status": "published",
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST, response.data
+        assert Listing.objects.count() == count_before, "No row should be created"
+
+    def test_create_without_status_still_draft(
+        self, api_client, verified_poster, property_type
+    ):
+        """PR-9.45: Create without status still returns 201 as a draft."""
+        data = _create_draft(api_client, verified_poster, property_type)
+        assert data["status"] == ListingStatus.DRAFT
+
     def test_custom_property_type(self, api_client, verified_poster):
         _auth_as(api_client, verified_poster)
         response = api_client.post(

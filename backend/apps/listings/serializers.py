@@ -601,6 +601,12 @@ class ListingWriteSerializer(serializers.Serializer):
         return property_type
 
     def create(self, validated_data):
+        # status is always DRAFT on create; reject any client-supplied value so
+        # we return 400 instead of a TypeError from a duplicate keyword argument.
+        if "status" in validated_data:
+            raise serializers.ValidationError(
+                {"status": "Status cannot be set on create."}
+            )
         user = self.context["request"].user
         university = validated_data.pop("university", None)
         property_type = self._resolve_property_type(validated_data, user)
