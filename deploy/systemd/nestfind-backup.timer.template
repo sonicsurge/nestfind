@@ -1,0 +1,12 @@
+[Unit]
+Description=Nestfind encrypted backup daily timer
+
+[Timer]
+# Run once a day at a fixed time; Persistent=true replays a missed run.
+# RandomizedDelaySec spreads concurrent VPS timers across a 10-minute window.
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

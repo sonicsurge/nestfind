@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
-# Create encrypted, checksum-verified backup objects without retaining secrets
-# or a destination in this repository. Run only as the nestfind service user.
+# Create encrypted streaming backup objects.
+#
+# No plaintext dump, tar or tombstone-ledger file is written to disk at any
+# point.  pg_dump and tar pipe directly into age; the tombstone ledger is
+# written to the encrypted data volume and its plaintext is removed before the
+# upload step.  All temp work lives on the encrypted data volume, never under
+# /tmp.  SHA-256 is computed on the ciphertext (.age) files.
+#
+# Run only as the nestfind service user.
 set -euo pipefail
 umask 077
 
@@ -24,10 +31,22 @@ set +a
 : "${PRIVATE_MEDIA_ROOT:?PRIVATE_MEDIA_ROOT is required}"
 : "${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT is required}"
 : "${BACKUP_DESTINATION:?BACKUP_DESTINATION is required}"
-: "${NESTFIND_BACKUP_CONFIRMED:?set NESTFIND_BACKUP_CONFIRMED=synthetic-staging}"
+: "${NESTFIND_BACKUP_CONFIRMED:?set NESTFIND_BACKUP_CONFIRMED=synthetic-staging or real-data-approved-YYYY-MM-DD}"
+# Base directory for temp work: must be on the encrypted data volume, not /tmp.
+: "${NESTFIND_ENCRYPTED_DATA_VOL:=/var/nestfind/backups}"
 
-if [[ "$NESTFIND_BACKUP_CONFIRMED" != "synthetic-staging" ]]; then
-  echo "refusing backup: explicit synthetic staging confirmation is required" >&2
+# Confirmation gate.
+# Synthetic staging: NESTFIND_BACKUP_CONFIRMED=synthetic-staging
+# Real data (requires explicit dated approval):
+#   NESTFIND_BACKUP_CONFIRMED=real-data-approved-YYYY-MM-DD
+# Real-data enablement is a PR-10 admission decision; see key-custody runbook
+# in docs/sdlc/10-Deployment-Operations.md section 7.
+if [[ "$NESTFIND_BACKUP_CONFIRMED" == "synthetic-staging" ]]; then
+  :  # allowed
+elif [[ "$NESTFIND_BACKUP_CONFIRMED" =~ ^real-data-approved-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+  :  # allowed, dated real-data approval
+else
+  echo "refusing backup: set NESTFIND_BACKUP_CONFIRMED=synthetic-staging or real-data-approved-YYYY-MM-DD" >&2
   exit 1
 fi
 
@@ -45,25 +64,94 @@ for command in age pg_dump rclone sha256sum tar; do
   }
 done
 
-workdir=$(mktemp -d)
+venv_python="/var/nestfind/current/.venv/bin/python"
+if [[ ! -x "$venv_python" ]]; then
+  echo "venv python not found at $venv_python; check /var/nestfind/current symlink" >&2
+  exit 1
+fi
+
+if [[ ! -d "$NESTFIND_ENCRYPTED_DATA_VOL" ]]; then
+  echo "encrypted data volume not found at $NESTFIND_ENCRYPTED_DATA_VOL; create it on the encrypted filesystem" >&2
+  exit 1
+fi
+
+# Temp dir on the encrypted volume, never under /tmp.
+workdir=$(mktemp -d "$NESTFIND_ENCRYPTED_DATA_VOL/.nestfind-backup-XXXXXX")
 trap 'rm -rf -- "$workdir"' EXIT
+
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
 archive="nestfind-${timestamp}"
 
-pg_dump --format=custom --no-owner --no-privileges --dbname="$DATABASE_URL" \
-  --file="$workdir/database.dump"
-tar --create --file="$workdir/public-media.tar" --directory="$MEDIA_ROOT" .
-tar --create --file="$workdir/private-media.tar" --directory="$PRIVATE_MEDIA_ROOT" .
-python /var/nestfind/backend/manage.py export_tombstone_ledger \
-  --output "$workdir/tombstone-ledger.json"
+# ---------------------------------------------------------------------------
+# Streaming helpers
+# ---------------------------------------------------------------------------
 
+# stream_to_age NAME COMMAND [ARGS...]
+#   Runs COMMAND and pipes its stdout through age directly into a ciphertext
+#   file on the encrypted volume.  No plaintext is written to disk.
+stream_to_age() {
+  local name="$1"; shift
+  "$@" | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" \
+    --output "$workdir/${name}.age"
+}
+
+# ---------------------------------------------------------------------------
+# 1. Database dump — streamed directly into age; no plaintext file written.
+# ---------------------------------------------------------------------------
+stream_to_age database.dump \
+  pg_dump --format=custom --no-owner --no-privileges --dbname="$DATABASE_URL"
+
+# ---------------------------------------------------------------------------
+# 2. Public media — tar piped through age; no plaintext archive written.
+# ---------------------------------------------------------------------------
+stream_to_age public-media.tar \
+  tar --create --directory="$MEDIA_ROOT" .
+
+# ---------------------------------------------------------------------------
+# 3. Private media (ID vault) — tar piped through age; no plaintext written.
+# ---------------------------------------------------------------------------
+stream_to_age private-media.tar \
+  tar --create --directory="$PRIVATE_MEDIA_ROOT" .
+
+# ---------------------------------------------------------------------------
+# 4. Tombstone ledger — written to encrypted volume, encrypted, then removed.
+#    The plaintext JSON exists only briefly on the encrypted volume.
+# ---------------------------------------------------------------------------
+"$venv_python" /var/nestfind/current/backend/manage.py export_tombstone_ledger \
+  --output "$workdir/tombstone-ledger.json"
+age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" \
+  --output "$workdir/tombstone-ledger.json.age" \
+  "$workdir/tombstone-ledger.json"
+rm -- "$workdir/tombstone-ledger.json"
+
+# ---------------------------------------------------------------------------
+# 5. SHA-256 of ciphertext (.age) files, then encrypt the manifest itself.
+# ---------------------------------------------------------------------------
 (
   cd "$workdir"
-  sha256sum database.dump public-media.tar private-media.tar tombstone-ledger.json > checksums.sha256
-  for payload in database.dump public-media.tar private-media.tar tombstone-ledger.json checksums.sha256; do
-    age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "${payload}.age" "$payload"
-    rclone copyto "${payload}.age" "${BACKUP_DESTINATION}/${archive}/${payload}.age"
-  done
+  sha256sum \
+    database.dump.age \
+    public-media.tar.age \
+    private-media.tar.age \
+    tombstone-ledger.json.age \
+    > checksums.sha256
+  age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" \
+    --output checksums.sha256.age \
+    checksums.sha256
+  rm -- checksums.sha256
 )
+
+# ---------------------------------------------------------------------------
+# 6. Upload all ciphertext objects to the configured destination.
+# ---------------------------------------------------------------------------
+for cipherfile in \
+    database.dump.age \
+    public-media.tar.age \
+    private-media.tar.age \
+    tombstone-ledger.json.age \
+    checksums.sha256.age; do
+  rclone copyto "$workdir/$cipherfile" \
+    "${BACKUP_DESTINATION}/${archive}/${cipherfile}"
+done
 
 echo "encrypted backup uploaded: ${archive}"

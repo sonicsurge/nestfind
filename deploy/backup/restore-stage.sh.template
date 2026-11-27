@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Download, decrypt, and verify a backup into an empty isolated restore folder.
+#
 # This script never calls dropdb, pg_restore, or writes media roots.
+# It verifies the SHA-256 of each ciphertext (.age) file before decrypting, so
+# a corrupted or tampered archive is detected before any plaintext lands on disk.
+# The checksums.sha256 file contains hashes of the .age ciphertext objects
+# (produced by the streaming backup.sh.template from PR-9.51 onward).
 set -euo pipefail
 umask 077
 
@@ -40,15 +45,43 @@ for command in age rclone sha256sum; do
   }
 done
 
-for payload in database.dump public-media.tar private-media.tar tombstone-ledger.json checksums.sha256; do
+# ---------------------------------------------------------------------------
+# Step 1: Download the encrypted checksum manifest first.
+# ---------------------------------------------------------------------------
+rclone copyto \
+  "${BACKUP_DESTINATION}/${BACKUP_ARCHIVE}/checksums.sha256.age" \
+  "$RESTORE_STAGE_DIR/checksums.sha256.age"
+
+age --decrypt --identity "$BACKUP_AGE_IDENTITY_FILE" \
+  --output "$RESTORE_STAGE_DIR/checksums.sha256" \
+  "$RESTORE_STAGE_DIR/checksums.sha256.age"
+
+# ---------------------------------------------------------------------------
+# Step 2: Download each payload ciphertext and verify its SHA-256 against the
+#         manifest before decrypting.  A tampered or incomplete archive is
+#         caught here, before any plaintext is written to disk.
+# ---------------------------------------------------------------------------
+for payload in database.dump public-media.tar private-media.tar tombstone-ledger.json; do
   encrypted="${payload}.age"
-  rclone copyto "${BACKUP_DESTINATION}/${BACKUP_ARCHIVE}/${encrypted}" "$RESTORE_STAGE_DIR/$encrypted"
-  age --decrypt --identity "$BACKUP_AGE_IDENTITY_FILE" --output "$RESTORE_STAGE_DIR/$payload" \
-    "$RESTORE_STAGE_DIR/$encrypted"
+  rclone copyto \
+    "${BACKUP_DESTINATION}/${BACKUP_ARCHIVE}/${encrypted}" \
+    "$RESTORE_STAGE_DIR/${encrypted}"
 done
 
+# Verify ciphertext hashes (checksums.sha256 lists .age files).
 (
   cd "$RESTORE_STAGE_DIR"
   sha256sum --check checksums.sha256
 )
+
+# ---------------------------------------------------------------------------
+# Step 3: Decrypt each payload now that ciphertext integrity is confirmed.
+# ---------------------------------------------------------------------------
+for payload in database.dump public-media.tar private-media.tar tombstone-ledger.json; do
+  encrypted="${payload}.age"
+  age --decrypt --identity "$BACKUP_AGE_IDENTITY_FILE" \
+    --output "$RESTORE_STAGE_DIR/$payload" \
+    "$RESTORE_STAGE_DIR/$encrypted"
+done
+
 echo "restore payload staged and verified; follow deploy/backup/RESTORE-DRILL.md"
