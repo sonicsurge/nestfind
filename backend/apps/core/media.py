@@ -223,21 +223,45 @@ def _strip_exif(data: bytes) -> bytes:
     encoded in the EXIF block is preserved after the block itself is stripped.
     Supports JPEG, PNG and WebP.  PNG text chunks (iTXt, tEXt, zTXt) are
     removed by re-saving without ``pnginfo``.
+
+    For JPEG inputs that do not require orientation correction, the source
+    quantisation tables are preserved (``quality="keep"``) to avoid inflating
+    low-quality or high-entropy files.  When orientation is corrected the image
+    is re-encoded at quality 92.  ``quality="keep"`` must be applied to the
+    still-open JPEG source (which carries quantisation tables); it cannot be
+    applied to the image returned by ``exif_transpose``, which is a plain
+    in-memory copy without format attributes.
     """
     try:
         with Image.open(io.BytesIO(data)) as source:
             fmt = source.format or "JPEG"
-            # Apply EXIF orientation before stripping it.
-            image = ImageOps.exif_transpose(source)
             output = io.BytesIO()
             if fmt in ("JPEG", "MPO"):
-                # exif=b"" explicitly removes the EXIF APP1 marker.
-                image.save(output, format="JPEG", exif=b"", quality=92, optimize=True)
+                # Read EXIF orientation before transposing so we know whether
+                # a rotation or flip is actually needed.
+                try:
+                    orig_orientation = int(source.getexif().get(274, 1) or 1)
+                except Exception:
+                    orig_orientation = 1
+                transposed = orig_orientation not in (None, 1)
+                if transposed:
+                    # Orientation must be baked in; re-encode to embed the new
+                    # geometry.  exif=b"" removes the EXIF APP1 marker.
+                    image = ImageOps.exif_transpose(source)
+                    image.save(output, format="JPEG", exif=b"", quality=92, optimize=True)
+                else:
+                    # No rotation needed.  Save from the still-open JPEG source
+                    # (which carries quantisation tables) so quality="keep"
+                    # preserves the source quantisation and does not inflate
+                    # low-quality or high-entropy files.
+                    source.save(output, format="JPEG", exif=b"", quality="keep")
             elif fmt == "WEBP":
+                image = ImageOps.exif_transpose(source)
                 image.save(output, format="WEBP", exif=b"")
             else:
                 # PNG and others: save without pnginfo to strip
                 # iTXt / tEXt / zTXt / EXIF chunks.
+                image = ImageOps.exif_transpose(source)
                 image.save(output, format=fmt)
         return output.getvalue()
     except MediaValidationError:
@@ -253,12 +277,25 @@ def sanitise_private_image(upload) -> ContentFile:
     any embedded orientation so stored images are upright without an EXIF block.
     Preserves the original image format.
 
-    Callers should reserve quota against ``upload.size`` *before* calling this
-    function; the sanitised file is at most the same size as the original.
+    For JPEG inputs that require no orientation correction the source
+    quantisation tables are preserved (``quality="keep"``) to prevent inflating
+    low-quality or high-entropy files.  When orientation is corrected the image
+    is re-encoded at quality 92.
+
+    The sanitised output is bounded by the per-file upload limit
+    (``MEDIA_MAX_UPLOAD_BYTES``, default 5 MB).  An oversized output raises
+    ``MediaValidationError("Image is too large after processing.")``.
+
+    Callers must call this function *before* reserving quota and use the
+    returned ``ContentFile.size`` as the reservation amount.  The sanitised
+    file is not necessarily the same size as the original.
     """
     validate_upload(upload, allowed_types=VERIFICATION_IMAGE_TYPES | IMAGE_TYPES)
     data = _read_upload(upload)
     sanitised = _strip_exif(data)
+    max_bytes = getattr(settings, "MEDIA_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+    if len(sanitised) > max_bytes:
+        raise MediaValidationError("Image is too large after processing.")
     name = getattr(upload, "name", None) or "sanitised"
     return ContentFile(sanitised, name=name)
 

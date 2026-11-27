@@ -292,16 +292,17 @@ def post_attachment_message(
     )
     # Do not persist the client-supplied original filename in message body.
     default_body = "image" if kind == ChatMessageKind.IMAGE else "attachment"
-    # Reserve quota against the original upload size; sanitised bytes are at
-    # most as large, so this is a safe upper bound.
-    additional = int(getattr(upload, "size", 0) or 0)
-    # Strip EXIF from image attachments before writing to private storage
-    # (ADR-011 / PR-9.59).
+    # Sanitise image attachments before computing the quota reservation so that
+    # the reservation reflects the bytes that will actually be stored (ADR-011
+    # amendment PR-9.62).  The sanitised output is bounded by the per-file limit;
+    # oversized output is refused here with MediaValidationError.
     if kind == ChatMessageKind.IMAGE:
         try:
             upload = sanitise_private_image(upload)
         except MediaValidationError as exc:
             raise ValidationError(str(exc)) from exc
+    # Reserve the sanitised size for images; original size for documents.
+    additional = int(getattr(upload, "size", 0) or 0)
     try:
         with chat_byte_reservation(
             sender=sender, brief=thread.brief, additional=additional

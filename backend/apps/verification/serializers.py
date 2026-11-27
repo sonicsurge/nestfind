@@ -86,24 +86,39 @@ class VerificationApplySerializer(serializers.Serializer):
     def create(self, validated_data):
         user = self.context["request"].user
         fields = ("id_front", "id_back", "selfie", "approval_letter")
-        # Reserve quota against the original sizes; sanitised files are at most
-        # as large as the originals, so this is a safe upper bound.
+        # Sanitise image uploads before computing the quota reservation so that
+        # the reservation reflects the bytes that will actually be stored
+        # (ADR-011 amendment PR-9.62).  The sanitised output is bounded by the
+        # per-file limit; an oversized output raises MediaValidationError here.
+        sanitised: dict[str, object] = {}
+        for key in fields:
+            upload = validated_data.get(key)
+            if upload is None:
+                sanitised[key] = None
+                continue
+            ct = (getattr(upload, "content_type", "") or "").lower().strip()
+            if ct in VERIFICATION_IMAGE_TYPES:
+                try:
+                    sanitised[key] = sanitise_private_image(upload)
+                except MediaValidationError as exc:
+                    raise serializers.ValidationError(
+                        {"non_field_errors": [str(exc)]}
+                    ) from exc
+            else:
+                sanitised[key] = upload
+        # Reserve the sanitised sizes; PDFs/documents use their original sizes.
         additional = sum(
-            int(getattr(validated_data.get(key), "size", 0) or 0)
+            int(getattr(sanitised.get(key), "size", 0) or 0)
             for key in fields
-            if validated_data.get(key) is not None
+            if sanitised.get(key) is not None
         )
         try:
             with verification_byte_reservation(user, additional) as session:
                 instance = VerificationApplication(user=user)
                 for key in fields:
-                    upload = validated_data.get(key)
+                    upload = sanitised.get(key)
                     if upload is None:
                         continue
-                    # Strip EXIF from image uploads; leave PDFs unchanged.
-                    ct = (getattr(upload, "content_type", "") or "").lower().strip()
-                    if ct in VERIFICATION_IMAGE_TYPES:
-                        upload = sanitise_private_image(upload)
                     store_reserved_upload(session, instance, key, upload)
                 try:
                     with transaction.atomic():

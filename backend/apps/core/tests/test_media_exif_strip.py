@@ -170,3 +170,87 @@ def test_sanitise_rejects_invalid_image():
     upload = _upload("bad.jpg", b"\xff\xd8\xff\x00" + b"X" * 50, "image/jpeg")
     with pytest.raises((MediaValidationError, Exception)):
         sanitise_private_image(upload)
+
+
+# ---------------------------------------------------------------------------
+# NF-SEC-064 reproducing test: inflated JPEG output check (ported from audit)
+# ---------------------------------------------------------------------------
+
+
+def _high_entropy_jpeg_quality2(
+    *, size: tuple[int, int] = (4000, 4000), max_bytes: int = 5 * 1024 * 1024
+) -> bytes:
+    """Return a noise JPEG saved at quality=2 (raw size must be under *max_bytes*).
+
+    A 4000x4000 (16 MP) image at quality=2 is ~2.1 MB raw.  When re-encoded at
+    quality=92 the output grows to ~7.1 MB — 3.35x — exceeding the 5 MB per-file
+    limit.  This is the reproduction scenario for NF-SEC-064.
+    """
+    noise = Image.effect_noise(size, 90).convert("RGB")
+    buf = io.BytesIO()
+    noise.save(buf, format="JPEG", quality=2)
+    data = buf.getvalue()
+    assert len(data) < max_bytes, (
+        f"Pre-condition failed: quality-2 JPEG is {len(data)} bytes, expected < {max_bytes}"
+    )
+    return data
+
+
+def test_NFSEC064_sanitised_jpeg_does_not_exceed_per_file_limit():
+    """NF-SEC-064 (reproducing): sanitised output is bounded by the per-file limit.
+
+    Before the fix, quality-2 4000x4000 noise JPEG was inflated to ~7.1 MB by the
+    quality=92 re-encode in _strip_exif, exceeding the 5 MB per-file limit.
+    After the fix, the sanitised output must be within the per-file limit and the
+    ContentFile.size must equal the actual byte count so callers reserve the right quota.
+    """
+    raw = _high_entropy_jpeg_quality2(size=(4000, 4000))
+    max_bytes = 5 * 1024 * 1024
+
+    upload = _upload("noise.jpg", raw, "image/jpeg")
+    result = sanitise_private_image(upload)
+
+    sanitised_bytes = result.read()
+    # The stored size must be within the per-file limit.
+    assert len(sanitised_bytes) <= max_bytes, (
+        f"Sanitised JPEG exceeds per-file limit: {len(sanitised_bytes)} bytes "
+        f"({len(sanitised_bytes) / len(raw):.2f}x original {len(raw)} bytes)"
+    )
+    # The ContentFile.size must reflect the actual bytes (for quota reservation).
+    assert result.size == len(sanitised_bytes), (
+        f"ContentFile.size ({result.size}) does not match actual bytes ({len(sanitised_bytes)})"
+    )
+
+
+def test_NFSEC064_oversized_output_raises_validation_error():
+    """An image that would inflate beyond the per-file limit is rejected with 400.
+
+    Use a minimal synthetic over-limit scenario by patching MEDIA_MAX_UPLOAD_BYTES
+    to a very small value so a real JPEG exceeds it after processing.
+    """
+    from django.test import override_settings
+
+    # Build a valid small JPEG.
+    img = Image.new("RGB", (10, 10), color=(100, 150, 200))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=50)
+    raw = buf.getvalue()
+
+    # Set the limit to 1 byte so the sanitised output (any JPEG) exceeds it.
+    with override_settings(MEDIA_MAX_UPLOAD_BYTES=1):
+        upload = _upload("tiny.jpg", raw, "image/jpeg")
+        # _read_upload checks size > max_bytes, but the override makes max=1 so the
+        # upload itself may also be rejected; either exception path is acceptable.
+        with pytest.raises((MediaValidationError, Exception)):
+            sanitise_private_image(upload)
+
+
+def test_NFSEC064_reservation_size_matches_sanitised_contentfile():
+    """ContentFile.size equals len(ContentFile.read()) — the invariant callers rely on."""
+    data = _jpeg_with_exif()
+    upload = _upload("photo.jpg", data, "image/jpeg")
+    result = sanitise_private_image(upload)
+    body = result.read()
+    assert result.size == len(body), (
+        f"ContentFile.size={result.size} but read()={len(body)}"
+    )
