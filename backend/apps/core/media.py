@@ -40,23 +40,60 @@ class MediaVolumeFull(APIException):
     default_code = "media_volume_low"
 
 
+def _probe_for_root(root: str) -> str:
+    """Return the nearest existing ancestor of *root* (or '/' if none found)."""
+    probe = os.path.abspath(root)
+    while not os.path.isdir(probe):
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return "/"
+        probe = parent
+    return probe
+
+
 def ensure_disk_headroom() -> None:
-    """Refuse a new upload before any write when free space is below the floor."""
+    """Refuse a new upload before any write when free space is below the floor.
+
+    Checks the minimum free space across every media volume the app writes
+    uploads to: ``MEDIA_ROOT`` and ``PRIVATE_MEDIA_ROOT``.  When both roots
+    resolve to the same directory (e.g. a symlink target), the volume is
+    measured only once.  Fails closed: raises ``MediaVolumeFull`` when any
+    root cannot be measured, or when the minimum free bytes is below the floor.
+    """
     floor = int(getattr(settings, "NESTFIND_MEDIA_MIN_FREE_BYTES", 0) or 0)
     if floor <= 0:
         return
-    try:
-        free = shutil.disk_usage(settings.MEDIA_ROOT).free
-    except OSError:
-        # MEDIA_ROOT may not exist yet; measure the nearest existing parent.
-        probe = os.path.dirname(os.path.abspath(str(settings.MEDIA_ROOT)))
-        while probe and not os.path.isdir(probe):
-            probe = os.path.dirname(probe)
+
+    roots: list[str] = []
+    for attr in ("MEDIA_ROOT", "PRIVATE_MEDIA_ROOT"):
+        value = getattr(settings, attr, None)
+        if value:
+            roots.append(str(value))
+    if not roots:
+        raise MediaVolumeFull()
+
+    seen_probes: set[str] = set()
+    any_measured = False
+
+    for root in roots:
+        probe = _probe_for_root(root)
+        # Deduplicate: skip if this exact probe path was already measured.
         try:
-            free = shutil.disk_usage(probe or "/").free
+            real = os.path.realpath(probe)
         except OSError as exc:
             raise MediaVolumeFull() from exc
-    if free < floor:
+        if real in seen_probes:
+            continue
+        seen_probes.add(real)
+        try:
+            free = shutil.disk_usage(probe).free
+        except OSError as exc:
+            raise MediaVolumeFull() from exc
+        any_measured = True
+        if free < floor:
+            raise MediaVolumeFull()
+
+    if not any_measured:
         raise MediaVolumeFull()
 
 
