@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test:security": "node --test tests/sensitive-cache-policy.test.mjs tests/bff-refresh.test.mjs tests/safe-next-path.test.mjs tests/edge-headers.test.mjs"
+    "test:security": "node --test tests/sensitive-cache-policy.test.mjs tests/bff-refresh.test.mjs tests/safe-next-path.test.mjs tests/edge-headers.test.mjs tests/csp-hydration.test.mjs"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

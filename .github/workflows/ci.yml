@@ -110,6 +110,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Security tests (including CSP nonce hydration check — PR-9.52)
+        run: npm run test:security
+
       - name: Runtime dependency audit
         run: npm audit --omit=dev
 
