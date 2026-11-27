@@ -254,3 +254,60 @@ def test_NFSEC064_reservation_size_matches_sanitised_contentfile():
     assert result.size == len(body), (
         f"ContentFile.size={result.size} but read()={len(body)}"
     )
+
+
+# ---------------------------------------------------------------------------
+# PR-9.63 / NF-SEC-066 (COM hardening): _strip_exif must remove JPEG COM
+# ---------------------------------------------------------------------------
+
+
+def _jpeg_with_com(comment: bytes = b"COMMENTMARKR2") -> bytes:
+    """Return a JPEG with a COM (comment) segment and an EXIF block."""
+    img = Image.new("RGB", (10, 10), color=(10, 20, 30))
+    exif = img.getexif()
+    exif[271] = "TestMake"
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif.tobytes(), comment=comment)
+    return buf.getvalue()
+
+
+def test_I03a_com_comment_stripped():
+    """PR-9.63 (reproducing): JPEG COM comment must not survive sanitise_private_image.
+
+    Before the fix, _strip_exif preserved the COM segment when saving with
+    quality='keep', so COMMENTMARKR2 remained in stored chat and verification
+    JPEGs.  After the fix, the COM segment must be absent.
+    """
+    data = _jpeg_with_com(b"COMMENTMARKR2")
+
+    # Pre-condition: the input contains the comment.
+    assert b"COMMENTMARKR2" in data, "Pre-condition: input must contain COM comment"
+
+    upload = _upload("photo.jpg", data, "image/jpeg")
+    result = sanitise_private_image(upload)
+    stored = result.read()
+
+    assert b"COMMENTMARKR2" not in stored, (
+        "JPEG COM comment was not stripped by sanitise_private_image"
+    )
+
+
+def test_com_stripped_on_orientation_corrected_jpeg():
+    """JPEG COM comment is also stripped when orientation correction re-encodes."""
+    img = Image.new("RGB", (20, 10), color=(10, 20, 30))
+    exif = img.getexif()
+    exif[274] = 8   # Orientation: rotate 90° CCW
+    exif[271] = "Make"
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif.tobytes(), comment=b"COMMENTMARKR2")
+    data = buf.getvalue()
+
+    assert b"COMMENTMARKR2" in data, "Pre-condition: input must contain COM comment"
+
+    upload = _upload("rotated.jpg", data, "image/jpeg")
+    result = sanitise_private_image(upload)
+    stored = result.read()
+
+    assert b"COMMENTMARKR2" not in stored, (
+        "JPEG COM comment was not stripped from orientation-corrected JPEG"
+    )

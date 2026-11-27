@@ -4,7 +4,11 @@ from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
 from apps.accounts.models import Role, User
-from apps.core.media import MediaValidationError, normalize_public_image
+from apps.core.media import (
+    MediaValidationError,
+    normalize_public_image,
+    sanitise_private_image,
+)
 from apps.core.reservations import (
     listing_byte_reservation,
     persistence_checkpoint,
@@ -777,6 +781,9 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         try:
+            # Sanitise the original before storage so quarantine_image is free of
+            # EXIF, GPS, XMP and JPEG COM metadata (ADR-011 PR-9.63 / NF-SEC-066).
+            attrs["sanitised_original"] = sanitise_private_image(attrs["image"])
             attrs["normalized_image"] = normalize_public_image(attrs["image"])
         except MediaValidationError as exc:
             raise serializers.ValidationError({"image": str(exc)}) from exc
@@ -784,15 +791,18 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         listing: Listing = self.context["listing"]
-        image = validated_data["image"]
+        sanitised = validated_data["sanitised_original"]
         normalized = validated_data["normalized_image"]
-        additional = int(getattr(image, "size", 0) or 0) + int(
+        # Reserve against the sanitised original + normalized derivative sizes
+        # (ADR-011 PR-9.62 / PR-9.63): the sanitised file is not necessarily
+        # the same size as the raw upload.
+        additional = int(getattr(sanitised, "size", 0) or 0) + int(
             getattr(normalized, "size", 0) or 0
         )
         try:
             with listing_byte_reservation(listing.poster, additional) as session:
                 photo = ListingPhoto(listing=listing)
-                store_reserved_upload(session, photo, "quarantine_image", image)
+                store_reserved_upload(session, photo, "quarantine_image", sanitised)
                 store_reserved_upload(session, photo, "normalized_image", normalized)
                 with transaction.atomic():
                     User.objects.select_for_update().get(pk=listing.poster_id)

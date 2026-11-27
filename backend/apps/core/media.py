@@ -247,14 +247,18 @@ def _strip_exif(data: bytes) -> bytes:
                 if transposed:
                     # Orientation must be baked in; re-encode to embed the new
                     # geometry.  exif=b"" removes the EXIF APP1 marker.
+                    # comment=b"" prevents the JPEG COM segment from being copied.
                     image = ImageOps.exif_transpose(source)
-                    image.save(output, format="JPEG", exif=b"", quality=92, optimize=True)
+                    image.save(
+                        output, format="JPEG", exif=b"", quality=92, optimize=True, comment=b""
+                    )
                 else:
                     # No rotation needed.  Save from the still-open JPEG source
                     # (which carries quantisation tables) so quality="keep"
                     # preserves the source quantisation and does not inflate
                     # low-quality or high-entropy files.
-                    source.save(output, format="JPEG", exif=b"", quality="keep")
+                    # comment=b"" prevents the JPEG COM segment from being copied.
+                    source.save(output, format="JPEG", exif=b"", quality="keep", comment=b"")
             elif fmt == "WEBP":
                 image = ImageOps.exif_transpose(source)
                 image.save(output, format="WEBP", exif=b"")
