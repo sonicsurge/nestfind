@@ -6,6 +6,7 @@ from rest_framework.exceptions import APIException
 from apps.accounts.models import Role, User
 from apps.core.media import (
     MediaValidationError,
+    coerce_mpo_content_type,
     normalize_public_image,
     sanitise_private_image,
 )
@@ -781,6 +782,8 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         try:
+            # DRF/Django ImageField labels multi-picture JPEGs image/mpo (PR-9.64).
+            coerce_mpo_content_type(attrs["image"])
             # Sanitise the original before storage so quarantine_image is free of
             # EXIF, GPS, XMP and JPEG COM metadata (ADR-011 PR-9.63 / NF-SEC-066).
             attrs["sanitised_original"] = sanitise_private_image(attrs["image"])

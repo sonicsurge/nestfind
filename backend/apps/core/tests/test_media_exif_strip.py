@@ -311,3 +311,23 @@ def test_com_stripped_on_orientation_corrected_jpeg():
     assert b"COMMENTMARKR2" not in stored, (
         "JPEG COM comment was not stripped from orientation-corrected JPEG"
     )
+
+
+# ---------------------------------------------------------------------------
+# PR-9.64 (NF-SEC-067): multi-picture JPEG (MPO) compatibility
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("orientation", [None, 6])
+def test_mpo_reduced_to_single_frame_jpeg(orientation):
+    from apps.core.tests.mpo_helpers import assert_single_frame_clean_jpeg, mpo_jpeg
+
+    out = sanitise_private_image(mpo_jpeg(orientation=orientation))
+    assert_single_frame_clean_jpeg(out.read())
+
+
+def test_mpo_no_comment_segment():
+    from apps.core.tests.mpo_helpers import mpo_jpeg
+
+    data = sanitise_private_image(mpo_jpeg()).read()
+    assert b"\xff\xfe" not in data[:200]  # no COM marker near the header

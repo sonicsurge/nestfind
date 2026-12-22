@@ -224,13 +224,19 @@ def _strip_exif(data: bytes) -> bytes:
     Supports JPEG, PNG and WebP.  PNG text chunks (iTXt, tEXt, zTXt) are
     removed by re-saving without ``pnginfo``.
 
-    For JPEG inputs that do not require orientation correction, the source
+    For true JPEG inputs that do not require orientation correction, the source
     quantisation tables are preserved (``quality="keep"``) to avoid inflating
     low-quality or high-entropy files.  When orientation is corrected the image
     is re-encoded at quality 92.  ``quality="keep"`` must be applied to the
     still-open JPEG source (which carries quantisation tables); it cannot be
     applied to the image returned by ``exif_transpose``, which is a plain
-    in-memory copy without format attributes.
+    in-memory copy without format attributes, and Pillow refuses it for any
+    source whose format is not ``JPEG``.
+
+    Multi-picture JPEGs (Pillow format ``MPO``: Ultra HDR gain maps, depth or
+    stereo captures) are reduced to their first frame and re-encoded at quality
+    92 as a single-frame baseline JPEG.  Later frames and the MPF APP2 segment
+    are dropped (PR-9.64 / NF-SEC-067).
     """
     try:
         with Image.open(io.BytesIO(data)) as source:
@@ -244,7 +250,14 @@ def _strip_exif(data: bytes) -> bytes:
                 except Exception:
                     orig_orientation = 1
                 transposed = orig_orientation not in (None, 1)
-                if transposed:
+                if fmt == "MPO":
+                    # Keep only the first frame; quality="keep" is invalid for MPO.
+                    source.seek(0)
+                    image = ImageOps.exif_transpose(source) if transposed else source
+                    image.save(
+                        output, format="JPEG", exif=b"", quality=92, optimize=True, comment=b""
+                    )
+                elif transposed:
                     # Orientation must be baked in; re-encode to embed the new
                     # geometry.  exif=b"" removes the EXIF APP1 marker.
                     # comment=b"" prevents the JPEG COM segment from being copied.
@@ -403,6 +416,26 @@ def _validate_ooxml(data: bytes, *, content_type: str) -> None:
         raise
     except (zipfile.BadZipFile, OSError, ValueError) as exc:
         raise MediaValidationError("Document archive is malformed or unsafe.") from exc
+
+
+def coerce_mpo_content_type(upload) -> None:
+    """Treat a sniffed-JPEG ``image/mpo`` upload as ``image/jpeg`` (PR-9.64).
+
+    Django's ``forms.ImageField`` rewrites ``content_type`` from the Pillow
+    format, so a multi-picture JPEG arrives as ``image/mpo``.  Only the in-memory
+    upload attribute changes; ``image/mpo`` is never accepted or served.
+    """
+    declared = (getattr(upload, "content_type", "") or "").lower().strip()
+    if declared != "image/mpo":
+        return
+    try:
+        upload.seek(0)
+        head = upload.read(3)
+        upload.seek(0)
+    except (AttributeError, OSError):
+        return
+    if head == b"\xff\xd8\xff":
+        upload.content_type = "image/jpeg"
 
 
 def validate_upload(upload, *, allowed_types: frozenset[str]) -> str:
