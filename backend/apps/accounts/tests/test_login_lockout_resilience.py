@@ -145,6 +145,9 @@ def test_NFSEC065_cap_alert_logged_once_per_window_without_email(seeker, monkeyp
     c = APIClient()
     login = reverse("auth-login")
     caplog.set_level(logging.WARNING, logger="nestfind.auth")
+    # PR-9.67: nestfind.auth no longer propagates to root, so attach caplog's
+    # handler to the logger itself (harness only; assertions are unchanged).
+    logging.getLogger("nestfind.auth").addHandler(caplog.handler)
 
     def wrong():
         return c.post(login, {"email": seeker.email, "password": "wrong-password-x"}, format="json")
@@ -164,4 +167,5 @@ def test_NFSEC065_cap_alert_logged_once_per_window_without_email(seeker, monkeyp
     for _ in range(5):
         assert wrong().status_code == 429
     after = len([r for r in caplog.records if "login_account_at_cap" in r.getMessage()])
+    logging.getLogger("nestfind.auth").removeHandler(caplog.handler)
     assert after == before

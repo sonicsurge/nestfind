@@ -4,6 +4,7 @@ import hashlib
 import hmac as _hmac_mod
 import logging
 import time
+from datetime import UTC, datetime
 
 from django.conf import settings
 from django.core.cache import caches
@@ -106,6 +107,93 @@ def _account_key(email: str, prefix: str) -> tuple[str, object]:
     return f"{prefix}:{digest}", caches[alias]
 
 
+# ---------------------------------------------------------------------------
+# PR-9.67 / NF-SEC-071 -- staff-visible record of accounts held at the cap
+# ---------------------------------------------------------------------------
+
+_CAP_INDEX_KEY = "login_cap_index"
+_CAP_INDEX_MAX = 200
+_cap_failure_logged = False
+
+
+def _key_prefix(email: str) -> str:
+    """First 8 hex chars of the account HMAC (the same prefix the log line uses)."""
+    fail_key, _ = _account_key(email, "login_fail")
+    return fail_key[fail_key.index(":") + 1 :][:8]
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=UTC).isoformat().replace("+00:00", "Z")
+
+
+def _live_cap_index(cache, now: float) -> dict:
+    index = cache.get(_CAP_INDEX_KEY) or {}
+    return {p: e for p, e in index.items() if e["expires_at"] > now}
+
+
+def _record_cap_entry_unsafe(email: str, count: int, backoff_s: int) -> None:
+    _, cache = _account_key(email, "login_fail")
+    now = time.time()
+    index = _live_cap_index(cache, now)
+    prefix = _key_prefix(email)
+    previous = index.get(prefix)
+    first_seen = previous["first_seen"] if previous else now
+    index[prefix] = {
+        "first_seen": first_seen,
+        "last_seen": now,
+        "count": count,
+        "backoff_s": backoff_s,
+        "expires_at": first_seen + _LOGIN_FAIL_COUNTER_TTL,
+    }
+    while len(index) > _CAP_INDEX_MAX:
+        oldest = min(index, key=lambda p: index[p]["last_seen"])
+        del index[oldest]
+    cache.set(_CAP_INDEX_KEY, index, timeout=_LOGIN_FAIL_COUNTER_TTL)
+
+
+def _record_cap_entry(email: str, count: int, backoff_s: int) -> None:
+    """Upsert the cap record.  Never raises and never alters a throttle decision."""
+    global _cap_failure_logged
+    try:
+        _record_cap_entry_unsafe(email, count, backoff_s)
+    except Exception:
+        if not _cap_failure_logged:
+            _cap_failure_logged = True
+            logger.warning("login_cap_record_failed")
+
+
+def _clear_cap_entry(email: str) -> None:
+    _, cache = _account_key(email, "login_fail")
+    index = _live_cap_index(cache, time.time())
+    if index.pop(_key_prefix(email), None) is not None or cache.get(_CAP_INDEX_KEY):
+        cache.set(_CAP_INDEX_KEY, index, timeout=_LOGIN_FAIL_COUNTER_TTL)
+
+
+def list_cap_entries() -> list[dict]:
+    """Current cap entries, newest first.  Raises on cache failure (the staff view maps it to 503)."""
+    _, cache = _account_key("", "login_fail")
+    index = _live_cap_index(cache, time.time())
+    rows = sorted(index.items(), key=lambda kv: kv[1]["last_seen"], reverse=True)
+    return [
+        {
+            "key_prefix": prefix,
+            "first_seen": _iso(e["first_seen"]),
+            "last_seen": _iso(e["last_seen"]),
+            "count": e["count"],
+            "backoff_s": e["backoff_s"],
+            "expires_at": _iso(e["expires_at"]),
+        }
+        for prefix, e in rows
+    ]
+
+
+def lookup_cap(email: str) -> tuple[str, bool]:
+    """Return (key_prefix, at_cap) for an email.  The email is neither logged nor stored."""
+    _, cache = _account_key(email, "login_fail")
+    prefix = _key_prefix(email)
+    return prefix, prefix in _live_cap_index(cache, time.time())
+
+
 def record_login_failure(email: str) -> None:
     """Increment the per-account failure counter; set a backoff key when a threshold is crossed.
 
@@ -147,6 +235,10 @@ def reset_login_counter(email: str) -> None:
     gate_key, _ = _account_key(email, "login_gate")
     try:
         cache.delete_many([fail_key, backoff_key, gate_key])
+    except Exception:
+        pass
+    try:
+        _clear_cap_entry(email)
     except Exception:
         pass
 
@@ -242,6 +334,7 @@ class LoginAccountThrottle(BaseThrottle):
                         count,
                         backoff_seconds,
                     )
+                    _record_cap_entry(email, count, backoff_seconds)
 
             return True
         except Exception:

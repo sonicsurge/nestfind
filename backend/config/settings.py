@@ -282,6 +282,13 @@ LOGGING = {
             "level": "INFO",
             "propagate": False,
         },
+        # PR-9.67 / NF-SEC-071: auth throttle warnings (login_account_at_cap)
+        # reach the journal as redacted JSON, not via Python's lastResort handler.
+        "nestfind.auth": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
     },
     "handlers": {
         "console": {
