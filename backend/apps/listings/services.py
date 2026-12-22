@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from apps.accounts.models import Role, User
+from apps.content.models import UtilityOption
 from apps.core.media import MediaValidationError
 from apps.core.reservations import ensure_listing_quota
 from apps.listings.models import (
@@ -870,6 +871,11 @@ def validate_public_listing_filters(params) -> None:
         not re.fullmatch(r"[a-z_]{1,40}", value or "") for value in utilities
     ):
         raise ValueError("Invalid utilities filter.")
+    if utilities:
+        # Allowlist: only keys in the admin-managed utility catalogue (NF-SEC-069).
+        known = set(UtilityOption.objects.filter(key__in=utilities).values_list("key", flat=True))
+        if not set(utilities) <= known:
+            raise ValueError("Invalid utilities filter.")
     for key in ("budget_min", "budget_max", "bedrooms", "page", "page_size"):
         raw = params.get(key)
         if raw not in (None, "") and _parse_int(raw) is None:
@@ -934,7 +940,8 @@ def filter_public_listings(qs: QuerySet[Listing], params) -> QuerySet[Listing]:
     for key in utilities:
         key = (key or "").strip()
         if key:
-            qs = qs.filter(**{f"utilities__{key}": True})
+            # Containment treats ``key`` as data, never as a JSONField lookup name.
+            qs = qs.filter(utilities__contains={key: True})
 
     badge = (params.get("verification_badge") or "").strip()
     if badge:
