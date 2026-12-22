@@ -8,6 +8,7 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import serializers
 
 from .models import SIGNUP_ROLES, PosterType, Role, User
+from .throttles import reset_login_counter
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -126,6 +127,9 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
             user.auth_version = F("auth_version") + 1
             user.save(update_fields=["password", "auth_version"])
             user.refresh_from_db(fields=["auth_version"])
+        # PR-9.61 / NF-SEC-065 (ADR-018 option 1): a successful reset is the
+        # owner's recovery path, so it lifts the per-account login back-off.
+        reset_login_counter(user.email)
         return user
 
 

@@ -141,11 +141,12 @@ def record_login_failure(email: str) -> None:
 
 
 def reset_login_counter(email: str) -> None:
-    """Clear the per-account failure counter and backoff after a successful login."""
+    """Clear the per-account failure counter and backoff (successful login or password reset)."""
     fail_key, cache = _account_key(email, "login_fail")
     backoff_key, _ = _account_key(email, "login_backoff")
+    gate_key, _ = _account_key(email, "login_gate")
     try:
-        cache.delete_many([fail_key, backoff_key])
+        cache.delete_many([fail_key, backoff_key, gate_key])
     except Exception:
         pass
 
@@ -210,18 +211,37 @@ class LoginAccountThrottle(BaseThrottle):
                     backoff_seconds = duration
 
             if backoff_seconds:
+                # PR-9.61 / NF-SEC-065 (ADR-018): the attempt that arms a window
+                # is itself evaluated (so the 5th attempt with the correct
+                # password succeeds) and the back-off applies from the next
+                # request.  A per-window gate keeps the NF-SEC-061 bound: of any
+                # racing requests that cross a threshold, exactly one wins
+                # ``cache.add`` and is evaluated; the rest get 429.  The gate
+                # expires with the window.
+                gate_key, _ = _account_key(email, "login_gate")
+                if not cache.add(gate_key, count, backoff_seconds):
+                    self._remaining_wait = float(backoff_seconds)
+                    return False
                 until = time.time() + backoff_seconds
                 cache.set(backoff_key, until, timeout=backoff_seconds + 60)
+                key_prefix = fail_key[fail_key.index(":") + 1 :][:8]
                 # Log at exact threshold crossings (PR-9.5.5 observability).
                 if count in {t for t, _ in _LOGIN_BACKOFF_TABLE}:
                     logger.warning(
                         "login_account_spike key_prefix=%s count=%d backoff_s=%d",
-                        fail_key[fail_key.index(":") + 1 :][:8],
+                        key_prefix,
                         count,
                         backoff_seconds,
                     )
-                self._remaining_wait = float(backoff_seconds)
-                return False
+                # PR-9.61 option 4: staff signal while an account sits at the
+                # cap.  One win of the window gate = one line per window.  No email.
+                if backoff_seconds >= _LOGIN_BACKOFF_TABLE[-1][1]:
+                    logger.warning(
+                        "login_account_at_cap key_prefix=%s count=%d backoff_s=%d",
+                        key_prefix,
+                        count,
+                        backoff_seconds,
+                    )
 
             return True
         except Exception:
