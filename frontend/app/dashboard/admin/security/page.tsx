@@ -15,6 +15,14 @@ import {
 import { DashboardChrome } from "../../_components/ScoutUi";
 import { AdminNav } from "../_components/AdminNav";
 
+function remainingWindow(windowEndsAt: string): string {
+  const seconds = (new Date(windowEndsAt).getTime() - Date.now()) / 1000;
+  if (!Number.isFinite(seconds) || seconds <= 0) return "window ended";
+  if (seconds < 90) return "locked for under 2 min";
+  if (seconds < 5400) return `locked for about ${Math.round(seconds / 60)} min`;
+  return `locked for about ${Math.round(seconds / 3600)} h`;
+}
+
 function AdminSecurityBody() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -101,7 +109,13 @@ function AdminSecurityBody() {
                 <p>
                   Account <code>{entry.key_prefix}</code> · {entry.count}{" "}
                   failed attempts · back-off {Math.round(entry.backoff_s / 60)}{" "}
-                  min
+                  min · {remainingWindow(entry.window_ends_at)}
+                  {entry.registered ? null : (
+                    <span className="text-[var(--muted)]">
+                      {" "}
+                      · no account with this email
+                    </span>
+                  )}
                 </p>
                 <p className="mt-1 text-[var(--muted)]">
                   First seen {new Date(entry.first_seen).toLocaleString()} ·

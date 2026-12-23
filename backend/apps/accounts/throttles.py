@@ -4,6 +4,7 @@ import hashlib
 import hmac as _hmac_mod
 import logging
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from django.conf import settings
@@ -119,6 +120,10 @@ def _account_key(email: str, prefix: str) -> tuple[str, object]:
 _CAP_INDEX_KEY = "login_cap_index"
 _CAP_INDEX_MAX = 200
 _cap_failure_logged = False
+_cap_index_full_logged = False
+_CAP_LOCK_KEY = "login_cap_lock"
+_CAP_LOCK_TTL = 5
+_CAP_LOCK_WAIT = 2.0
 
 
 def _key_prefix(email: str) -> str:
@@ -136,31 +141,91 @@ def _live_cap_index(cache, now: float) -> dict:
     return {p: e for p, e in index.items() if e["expires_at"] > now}
 
 
-def _record_cap_entry_unsafe(email: str, count: int, backoff_s: int) -> None:
+@contextmanager
+def _cap_lock(cache):
+    """Short ``cache.add`` lock so concurrent cap writes cannot drop each other (PR-9.70)."""
+    deadline = time.monotonic() + _CAP_LOCK_WAIT
+    while not cache.add(_CAP_LOCK_KEY, 1, timeout=_CAP_LOCK_TTL):
+        if time.monotonic() >= deadline:
+            raise TimeoutError("login cap index lock busy")
+        time.sleep(0.005)
+    try:
+        yield
+    finally:
+        cache.delete(_CAP_LOCK_KEY)
+
+
+def _is_registered(email: str) -> bool:
+    """One indexed lookup, only when a cap is armed.  Errors count as registered (kept longest)."""
+    try:
+        from django.contrib.auth import get_user_model
+
+        return (
+            get_user_model()
+            .objects.filter(email__iexact=email.strip().lower())
+            .only("pk")
+            .exists()
+        )
+    except Exception:
+        return True
+
+
+def _write_cap_index(cache, index: dict, now: float) -> None:
+    if not index:
+        cache.delete(_CAP_INDEX_KEY)
+        return
+    longest = max(e["expires_at"] for e in index.values())
+    cache.set(_CAP_INDEX_KEY, index, timeout=max(int(longest - now) + 60, 60))
+
+
+def _record_cap_entry_unsafe(
+    email: str, count: int, backoff_s: int, window_ends_at: float | None = None
+) -> None:
+    global _cap_index_full_logged
     _, cache = _account_key(email, "login_fail")
     now = time.time()
-    index = _live_cap_index(cache, now)
+    if window_ends_at is None:
+        window_ends_at = now + backoff_s
+    registered = _is_registered(email)
     prefix = _key_prefix(email)
-    previous = index.get(prefix)
-    first_seen = previous["first_seen"] if previous else now
-    index[prefix] = {
-        "first_seen": first_seen,
-        "last_seen": now,
-        "count": count,
-        "backoff_s": backoff_s,
-        "expires_at": first_seen + _LOGIN_FAIL_COUNTER_TTL,
-    }
-    while len(index) > _CAP_INDEX_MAX:
-        oldest = min(index, key=lambda p: index[p]["last_seen"])
-        del index[oldest]
-    cache.set(_CAP_INDEX_KEY, index, timeout=_LOGIN_FAIL_COUNTER_TTL)
+    with _cap_lock(cache):
+        index = _live_cap_index(cache, now)
+        previous = index.get(prefix)
+        first_seen = previous["first_seen"] if previous else now
+        index[prefix] = {
+            "first_seen": first_seen,
+            "last_seen": now,
+            "count": count,
+            "backoff_s": backoff_s,
+            "window_ends_at": window_ends_at,
+            "registered": registered,
+            # The entry lives as long as the window it describes (NF-SEC-074).
+            "expires_at": max(first_seen + _LOGIN_FAIL_COUNTER_TTL, window_ends_at),
+        }
+        while len(index) > _CAP_INDEX_MAX:
+            # Ended windows go first, then unregistered, then oldest last_seen.
+            victim = min(
+                index,
+                key=lambda p: (
+                    index[p]["window_ends_at"] > now,
+                    index[p]["registered"],
+                    index[p]["last_seen"],
+                ),
+            )
+            if index[victim]["window_ends_at"] > now and not _cap_index_full_logged:
+                _cap_index_full_logged = True
+                logger.warning("login_cap_index_full")
+            del index[victim]
+        _write_cap_index(cache, index, now)
 
 
-def _record_cap_entry(email: str, count: int, backoff_s: int) -> None:
+def _record_cap_entry(
+    email: str, count: int, backoff_s: int, window_ends_at: float | None = None
+) -> None:
     """Upsert the cap record.  Never raises and never alters a throttle decision."""
     global _cap_failure_logged
     try:
-        _record_cap_entry_unsafe(email, count, backoff_s)
+        _record_cap_entry_unsafe(email, count, backoff_s, window_ends_at)
     except Exception:
         if not _cap_failure_logged:
             _cap_failure_logged = True
@@ -169,16 +234,25 @@ def _record_cap_entry(email: str, count: int, backoff_s: int) -> None:
 
 def _clear_cap_entry(email: str) -> None:
     _, cache = _account_key(email, "login_fail")
-    index = _live_cap_index(cache, time.time())
-    if index.pop(_key_prefix(email), None) is not None or cache.get(_CAP_INDEX_KEY):
-        cache.set(_CAP_INDEX_KEY, index, timeout=_LOGIN_FAIL_COUNTER_TTL)
+    now = time.time()
+    with _cap_lock(cache):
+        index = _live_cap_index(cache, now)
+        if index.pop(_key_prefix(email), None) is not None or cache.get(_CAP_INDEX_KEY):
+            _write_cap_index(cache, index, now)
 
 
 def list_cap_entries() -> list[dict]:
-    """Current cap entries, newest first.  Raises on cache failure (the staff view maps it to 503)."""
+    """Current cap entries, registered first then newest first.
+
+    Raises on cache failure (the staff view maps it to 503).
+    """
     _, cache = _account_key("", "login_fail")
     index = _live_cap_index(cache, time.time())
-    rows = sorted(index.items(), key=lambda kv: kv[1]["last_seen"], reverse=True)
+    rows = sorted(
+        index.items(),
+        key=lambda kv: (kv[1].get("registered", True), kv[1]["last_seen"]),
+        reverse=True,
+    )
     return [
         {
             "key_prefix": prefix,
@@ -186,6 +260,8 @@ def list_cap_entries() -> list[dict]:
             "last_seen": _iso(e["last_seen"]),
             "count": e["count"],
             "backoff_s": e["backoff_s"],
+            "window_ends_at": _iso(e["window_ends_at"]),
+            "registered": e["registered"],
             "expires_at": _iso(e["expires_at"]),
         }
         for prefix, e in rows
@@ -193,10 +269,22 @@ def list_cap_entries() -> list[dict]:
 
 
 def lookup_cap(email: str) -> tuple[str, bool]:
-    """Return (key_prefix, at_cap) for an email.  The email is neither logged nor stored."""
-    _, cache = _account_key(email, "login_fail")
+    """Return (key_prefix, at_cap) from the live back-off state (PR-9.70).
+
+    At the cap means a back-off window still running together with a failure
+    count at the cap threshold or an escalation count above zero.  The email is
+    neither logged nor stored.
+    """
+    fail_key, cache = _account_key(email, "login_fail")
+    backoff_key, _ = _account_key(email, "login_backoff")
+    cap_n_key, _ = _account_key(email, "login_cap_n")
     prefix = _key_prefix(email)
-    return prefix, prefix in _live_cap_index(cache, time.time())
+    until = cache.get(backoff_key)
+    if until is None or until <= time.time():
+        return prefix, False
+    cap_count = _LOGIN_BACKOFF_TABLE[-1][0]
+    at_cap = int(cache.get(fail_key) or 0) >= cap_count or int(cache.get(cap_n_key) or 0) > 0
+    return prefix, at_cap
 
 
 def record_login_failure(email: str) -> None:
@@ -354,7 +442,7 @@ class LoginAccountThrottle(BaseThrottle):
                         count,
                         backoff_seconds,
                     )
-                    _record_cap_entry(email, count, backoff_seconds)
+                    _record_cap_entry(email, count, backoff_seconds, until)
 
             return True
         except Exception:

@@ -31,6 +31,7 @@ def _clear_caches():
     for cache in caches.all():
         cache.clear()
     acct_throttles._cap_failure_logged = False
+    acct_throttles._cap_index_full_logged = False
     yield
     for cache in caches.all():
         cache.clear()
@@ -108,7 +109,8 @@ def test_NFSEC071_cap_signal_reaches_staff_closed(seeker, staff, clock, caplog):
     results = r.json()["results"]
     assert len(results) == 1
     entry = results[0]
-    assert set(entry) == {"key_prefix", "first_seen", "last_seen", "count", "backoff_s", "expires_at"}
+    assert set(entry) == {"key_prefix", "first_seen", "last_seen", "count", "backoff_s",
+                     "window_ends_at", "registered", "expires_at"}
     assert any(f"key_prefix={entry['key_prefix']}" in rec.getMessage() for rec in cap_records)
     assert entry["key_prefix"] == _prefix(seeker.email)
     # PR-9.68 (A-b): the cap window doubles per re-arm, so it is 900 s or more.
@@ -269,3 +271,202 @@ def test_cache_failure_in_cap_record_does_not_change_decision(seeker, clock, mon
     assert set(statuses) == {400}  # throttle decisions unchanged: each spaced attempt evaluated
     assert len([r for r in caplog.records if "login_cap_record_failed" in r.getMessage()]) == 1
     assert [r for r in caplog.records if "login_account_at_cap" in r.getMessage()]
+
+
+# ---------------------------------------------------------------------------
+# PR-9.70 / NF-SEC-074 -- the staff signal reads live lockout state.
+# Ported from test_autopilot_round5.py (round 5) with the open assertions inverted.
+# ---------------------------------------------------------------------------
+
+
+def _login_status(client, email, password, ip):
+    return client.post(
+        reverse("auth-login"), {"email": email, "password": password},
+        format="json", REMOTE_ADDR=ip,
+    ).status_code
+
+
+def _backoff_until(email):
+    key, cache = acct_throttles._account_key(email, "login_backoff")
+    return cache.get(key)
+
+
+def _patient_attacker(email, clock, seconds):
+    """One wrong guess whenever no window is active; jumps the clock to the window end."""
+    client = APIClient()
+    end = clock[0] + seconds
+    ip = 0
+    while clock[0] < end:
+        until = _backoff_until(email)
+        if until is not None and until > clock[0]:
+            clock[0] = min(until + 1, end)
+            continue
+        ip += 1
+        _login_status(client, email, f"guess-{ip}-x", f"203.0.113.{ip % 250 + 1}")
+        clock[0] += 1
+
+
+def _staff_client(staff) -> APIClient:
+    c = APIClient()
+    c.force_authenticate(staff)
+    return c
+
+
+@pytest.mark.django_db
+def test_NEW_NFSEC074_staff_record_expires_while_account_still_locked_closed(seeker, staff, clock):
+    _patient_attacker(seeker.email, clock, 86_400 + 3_600)  # 25 h
+    until = _backoff_until(seeker.email)
+    prefix = _prefix(seeker.email)
+    s_client = _staff_client(staff)
+    rows = s_client.get(reverse("admin-security-login-caps")).data["results"]
+    lk = s_client.post(
+        reverse("admin-security-login-caps-lookup"), {"email": seeker.email}, format="json"
+    ).data
+    owner = _login_status(APIClient(), seeker.email, PW, "192.0.2.10")
+    assert until and until > clock[0]
+    assert owner == 429
+    row = next(r for r in rows if r["key_prefix"] == prefix)
+    assert row["window_ends_at"] == acct_throttles._iso(until)
+    assert row["registered"] is True
+    assert lk["at_cap"] is True
+
+
+@pytest.mark.django_db
+def test_NEW_NFSEC074_cap_index_flushed_by_bogus_emails_closed(seeker, staff, clock, settings):
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+    sec = caches[getattr(settings, "SECURITY_CACHE_ALIAS", "security")]
+    old_max = getattr(sec, "_max_entries", None)
+    sec._max_entries = 1_000_000
+    try:
+        c = APIClient()
+        ipn = [0]
+
+        def hit(email):
+            ipn[0] += 1
+            n = ipn[0]
+            c.post(
+                reverse("auth-login"), {"email": email, "password": BAD}, format="json",
+                REMOTE_ADDR=f"10.{(n >> 16) & 255}.{(n >> 8) & 255}.{n & 255}",
+            )
+
+        _patient_attacker(seeker.email, clock, 5 * 3600)
+        assert acct_throttles.lookup_cap(seeker.email)[1] is True
+        bogus = [f"r5.bogus{i}@audit.invalid" for i in range(200)]
+        for _ in range(20):
+            for e in bogus:
+                hit(e)
+            clock[0] += 400
+        s_client = _staff_client(staff)
+        rows = s_client.get(reverse("admin-security-login-caps")).data["results"]
+        lk = s_client.post(
+            reverse("admin-security-login-caps-lookup"), {"email": seeker.email}, format="json"
+        ).data
+        still_locked_s = (_backoff_until(seeker.email) or 0) - clock[0]
+        owner = _login_status(APIClient(), seeker.email, PW, "192.0.2.10")
+    finally:
+        sec._max_entries = old_max
+    assert still_locked_s > 0 and owner == 429
+    by_prefix = {r["key_prefix"]: r for r in rows}
+    assert _prefix(seeker.email) in by_prefix
+    assert lk["at_cap"] is True
+    assert len(rows) == 200
+    others = [r for p, r in by_prefix.items() if p != _prefix(seeker.email)]
+    assert others and all(r["registered"] is False for r in others)
+    assert by_prefix[_prefix(seeker.email)]["registered"] is True
+
+
+@pytest.mark.django_db
+def test_window_end_expiry(seeker, staff, clock):
+    _drive_to_cap(seeker.email, clock, attempts=21)
+    until = _backoff_until(seeker.email)
+    assert until and acct_throttles.lookup_cap(seeker.email)[1] is True
+    clock[0] = until + 1  # window over, no re-arm
+    assert acct_throttles.lookup_cap(seeker.email)[1] is False
+    # The entry stays listed until expires_at, then leaves the list.
+    rows = acct_throttles.list_cap_entries()
+    assert len(rows) == 1
+    clock[0] = START + 86_400 * 4
+    assert acct_throttles.list_cap_entries() == []
+
+
+@pytest.mark.django_db
+def test_lookup_false_below_cap_even_with_window(seeker, clock):
+    for _ in range(6):  # 30 s window, below the cap
+        APIClient().post(reverse("auth-login"), {"email": seeker.email, "password": BAD}, format="json")
+    assert _backoff_until(seeker.email) > clock[0]
+    assert acct_throttles.lookup_cap(seeker.email)[1] is False
+
+
+@pytest.mark.django_db
+def test_entry_outlives_24h_when_window_runs_past(clock):
+    acct_throttles._record_cap_entry("late@audit.invalid", 21, 86_400, START + 86_400 + 7_000)
+    clock[0] = START + 86_400 + 5_000
+    (row,) = acct_throttles.list_cap_entries()
+    assert row["expires_at"] == row["window_ends_at"]
+    clock[0] = START + 86_400 + 7_001
+    assert acct_throttles.list_cap_entries() == []
+
+
+@pytest.mark.django_db
+def test_eviction_order_ended_then_unregistered_then_oldest(seeker, clock, monkeypatch):
+    registered = {_prefix(seeker.email)}
+    monkeypatch.setattr(
+        acct_throttles, "_is_registered",
+        lambda email: _prefix(email) in registered,
+    )
+    # Registered live entry with the OLDEST last_seen.
+    acct_throttles._record_cap_entry(seeker.email, 21, 86_400, START + 86_400)
+    # 198 unregistered live entries, then one ended-window entry.
+    for i in range(198):
+        clock[0] = START + 10 + i
+        acct_throttles._record_cap_entry(f"live{i}@audit.invalid", 21, 900, clock[0] + 5_000)
+    clock[0] = START + 300
+    acct_throttles._record_cap_entry("ended@audit.invalid", 21, 900, START + 301)
+    clock[0] = START + 400  # "ended" window is over, all others live
+    acct_throttles._record_cap_entry("new@audit.invalid", 21, 900, clock[0] + 5_000)
+    kept = {e["key_prefix"] for e in acct_throttles.list_cap_entries()}
+    assert _prefix("ended@audit.invalid") not in kept  # ended window dropped first
+    assert _prefix(seeker.email) in kept
+    clock[0] = START + 401
+    acct_throttles._record_cap_entry("new2@audit.invalid", 21, 900, clock[0] + 5_000)
+    kept = {e["key_prefix"] for e in acct_throttles.list_cap_entries()}
+    # Unregistered goes before the older registered one; oldest unregistered first.
+    assert _prefix(seeker.email) in kept
+    assert _prefix("live0@audit.invalid") not in kept
+    assert _prefix("live1@audit.invalid") in kept
+
+
+@pytest.mark.django_db
+def test_live_eviction_logged_once(clock, monkeypatch, caplog):
+    monkeypatch.setattr(acct_throttles, "_is_registered", lambda email: False)
+    caplog.set_level(logging.WARNING, logger="nestfind.auth")
+    logging.getLogger("nestfind.auth").addHandler(caplog.handler)
+    try:
+        for i in range(203):
+            clock[0] = START + i
+            acct_throttles._record_cap_entry(f"u{i}@audit.invalid", 21, 900, START + 10_000)
+    finally:
+        logging.getLogger("nestfind.auth").removeHandler(caplog.handler)
+    assert len([r for r in caplog.records if "login_cap_index_full" in r.getMessage()]) == 1
+
+
+@pytest.mark.django_db
+def test_concurrent_caps_keep_every_entry(clock, monkeypatch):
+    import threading
+
+    monkeypatch.setattr(acct_throttles, "_is_registered", lambda email: False)
+    failures = []
+
+    def worker(i):
+        try:
+            acct_throttles._record_cap_entry_unsafe(f"race{i}@audit.invalid", 21, 900)
+        except Exception as exc:  # pragma: no cover
+            failures.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(50)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not failures
+    assert len(acct_throttles.list_cap_entries()) == 50

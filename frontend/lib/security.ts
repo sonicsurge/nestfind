@@ -7,6 +7,8 @@ export type LoginCapEntry = {
   last_seen: string;
   count: number;
   backoff_s: number;
+  window_ends_at: string;
+  registered: boolean;
   expires_at: string;
 };
 
