@@ -107,3 +107,66 @@ def test_NFSEC061_backoff_check_then_record_race_open(live_server):
         )
     finally:
         _clear_caches()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_NFSEC073_owner_grace_is_single_use_under_race(live_server):
+    """20 concurrent logins with the same grace inside an active window: the grant buys
+    exactly one password evaluation (one 400), the other 19 are refused (429).
+
+    A wrong password is used on purpose: a correct login lifts the window
+    (reset_login_counter, PR-9.61), so later arrivals would legitimately pass
+    without any grant and the count of 200s would not measure grant spending.
+    """
+
+    from apps.accounts.login_grants import issue_grant
+    from apps.accounts.throttles import record_login_failure
+
+    _clear_caches()
+    try:
+        email = "race.nfsec073@audit.invalid"
+        password = "CorrectSecret!42"
+        user = User.objects.create_user(email=email, password=password, role=Role.SEEKER)
+        grace = issue_grant(user, "grace")
+        for _ in range(6):  # put the account inside an active back-off window
+            record_login_failure(email)
+
+        url = live_server.url + reverse("auth-login")
+        statuses: list[int] = []
+        lock = threading.Lock()
+        barrier = threading.Barrier(20)
+
+        def attempt():
+            body = json.dumps({"email": email, "password": "wrong-password-nfsec073"}).encode()
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Nestfind-Login-Grace": grace,
+                },
+            )
+            barrier.wait()
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    code = resp.status
+            except urllib.error.HTTPError as exc:
+                code = exc.code
+            with lock:
+                statuses.append(code)
+
+        threads = [threading.Thread(target=attempt) for _ in range(20)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert len(statuses) == 20, statuses
+        assert statuses.count(400) == 1, statuses
+        assert statuses.count(429) == 19, statuses
+        # A grant spent on a wrong password is gone: the owner needs a fresh one.
+        from apps.accounts.login_grants import peek_grant
+
+        assert peek_grant(user, "grace", grace) is False
+    finally:
+        _clear_caches()

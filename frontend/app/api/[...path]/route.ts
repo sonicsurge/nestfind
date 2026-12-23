@@ -9,6 +9,7 @@ import {
   LOGIN_GRACE_HEADER,
   LOGIN_GRACE_PATH,
   loginGraceCookieOptions,
+  shouldClearLoginGrace,
   splitLoginGrace,
 } from "@/lib/login-grace.mjs";
 import {
@@ -263,8 +264,9 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     delete safePayload.user;
     const response = NextResponse.json(user ? { user } : safePayload, { status: upstream.status });
     if (upstream.ok) setSessionCookies(response, payload, csrf);
-    // The grace value is single-use: any login attempt that carried it consumed it.
-    if (graceCookie) {
+    // The grace value is single-use, but only an evaluated attempt (200 or 400)
+    // consumes it; a 429 or 5xx leaves it for a retry (PR-9.69, NF-SEC-073).
+    if (graceCookie && shouldClearLoginGrace(upstream.status)) {
       response.cookies.set(LOGIN_GRACE_COOKIE, "", {
         ...loginGraceCookieOptions(process.env.NODE_ENV === "production"),
         maxAge: 0,

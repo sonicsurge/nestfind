@@ -314,3 +314,75 @@ def test_cache_outage_fails_closed(seeker, monkeypatch):
     monkeypatch.setattr(caches["security"].__class__, "incr", boom)
     r = APIClient().post(reverse("auth-login"), {"email": seeker.email, "password": PW}, format="json")
     assert r.status_code == 429
+
+
+# ---------------------------------------------------------------------------
+# PR-9.69 / NF-SEC-073: a grant is spent only on an evaluated password
+# ---------------------------------------------------------------------------
+
+
+def _status(client, email, password, ip, grace=None, one_time=None):
+    body = {"email": email, "password": password}
+    if one_time:
+        body["one_time_token"] = one_time
+    headers = {GRACE_HEADER: grace} if grace else {}
+    return client.post(
+        reverse("auth-login"), body, format="json", REMOTE_ADDR=ip, **headers
+    ).status_code
+
+
+def test_NFSEC073_ip_throttled_request_keeps_owner_grant(seeker, clock):
+    """Ported from ``test_NEW_NFSEC073_ip_throttled_request_spends_owner_grant_open``,
+    inverted: the request refused by the IP throttle must not spend the grace."""
+    from apps.accounts.login_grants import peek_grant
+
+    shared_ip = "198.51.100.7"
+    attacker, owner = APIClient(), APIClient()
+
+    def lock_account():
+        for i in range(8):
+            _status(attacker, seeker.email, "wrong-password-x", f"203.0.113.{i + 1}")
+
+    lock_account()
+    new_pw = PW + "-new"
+    grace = _reset(owner, seeker, new_pw).data["login_grace"]
+    lock_account()
+    for _ in range(20):
+        _status(attacker, seeker.email, "wrong-password-x", shared_ip)
+    seeker.refresh_from_db()
+    first = _status(owner, seeker.email, new_pw, shared_ip, grace=grace)
+    assert peek_grant(seeker, "grace", grace) is True
+    clock[0] += 61
+    lock_account()
+    second = _status(owner, seeker.email, new_pw, shared_ip, grace=grace)
+    assert (first, second) == (429, 200)
+    # Control: a fresh grace with no IP saturation logs in from the same IP.
+    seeker.refresh_from_db()
+    grace2 = _reset(owner, seeker, new_pw + "2").data["login_grace"]
+    clock[0] += 61
+    lock_account()
+    assert _status(owner, seeker.email, new_pw + "2", shared_ip, grace=grace2) == 200
+
+
+def test_peek_grant_binding_and_non_destructive(seeker, clock):
+    from apps.accounts.login_grants import consume_grant, issue_grant, peek_grant
+
+    other = User.objects.create_user(email="r4.other@audit.invalid", password=PW, role=Role.SEEKER)
+    value = issue_grant(seeker, "grace")
+    assert peek_grant(seeker, "grace", value) is True
+    assert peek_grant(seeker, "grace", value) is True  # peeking never spends it
+    assert peek_grant(other, "grace", value) is False
+    assert peek_grant(seeker, "link", value) is False
+    for junk in ("", None, 5, "x" * 200, "not-a-grant"):
+        assert peek_grant(seeker, "grace", junk) is False
+    assert consume_grant(seeker, "grace", value) is True
+    assert peek_grant(seeker, "grace", value) is False
+    # Old auth_version.
+    value2 = issue_grant(seeker, "link")
+    seeker.auth_version += 1
+    seeker.save(update_fields=["auth_version"])
+    assert peek_grant(seeker, "link", value2) is False
+    # Expiry.
+    value3 = issue_grant(seeker, "grace")
+    caches["security"].clear()
+    assert peek_grant(seeker, "grace", value3) is False

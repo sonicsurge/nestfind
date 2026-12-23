@@ -24,3 +24,12 @@ export function splitLoginGrace(payload) {
   delete safe.login_grace;
   return { safe, grace: grace.length > 0 && grace.length <= 128 ? grace : "" };
 }
+
+/**
+ * PR-9.69 (NF-SEC-073): the grace cookie is spent only when the upstream
+ * evaluated the password (200 success, 400 wrong password).  A throttle refusal
+ * (429) or a server fault (5xx) leaves the cookie so the owner can retry.
+ */
+export function shouldClearLoginGrace(upstreamStatus) {
+  return upstreamStatus === 200 || upstreamStatus === 400;
+}

@@ -4,6 +4,7 @@ from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import F, ProtectedError
 from rest_framework import status
+from rest_framework.exceptions import Throttled
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -80,6 +81,12 @@ class LoginView(APIView):
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={"request": request})
         email = str(request.data.get("email", "")).strip().lower()
+        # PR-9.69 / NF-SEC-073: an owner grant that let the request past the
+        # back-off is spent here, after every throttle passed and immediately
+        # before the password is evaluated.  Losing the race is the same 429.
+        grant = getattr(request, "_login_grant", None)
+        if grant is not None and not self._consume_marked_grant(email, grant):
+            raise Throttled()
         try:
             serializer.is_valid(raise_exception=True)
         except DRFValidationError:
@@ -97,6 +104,16 @@ class LoginView(APIView):
         if email:
             reset_login_counter(email)
         return Response(tokens_for_user(serializer.validated_data["user"]))
+
+    @staticmethod
+    def _consume_marked_grant(email: str, grant) -> bool:
+        try:
+            from .login_grants import consume_grant
+
+            user = User.objects.filter(email__iexact=email).only("pk", "auth_version").first()
+            return bool(user and consume_grant(user, grant[0], grant[1]))
+        except Exception:
+            return False
 
 
 class LogoutView(APIView):

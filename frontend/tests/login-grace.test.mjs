@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   LOGIN_GRACE_PATH,
   loginGraceCookieOptions,
+  shouldClearLoginGrace,
   splitLoginGrace,
 } from "../lib/login-grace.mjs";
 
@@ -30,4 +31,12 @@ test("cookie is httpOnly, SameSite=Strict, login-scoped and short-lived", () => 
   assert.equal(opts.path, LOGIN_GRACE_PATH);
   assert.equal(opts.maxAge, 600);
   assert.equal(loginGraceCookieOptions(false).secure, false);
+});
+
+test("grace cookie is cleared only after the password was evaluated", () => {
+  assert.equal(shouldClearLoginGrace(200), true);
+  assert.equal(shouldClearLoginGrace(400), true);
+  assert.equal(shouldClearLoginGrace(429), false);
+  assert.equal(shouldClearLoginGrace(502), false);
+  assert.equal(shouldClearLoginGrace(500), false);
 });

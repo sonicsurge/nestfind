@@ -57,21 +57,33 @@ def issue_grant(user, kind: GrantKind) -> str:
     return value
 
 
+def _valid_record(user, kind: GrantKind, value: object):
+    """Return (key, record) when ``value`` is a live grant bound to this user, else None."""
+    if not isinstance(value, str) or not value or len(value) > _MAX_LEN:
+        return None
+    digest = _digest(kind, value)
+    key = _key(kind, digest)
+    record = _cache().get(key)
+    if not isinstance(record, dict):
+        return None
+    if not _hmac_mod.compare_digest(str(record.get("digest", "")), digest):
+        return None
+    if record.get("pk") != str(user.pk) or record.get("av") != int(user.auth_version):
+        return None
+    return key, record
+
+
+def peek_grant(user, kind: GrantKind, value: object) -> bool:
+    """Non-destructive validity check (PR-9.69).  Never spends the grant."""
+    return _valid_record(user, kind, value) is not None
+
+
 def consume_grant(user, kind: GrantKind, value: object) -> bool:
     """True at most once for a valid, unexpired grant of this user and auth_version."""
-    if not isinstance(value, str) or not value or len(value) > _MAX_LEN:
+    found = _valid_record(user, kind, value)
+    if found is None:
         return False
-    digest = _digest(kind, value)
-    cache = _cache()
-    key = _key(kind, digest)
-    record = cache.get(key)
-    if not isinstance(record, dict):
-        return False
-    if not _hmac_mod.compare_digest(str(record.get("digest", "")), digest):
-        return False
-    if record.get("pk") != str(user.pk) or record.get("av") != int(user.auth_version):
-        return False
-    return bool(cache.delete(key))
+    return bool(_cache().delete(found[0]))
 
 
 def send_login_link_email(user, token: str) -> None:

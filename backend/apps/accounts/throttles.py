@@ -362,16 +362,19 @@ class LoginAccountThrottle(BaseThrottle):
 
     @staticmethod
     def _grant_bypass(request, email: str) -> bool:
-        """True when the request carries a valid single-use owner grant (PR-9.68).
+        """True when the request carries a valid owner grant (PR-9.68, PR-9.69).
 
-        The grant is consumed here (at most one request wins it), so it buys one
-        password evaluation; the password must still be correct to log in.  Any
-        error or mismatch falls through to the normal refusal.
+        The grant is only peeked here and the request is marked with
+        ``request._login_grant``.  ``LoginView.post`` consumes it atomically
+        immediately before the password is evaluated, so a request refused by
+        any other throttle never spends it (NF-SEC-073).  The password must
+        still be correct to log in.  Any error or mismatch falls through to the
+        normal refusal.
         """
         try:
             from django.contrib.auth import get_user_model
 
-            from .login_grants import consume_grant
+            from .login_grants import peek_grant
 
             grace = request.META.get("HTTP_X_NESTFIND_LOGIN_GRACE")
             link = request.data.get("one_time_token") if hasattr(request.data, "get") else None
@@ -385,9 +388,13 @@ class LoginAccountThrottle(BaseThrottle):
             )
             if user is None:
                 return False
-            if grace and consume_grant(user, "grace", grace):
+            if grace and peek_grant(user, "grace", grace):
+                request._login_grant = ("grace", grace)
                 return True
-            return bool(link and consume_grant(user, "link", link))
+            if link and peek_grant(user, "link", link):
+                request._login_grant = ("link", link)
+                return True
+            return False
         except Exception:
             return False
 
