@@ -7,7 +7,7 @@ from decimal import ROUND_FLOOR, Decimal, InvalidOperation
 
 from django.core.files.base import ContentFile
 from django.db import transaction
-from django.db.models import Q, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -1015,16 +1015,39 @@ def contact_allowed(user, listing: Listing) -> bool:
 def active_disclosure_grant(user, listing: Listing) -> ListingDisclosureGrant | None:
     if user is None or not getattr(user, "is_authenticated", False):
         return None
+    from apps.scouts.models import ScoutBrief
+
     now = timezone.now()
+    # PR-9.75 / ADR-004: a scout-held grant counts only while the user is still an
+    # active scout assigned to a brief of the grant's seeker.
+    scout_match = Q(pk__in=[])
+    if user.is_active and getattr(user, "role", None) == Role.SCOUT:
+        scout_match = Q(assigned_scout=user) & Exists(
+            ScoutBrief.objects.filter(
+                assigned_scout=user, client_id=OuterRef("seeker_id")
+            )
+        )
     return (
         ListingDisclosureGrant.objects.filter(
             listing=listing,
             revoked_at__isnull=True,
             expires_at__gt=now,
         )
-        .filter(Q(seeker=user) | Q(assigned_scout=user))
+        .filter(Q(seeker=user) | scout_match)
         .order_by("-issued_at")
         .first()
+    )
+
+
+def revoke_scout_held_grants(*, scout_id, seeker_id=None, revoked_by, reason: str) -> int:
+    """PR-9.75: bulk-revoke active grants naming ``scout_id``; skips revoked rows."""
+    grants = ListingDisclosureGrant.objects.filter(
+        assigned_scout_id=scout_id, revoked_at__isnull=True
+    )
+    if seeker_id is not None:
+        grants = grants.filter(seeker_id=seeker_id)
+    return grants.update(
+        revoked_at=timezone.now(), revoked_by=revoked_by, revocation_reason=reason
     )
 
 

@@ -505,6 +505,12 @@ def erase_account(user) -> AccountErasureRequest:
                 ]
             )
         _retain_evidence_pseudonymised(user, digest)
+        # PR-9.75 / ADR-004: an erased scout keeps no disclosure grant (also on replay).
+        from apps.listings.services import revoke_scout_held_grants
+
+        revoke_scout_held_grants(
+            scout_id=user.pk, revoked_by=None, reason="System: scout account erased."
+        )
         ChatMessage.objects.filter(quote_from=user.email).update(
             quote_body="", quote_from=""
         )

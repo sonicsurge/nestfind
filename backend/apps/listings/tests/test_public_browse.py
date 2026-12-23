@@ -23,6 +23,7 @@ from apps.listings.models import (
     ReportStatus,
     VerificationBadge,
 )
+from apps.scouts.models import ScoutBrief, ScoutStage
 from apps.universities.models import University
 
 
@@ -426,6 +427,11 @@ class TestContactAndReport:
             issued_by=staff,
             scheduled_for=timezone.now(),
             expires_at=timezone.now() + timedelta(days=7),
+        )
+        # PR-9.75: a scout-held grant needs a current brief assignment for the seeker.
+        ScoutBrief.objects.create(
+            client=seeker, assigned_scout=scout, budget_min_ksh=1, budget_max_ksh=2,
+            preferred_areas="x", current_stage=ScoutStage.SCOUTING,
         )
         _auth_as(api_client, seeker)
         contact = api_client.get(
