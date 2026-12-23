@@ -463,3 +463,182 @@ def test_nfsec076_restore_reapplies_redaction(seeker, staff, tmp_path):
     texts = list(ScoutStageLog.objects.filter(brief=brief).values_list("notes", flat=True))
     texts += list(ScoutAuditEvent.objects.filter(brief=brief).values_list("reason", flat=True))
     assert not any(SCOUT_EMAIL in t.lower() or "0712345678" in t for t in texts)
+
+
+# ---------------------------------------------------------------------------
+# PR-9.73 / NF-SEC-077: erasure redacts only the erased user's own briefs
+# ---------------------------------------------------------------------------
+
+VICTIM = "john.r7victim@audit.invalid"
+ATTACKER = "r7victim@audit.invalid"
+
+
+def _register_and_erase(email):
+    from rest_framework.test import APIClient as _C
+
+    anon = _C()
+    r = anon.post(
+        reverse("auth-register"), {"email": email, "password": PW, "role": "seeker"},
+        format="json",
+    )
+    assert r.status_code in (200, 201, 202), r.content
+    user = User.objects.get(email__iexact=email)
+    assert _erase(user).status_code == status.HTTP_204_NO_CONTENT
+    return user
+
+
+def _third_party_texts(seeker, staff, text_email=VICTIM):
+    from apps.scouts.models import ScoutStage, ScoutStageLog
+
+    scout = User.objects.create_user(
+        email="r7.sub.scout@audit.invalid", password=PW, role=Role.SCOUT
+    )
+    brief = _assigned_brief(seeker, scout, staff)
+    reason = f"Fee agreed with parent {text_email} by phone on 2026-12-20"
+    r = _login_client(staff).post(
+        reverse("admin-finance-quote-service-fee", kwargs={"brief_id": brief.id}),
+        {"amount": 3000, "reason": reason}, format="json",
+    )
+    assert r.status_code == 200, r.content
+    note = f"Staff note: guardian is {text_email}"
+    ScoutStageLog.objects.create(
+        brief=brief, stage=ScoutStage.SCOUTING, updated_by=staff, notes=note
+    )
+    return brief, reason, note
+
+
+@pytest.mark.django_db
+def test_nfsec077_unrelated_suffix_account_erasure_keeps_third_party_text(seeker, staff):
+    from apps.scouts.models import ScoutStageLog
+
+    brief, reason, note = _third_party_texts(seeker, staff)
+    _register_and_erase(ATTACKER)
+    assert ScoutAuditEvent.objects.filter(brief=brief, reason=reason).exists()
+    assert ScoutStageLog.objects.filter(brief=brief, notes=note).exists()
+
+
+@pytest.mark.django_db
+def test_nfsec077_unrelated_exact_address_erasure_keeps_text(seeker, staff):
+    from apps.scouts.models import ScoutStageLog
+
+    brief, reason, note = _third_party_texts(seeker, staff, text_email=ATTACKER)
+    _register_and_erase(ATTACKER)
+    assert ScoutAuditEvent.objects.filter(brief=brief, reason=reason).exists()
+    assert ScoutStageLog.objects.filter(brief=brief, notes=note).exists()
+
+
+@pytest.mark.django_db
+def test_nfsec077_client_brief_named_email_is_still_redacted(staff):
+    from apps.scouts.models import ScoutStage, ScoutStageLog
+
+    client = User.objects.create_user(email=ATTACKER, password=PW, role=Role.SEEKER)
+    scout = User.objects.create_user(
+        email="r7.sub.scout@audit.invalid", password=PW, role=Role.SCOUT
+    )
+    brief = _assigned_brief(client, scout, staff)
+    ScoutStageLog.objects.filter(brief=brief, notes="Scout assigned.").update(
+        notes=f"Scout assigned: {ATTACKER.upper()}"
+    )
+    ScoutStageLog.objects.create(
+        brief=brief, stage=ScoutStage.SCOUTING, updated_by=staff,
+        notes=f"Client {ATTACKER}, call back",
+    )
+    ScoutAuditEvent.objects.create(
+        brief=brief, actor=staff, action="note", reason=f"Spoke to {ATTACKER}."
+    )
+    assert _erase(client).status_code == status.HTTP_204_NO_CONTENT
+    notes = list(ScoutStageLog.objects.filter(brief=brief).values_list("notes", flat=True))
+    reasons = list(ScoutAuditEvent.objects.filter(brief=brief).values_list("reason", flat=True))
+    assert not any(ATTACKER in t.lower() for t in notes + reasons)
+    assert "Scout assigned." in notes
+    assert "[Removed: account erased]" in notes
+    assert "[Removed: account erased]" in reasons
+
+
+@pytest.mark.django_db
+def test_nfsec077_current_and_former_scout_briefs_are_participant_briefs(seeker, staff):
+    from apps.scouts.models import ScoutStage, ScoutStageLog
+
+    old = User.objects.create_user(email=SCOUT_EMAIL, password=PW, role=Role.SCOUT)
+    new = User.objects.create_user(
+        email="r7.new.scout@audit.invalid", password=PW, role=Role.SCOUT
+    )
+    brief = _assigned_brief(seeker, old, staff)
+    r = _login_client(staff).post(
+        reverse("admin-brief-assign-scout", args=[brief.id]),
+        {"scout_id": str(new.id)}, format="json",
+    )
+    assert r.status_code == 200, r.content
+    assert ScoutAuditEvent.objects.filter(brief=brief, action="reassign_scout").exists()
+    ScoutStageLog.objects.create(
+        brief=brief, stage=ScoutStage.SCOUTING, updated_by=staff,
+        notes=f"Former scout {SCOUT_EMAIL} handed over",
+    )
+    other = _assigned_brief(seeker, new, staff)
+    ScoutStageLog.objects.create(
+        brief=other, stage=ScoutStage.SCOUTING, updated_by=staff,
+        notes=f"Current scout {new.email} on site",
+    )
+    new_email = new.email
+    assert _erase(old).status_code == status.HTTP_204_NO_CONTENT
+    assert not ScoutStageLog.objects.filter(brief=brief, notes__icontains=SCOUT_EMAIL)
+    assert _erase(new).status_code == status.HTTP_204_NO_CONTENT
+    assert not ScoutStageLog.objects.filter(brief=other, notes__icontains=new_email)
+
+
+@pytest.mark.django_db
+def test_nfsec077_whole_token_match_on_participant_brief(staff):
+    from apps.scouts.models import ScoutStage, ScoutStageLog
+
+    client = User.objects.create_user(email=ATTACKER, password=PW, role=Role.SEEKER)
+    scout = User.objects.create_user(
+        email="r7.sub.scout@audit.invalid", password=PW, role=Role.SCOUT
+    )
+    brief = _assigned_brief(client, scout, staff)
+    keep = f"Guardian is {VICTIM}"
+    hit = f"Client is {ATTACKER.title()},"
+    for n in (keep, hit):
+        ScoutStageLog.objects.create(
+            brief=brief, stage=ScoutStage.SCOUTING, updated_by=staff, notes=n
+        )
+    assert _erase(client).status_code == status.HTTP_204_NO_CONTENT
+    notes = list(ScoutStageLog.objects.filter(brief=brief).values_list("notes", flat=True))
+    assert keep in notes
+    assert hit not in notes
+    assert "[Removed: account erased]" in notes
+
+
+@pytest.mark.django_db
+def test_nfsec077_restore_replays_scoped_rule(seeker, staff, tmp_path):
+    import json
+
+    from apps.lifecycle.models import ErasureTombstone as Tomb
+    from apps.lifecycle.services import export_tombstone_ledger
+    from apps.scouts.models import ScoutStage, ScoutStageLog
+
+    unrelated, reason, note = _third_party_texts(seeker, staff, text_email=ATTACKER)
+    client = User.objects.create_user(email=ATTACKER, password=PW, role=Role.SEEKER)
+    scout = User.objects.create_user(
+        email="r7.own.scout@audit.invalid", password=PW, role=Role.SCOUT
+    )
+    own = _assigned_brief(client, scout, staff)
+    ScoutStageLog.objects.create(
+        brief=own, stage=ScoutStage.SCOUTING, updated_by=staff, notes=f"Client {ATTACKER}"
+    )
+    assert _erase(client).status_code == status.HTTP_204_NO_CONTENT
+    ledger = export_tombstone_ledger()
+    Tomb.objects.all().delete()
+    User.objects.filter(pk=client.pk).update(email=ATTACKER, is_active=True)
+    ScoutStageLog.objects.filter(brief=own, updated_by=staff).update(
+        notes=f"Client {ATTACKER}"
+    )
+    path = tmp_path / "ledger.json"
+    path.write_text(json.dumps(ledger))
+    call_command(
+        "reconcile_restored_lifecycle", ledger=str(path), restore_run_id="r2",
+        confirm_restore_reconciliation=True,
+    )
+    own_notes = ScoutStageLog.objects.filter(brief=own).values_list("notes", flat=True)
+    assert not any(ATTACKER in n.lower() for n in own_notes)
+    assert ScoutAuditEvent.objects.filter(brief=unrelated, reason=reason).exists()
+    assert ScoutStageLog.objects.filter(brief=unrelated, notes=note).exists()

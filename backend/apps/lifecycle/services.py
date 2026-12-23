@@ -269,27 +269,82 @@ SCOUT_REDACTION_LABEL = "[Removed: account erased]"
 SCOUT_ASSIGNED_LITERAL = "Scout assigned."
 
 
+def _participant_brief_ids(user) -> set:
+    """Briefs the user took part in: as client, current scout or former scout."""
+    from django.db.models import Q
+
+    from apps.scouts.models import ScoutAuditEvent, ScoutBrief
+
+    uid = str(user.id)
+    ids = set(
+        ScoutBrief.objects.filter(Q(client=user) | Q(assigned_scout=user)).values_list(
+            "id", flat=True
+        )
+    )
+    events = ScoutAuditEvent.objects.filter(
+        action__in=("assign_scout", "reassign_scout")
+    ).values_list("brief_id", "old_value", "new_value")
+    for brief_id, old, new in events:
+        if (old or {}).get("assigned_scout") == uid or (new or {}).get(
+            "assigned_scout"
+        ) == uid:
+            ids.add(brief_id)
+    return ids
+
+
+def _email_token_pattern(email: str) -> str:
+    """Whole-address regex: not embedded in a longer address (escaped input)."""
+    import re
+
+    boundary = r"[A-Za-z0-9._%+\-]"
+    # A sentence-ending "." after the address still matches; "." followed by
+    # another address character (a longer domain) does not.
+    after = r"(?![A-Za-z0-9_%+\-]|\.[A-Za-z0-9_%+\-])"
+    return rf"(?<!{boundary}){re.escape(email)}{after}"
+
+
 def _redact_scout_authored_text(user, email: str) -> None:
-    """ADR-017 section 2 (PR-9.72 / NF-SEC-076): remove a scout's own text.
+    """ADR-017 section 2 (PR-9.72 / NF-SEC-076, scoped by PR-9.73 / NF-SEC-077).
 
     Stage, timestamps, viewing status and finance gates stay as pseudonymised
-    evidence; only text written by, or naming, the erased user is replaced.
+    evidence. Text written by the erased user is replaced everywhere; text that
+    merely names them is replaced only on briefs they took part in, matching the
+    whole address. Text others wrote on other briefs is kept as written.
     """
+    import re
+
     from django.db.models import Q
 
     from apps.scouts.models import ScoutAuditEvent, ScoutStageLog, ViewingRecord
 
+    participant = _participant_brief_ids(user)
     ScoutStageLog.objects.filter(updated_by=user).update(notes=SCOUT_REDACTION_LABEL)
     email = (email or "").strip()
-    if email:
-        named = ScoutStageLog.objects.filter(notes__icontains=email)
-        named.filter(notes__istartswith="Scout assigned").update(
-            notes=SCOUT_ASSIGNED_LITERAL
+    pattern = re.compile(_email_token_pattern(email), re.IGNORECASE) if email else None
+    named_logs, named_events = [], []
+    if pattern and participant:
+        named_logs = [
+            (pk, notes)
+            for pk, notes in ScoutStageLog.objects.filter(
+                brief_id__in=participant, notes__icontains=email
+            ).values_list("pk", "notes")
+            if pattern.search(notes)
+        ]
+        named_events = [
+            pk
+            for pk, reason in ScoutAuditEvent.objects.filter(
+                brief_id__in=participant, reason__icontains=email
+            ).values_list("pk", "reason")
+            if pattern.search(reason)
+        ]
+    for pk, notes in named_logs:
+        label = (
+            SCOUT_ASSIGNED_LITERAL
+            if notes.lower().startswith("scout assigned")
+            else SCOUT_REDACTION_LABEL
         )
-        named.update(notes=SCOUT_REDACTION_LABEL)
-    audit = Q(actor=user)
-    if email:
-        audit |= Q(reason__icontains=email)
+        ScoutStageLog.objects.filter(pk=pk).update(notes=label)
+    audit = Q(actor=user) | Q(pk__in=named_events)
     # ScoutAuditEvent.save()/delete() are immutable by design; this privileged
     # erasure path (ADR-017, same pattern as the PR-9.43 purge job) uses a
     # queryset update and keeps action, values, timestamps and actor.
