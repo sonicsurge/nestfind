@@ -98,6 +98,15 @@ _LOGIN_FAIL_COUNTER_TTL = 86_400
 # handful per day instead of one per 15 minutes.
 _LOGIN_CAP_WINDOW_MAX = 86_400
 
+# PR-9.71 / NF-SEC-075 (ADR-018 amendment, (b) + (c)): escalation outlives each
+# 24 h failure counter, so a new counter lifetime cannot restart the quick
+# evaluations while an account is being attacked.  Every re-arm refreshes it.
+_LOGIN_CAP_N_TTL = 7 * 86_400
+# Backstop: at most this many evaluated password attempts per account in a
+# rolling 30 days; above it, password logins need a valid owner grant.
+_LOGIN_EVAL_CEILING = 100
+_LOGIN_EVAL_WINDOW = 30 * 86_400
+
 
 def _account_key(email: str, prefix: str) -> tuple[str, object]:
     """Return (cache_key, security_cache) for a normalised email.
@@ -327,8 +336,9 @@ def reset_login_counter(email: str) -> None:
     backoff_key, _ = _account_key(email, "login_backoff")
     gate_key, _ = _account_key(email, "login_gate")
     cap_n_key, _ = _account_key(email, "login_cap_n")
+    eval_key, _ = _account_key(email, "login_eval30")
     try:
-        cache.delete_many([fail_key, backoff_key, gate_key, cap_n_key])
+        cache.delete_many([fail_key, backoff_key, gate_key, cap_n_key, eval_key])
     except Exception:
         pass
     try:
@@ -369,6 +379,16 @@ class LoginAccountThrottle(BaseThrottle):
         try:
             backoff_key, cache = _account_key(email, "login_backoff")
             fail_key, _ = _account_key(email, "login_fail")
+            eval_key, _ = _account_key(email, "login_eval30")
+
+            # --- PR-9.71 (c): rolling 30-day ceiling on evaluated attempts ---
+            now = time.time()
+            recent = [t for t in (cache.get(eval_key) or []) if t > now - _LOGIN_EVAL_WINDOW]
+            if len(recent) >= _LOGIN_EVAL_CEILING:
+                if self._grant_bypass(request, email):
+                    return True
+                self._remaining_wait = max(recent[0] + _LOGIN_EVAL_WINDOW - now, 1.0)
+                return False
 
             # --- Check for an existing back-off window first ---
             backoff_until = cache.get(backoff_key)
@@ -399,6 +419,14 @@ class LoginAccountThrottle(BaseThrottle):
                 if count >= threshold:
                     backoff_seconds = duration
 
+            # PR-9.71 (b): while escalated (login_cap_n > 0) no window is active
+            # here, so arm the escalated cap window directly instead of
+            # restarting the quick evaluations of a fresh failure counter.
+            cap_n_key, _ = _account_key(email, "login_cap_n")
+            cap_n = min(int(cache.get(cap_n_key) or 0), 20)
+            if cap_n > 0:
+                backoff_seconds = max(backoff_seconds, _LOGIN_BACKOFF_TABLE[-1][1])
+
             if backoff_seconds:
                 # PR-9.61 / NF-SEC-065 (ADR-018): the attempt that arms a window
                 # is itself evaluated (so the 5th attempt with the correct
@@ -408,12 +436,9 @@ class LoginAccountThrottle(BaseThrottle):
                 # ``cache.add`` and is evaluated; the rest get 429.  The gate
                 # expires with the window.
                 gate_key, _ = _account_key(email, "login_gate")
-                cap_n_key, _ = _account_key(email, "login_cap_n")
                 at_cap = backoff_seconds >= _LOGIN_BACKOFF_TABLE[-1][1]
-                cap_n = 0
                 if at_cap:
                     # PR-9.68 / A-b: double the cap window after each re-arm.
-                    cap_n = min(int(cache.get(cap_n_key) or 0), 20)
                     backoff_seconds = min(backoff_seconds * (2**cap_n), _LOGIN_CAP_WINDOW_MAX)
                 if not cache.add(gate_key, count, backoff_seconds):
                     if self._grant_bypass(request, email):
@@ -421,7 +446,7 @@ class LoginAccountThrottle(BaseThrottle):
                     self._remaining_wait = float(backoff_seconds)
                     return False
                 if at_cap:
-                    cache.set(cap_n_key, cap_n + 1, timeout=_LOGIN_FAIL_COUNTER_TTL)
+                    cache.set(cap_n_key, cap_n + 1, timeout=_LOGIN_CAP_N_TTL)
                 until = time.time() + backoff_seconds
                 cache.set(backoff_key, until, timeout=backoff_seconds + 60)
                 key_prefix = fail_key[fail_key.index(":") + 1 :][:8]
@@ -444,6 +469,10 @@ class LoginAccountThrottle(BaseThrottle):
                     )
                     _record_cap_entry(email, count, backoff_seconds, until)
 
+            # Reached only by an attempt that will be evaluated (below-threshold
+            # or the gate winner): count it toward the 30-day ceiling.
+            recent.append(now)
+            cache.set(eval_key, recent[-_LOGIN_EVAL_CEILING:], timeout=_LOGIN_EVAL_WINDOW)
             return True
         except Exception:
             return False  # Fail closed on cache outage

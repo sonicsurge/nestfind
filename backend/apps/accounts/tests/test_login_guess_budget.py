@@ -386,3 +386,114 @@ def test_peek_grant_binding_and_non_destructive(seeker, clock):
     value3 = issue_grant(seeker, "grace")
     caches["security"].clear()
     assert peek_grant(seeker, "grace", value3) is False
+
+
+# ---------------------------------------------------------------------------
+# PR-9.71 / NF-SEC-075: multi-day guess bound (ADR-018 amendment, (b) + (c))
+# ---------------------------------------------------------------------------
+
+# Measured with the fake clock below (recorded in ADR-018): 24 h = 26, 7 days = 32,
+# 30 days = 55; the per-day figure after day 1 is at most 1 or 2.
+WEEKLY_EVALUATED_BOUND = 32
+MONTHLY_EVALUATED_BOUND = 55
+LATER_DAY_EVALUATED_BOUND = 2
+
+
+def _backoff_until(email):
+    key, cache = acct_throttles._account_key(email, "login_backoff")
+    return cache.get(key)
+
+
+def _patient_attacker(email, clock, seconds):
+    """One wrong guess whenever no window is active; jumps the clock to the window end."""
+    client = APIClient()
+    login = reverse("auth-login")
+    end = clock[0] + seconds
+    evaluated, log, ip = 0, [], 0
+    while clock[0] < end:
+        until = _backoff_until(email)
+        if until is not None and until > clock[0]:
+            clock[0] = min(until + 1, end)
+            continue
+        ip += 1
+        code = client.post(
+            login,
+            {"email": email, "password": f"guess-{ip}-x"},
+            format="json",
+            REMOTE_ADDR=f"203.0.113.{ip % 250 + 1}",
+        ).status_code
+        if code == 400:
+            evaluated += 1
+            log.append(clock[0])
+        clock[0] += 1
+    return evaluated, log
+
+
+@pytest.mark.django_db
+def test_NFSEC075_multi_day_guess_rate_is_bounded(seeker, clock):
+    start = clock[0]
+    evaluated, log = _patient_attacker(seeker.email, clock, 7 * 86_400)
+    per_day = [
+        sum(1 for t in log if start + d * 86_400 <= t < start + (d + 1) * 86_400)
+        for d in range(7)
+    ]
+    print("NF-SEC-075 evaluated over 7 days:", evaluated, "per day:", per_day)
+    assert evaluated <= WEEKLY_EVALUATED_BOUND, evaluated
+    assert all(n <= LATER_DAY_EVALUATED_BOUND for n in per_day[1:]), per_day
+
+
+@pytest.mark.django_db
+def test_NFSEC075_thirty_day_guess_rate_is_bounded(seeker, clock):
+    evaluated, _ = _patient_attacker(seeker.email, clock, 30 * 86_400)
+    print("NF-SEC-075 evaluated over 30 days:", evaluated)
+    assert evaluated <= MONTHLY_EVALUATED_BOUND, evaluated
+
+
+@pytest.mark.django_db
+def test_NFSEC075_escalation_survives_counter_lifetime_and_clears_on_login(seeker, clock):
+    _patient_attacker(seeker.email, clock, 2 * 86_400)
+    cap_key, cache = acct_throttles._account_key(seeker.email, "login_cap_n")
+    assert int(cache.get(cap_key) or 0) > 0
+    # Owner logs in with the correct password once the window ends (no attacker traffic).
+    clock[0] = _backoff_until(seeker.email) + 1
+    client = APIClient()
+    assert _status(client, seeker.email, PW, "192.0.2.10") == 200
+    assert cache.get(cap_key) is None
+    # The next failure starts from the normal back-off table: no window yet.
+    assert _status(client, seeker.email, "typo-x", "192.0.2.10") == 400
+    until = _backoff_until(seeker.email)
+    assert until is None or until <= clock[0]
+
+
+@pytest.mark.django_db
+def test_NFSEC075_ceiling_refuses_passwords_without_grant_and_reset_clears(seeker, clock):
+    eval_key, cache = acct_throttles._account_key(seeker.email, "login_eval30")
+    cache.set(eval_key, [clock[0] - 10] * acct_throttles._LOGIN_EVAL_CEILING, timeout=86_400)
+    client = APIClient()
+    # Correct password is refused too while the ceiling holds.
+    assert _status(client, seeker.email, PW, "192.0.2.10") == 429
+    # An owner reset clears the ceiling and issues a grant.
+    reset = _reset(client, seeker, PW + "-new")
+    assert reset.status_code == 200
+    assert cache.get(eval_key) is None
+    assert _status(client, seeker.email, PW + "-new", "192.0.2.10") == 200
+
+
+@pytest.mark.django_db
+def test_NFSEC075_ceiling_allows_grant_backed_login(seeker, clock):
+    client = APIClient()
+    reset = _reset(client, seeker, PW + "-new")
+    grace = reset.data["login_grace"]
+    eval_key, cache = acct_throttles._account_key(seeker.email, "login_eval30")
+    cache.set(eval_key, [clock[0] - 10] * acct_throttles._LOGIN_EVAL_CEILING, timeout=86_400)
+    assert _status(client, seeker.email, PW + "-new", "192.0.2.10") == 429
+    assert _status(client, seeker.email, PW + "-new", "192.0.2.10", grace=grace) == 200
+    assert cache.get(eval_key) is None
+
+
+@pytest.mark.django_db
+def test_NFSEC075_ceiling_counts_only_last_30_days(seeker, clock):
+    eval_key, cache = acct_throttles._account_key(seeker.email, "login_eval30")
+    old = clock[0] - 31 * 86_400
+    cache.set(eval_key, [old] * acct_throttles._LOGIN_EVAL_CEILING, timeout=86_400)
+    assert _status(APIClient(), seeker.email, PW, "192.0.2.10") == 200
