@@ -642,3 +642,102 @@ def test_nfsec077_restore_replays_scoped_rule(seeker, staff, tmp_path):
     assert not any(ATTACKER in n.lower() for n in own_notes)
     assert ScoutAuditEvent.objects.filter(brief=unrelated, reason=reason).exists()
     assert ScoutStageLog.objects.filter(brief=unrelated, notes=note).exists()
+
+
+# ---------------------------------------------------------------------------
+# PR-9.74 / NF-SEC-078 (ADR-017 PR-9.74 amendment, option b): staff may
+# self-erase; reasons on staff-only evidence actions are kept.
+# ---------------------------------------------------------------------------
+
+QUOTE_REASON = "Quoted 4500 after phone call with client on 2026-12-20 (ref MP-AUDIT-77)"
+OVERRIDE_REASON = "Override: client unreachable, landlord MP-AUDIT-77 confirmed"
+
+
+def _staff_evidence(seeker, staff):
+    """A second admin authors a finance quote and a viewing override."""
+    admin2 = User.objects.create_user(
+        email="r7.staff2@audit.invalid", password=PW, role=Role.ADMIN, is_staff=True
+    )
+    scout = User.objects.create_user(
+        email="r7.fin.scout@audit.invalid", password=PW, role=Role.SCOUT
+    )
+    brief = _assigned_brief(seeker, scout, staff)
+    a2 = _login_client(admin2)
+    r = a2.post(
+        reverse("admin-finance-quote-service-fee", args=[brief.id]),
+        {"amount": 4500, "reason": QUOTE_REASON}, format="json",
+    )
+    assert r.status_code == 200, r.content
+    viewing = ViewingRecord.objects.create(
+        brief=brief, status="attended", attended_at=timezone.now(),
+        evidence_note="seen on site by scout", attended_by=scout,
+    )
+    ov = a2.post(
+        reverse("admin-viewing-override-complete", args=[brief.id, viewing.id]),
+        {"reason": OVERRIDE_REASON}, format="json",
+    )
+    assert ov.status_code == 200, ov.content
+    return admin2, brief, viewing
+
+
+def _assert_staff_reasons_kept(brief, viewing):
+    fin = ScoutAuditEvent.objects.get(brief=brief, action="service_fee_quote")
+    viewing.refresh_from_db()
+    assert fin.reason == QUOTE_REASON
+    assert fin.new_value is not None
+    assert "MP-AUDIT-77" in viewing.staff_override_reason
+    done = ScoutAuditEvent.objects.get(brief=brief, action="viewing_staff_override_completed")
+    assert "MP-AUDIT-77" in done.reason
+
+
+@pytest.mark.django_db
+def test_nfsec078_staff_self_erasure_keeps_staff_evidence_reasons(seeker, staff):
+    admin2, brief, viewing = _staff_evidence(seeker, staff)
+    assert _erase(admin2).status_code == status.HTTP_204_NO_CONTENT
+    admin2.refresh_from_db()
+    assert admin2.email.startswith("erased-") and not admin2.is_active
+    _assert_staff_reasons_kept(brief, viewing)
+
+
+@pytest.mark.django_db
+def test_nfsec078_demoted_former_admin_keeps_staff_evidence_reasons(seeker, staff):
+    admin2, brief, viewing = _staff_evidence(seeker, staff)
+    User.objects.filter(pk=admin2.pk).update(role=Role.SEEKER, is_staff=False)
+    admin2.refresh_from_db()
+    assert _erase(admin2).status_code == status.HTTP_204_NO_CONTENT
+    _assert_staff_reasons_kept(brief, viewing)
+
+
+@pytest.mark.django_db
+def test_nfsec078_scout_reasons_still_redacted(seeker, staff):
+    scout, brief = _scout_with_note(seeker, staff)
+    ScoutAuditEvent.objects.create(
+        brief=brief, actor=scout, action="viewing_attended", reason=SCOUT_NOTE
+    )
+    assert _erase(scout).status_code == status.HTTP_204_NO_CONTENT
+    reasons = ScoutAuditEvent.objects.filter(brief=brief, actor=scout).values_list(
+        "reason", flat=True
+    )
+    assert list(reasons) == ["[Removed: account erased]"]
+
+
+@pytest.mark.django_db
+def test_nfsec078_restore_replays_staff_rule(seeker, staff, tmp_path):
+    import json
+
+    from apps.lifecycle.models import ErasureTombstone as Tomb
+    from apps.lifecycle.services import export_tombstone_ledger
+
+    admin2, brief, viewing = _staff_evidence(seeker, staff)
+    assert _erase(admin2).status_code == status.HTTP_204_NO_CONTENT
+    email = "r7.staff2@audit.invalid"
+    ledger = export_tombstone_ledger()
+    Tomb.objects.all().delete()
+    User.objects.filter(pk=admin2.pk).update(email=email, is_active=True)
+    path = tmp_path / "ledger.json"
+    path.write_text(json.dumps(ledger))
+    call_command(
+        "reconcile_restored_lifecycle", ledger=str(path), restore_run_id="r3",
+        confirm_restore_reconciliation=True,
+    )
+    _assert_staff_reasons_kept(brief, viewing)

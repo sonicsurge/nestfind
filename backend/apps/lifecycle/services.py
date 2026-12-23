@@ -303,6 +303,26 @@ def _email_token_pattern(email: str) -> str:
     return rf"(?<!{boundary}){re.escape(email)}{after}"
 
 
+# ADR-017 PR-9.74 (NF-SEC-078, option b): ScoutAuditEvent actions only staff can
+# write. Their reasons are organisational evidence (ADR-016) and survive the
+# author's erasure. The rule keys on the action, not on the actor's current role.
+STAFF_ONLY_EVIDENCE_ACTIONS = (
+    "assign_scout",
+    "reassign_scout",
+    "viewing_cancelled_on_reassign",
+    "viewing_staff_override_completed",
+    "service_fee_quote",
+    "service_fee_paid",
+    "service_fee_paid_reversed",
+    "lease_confirmed",
+    "lease_reversed",
+    "commission_amount_set",
+    "commission_amount_cleared",
+    "commission_paid",
+    "commission_paid_reversed",
+)
+
+
 def _redact_scout_authored_text(user, email: str) -> None:
     """ADR-017 section 2 (PR-9.72 / NF-SEC-076, scoped by PR-9.73 / NF-SEC-077).
 
@@ -344,7 +364,9 @@ def _redact_scout_authored_text(user, email: str) -> None:
             else SCOUT_REDACTION_LABEL
         )
         ScoutStageLog.objects.filter(pk=pk).update(notes=label)
-    audit = Q(actor=user) | Q(pk__in=named_events)
+    audit = (Q(actor=user) & ~Q(action__in=STAFF_ONLY_EVIDENCE_ACTIONS)) | Q(
+        pk__in=named_events
+    )
     # ScoutAuditEvent.save()/delete() are immutable by design; this privileged
     # erasure path (ADR-017, same pattern as the PR-9.43 purge job) uses a
     # queryset update and keeps action, values, timestamps and actor.
