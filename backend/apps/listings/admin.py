@@ -266,6 +266,7 @@ class ListingPhotoAdmin(admin.ModelAdmin):
 class ListingDisclosureGrantAdmin(ReadOnlyAdmin):
     list_display = (
         "listing",
+        "party",
         "seeker",
         "assigned_scout",
         "expires_at",
@@ -273,6 +274,8 @@ class ListingDisclosureGrantAdmin(ReadOnlyAdmin):
     )
     readonly_fields = (
         "id",
+        "party",
+        "pair_id",
         "listing",
         "seeker",
         "assigned_scout",

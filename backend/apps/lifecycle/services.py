@@ -505,7 +505,7 @@ def erase_account(user) -> AccountErasureRequest:
                 ]
             )
         _retain_evidence_pseudonymised(user, digest)
-        # PR-9.75 / ADR-004: an erased scout keeps no disclosure grant (also on replay).
+        # PR-9.75 / ADR-004: an erased scout keeps no scout-party grant row (also on replay).
         from apps.listings.services import revoke_scout_held_grants
 
         revoke_scout_held_grants(

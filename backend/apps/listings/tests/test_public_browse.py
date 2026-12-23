@@ -12,6 +12,7 @@ from rest_framework.throttling import SimpleRateThrottle
 
 from apps.accounts.models import Role, User
 from apps.listings.models import (
+    GrantParty,
     Listing,
     ListingDisclosureAccessEvent,
     ListingDisclosureGrant,
@@ -428,6 +429,7 @@ class TestContactAndReport:
             scheduled_for=timezone.now(),
             expires_at=timezone.now() + timedelta(days=7),
         )
+        ListingDisclosureGrant.objects.create(listing=listing, seeker=seeker, assigned_scout=scout, issued_by=staff, scheduled_for=timezone.now(), expires_at=timezone.now() + timedelta(days=7), party=GrantParty.SCOUT, pair_id=grant.pair_id)
         # PR-9.75: a scout-held grant needs a current brief assignment for the seeker.
         ScoutBrief.objects.create(
             client=seeker, assigned_scout=scout, budget_min_ksh=1, budget_max_ksh=2,
@@ -449,6 +451,32 @@ class TestContactAndReport:
         assert api_client.get(
             reverse("public-listings-contact", kwargs={"listing_id": listing.id})
         ).status_code == status.HTTP_200_OK
+
+    def test_scout_row_needs_brief_assignment_even_when_not_revoked(
+        self, api_client, poster, property_type, university, seeker
+    ):
+        listing = _publish(poster, property_type, university=university)
+        staff = User.objects.create_user(
+            email="nobrief.staff@example.com", password="StrongPass123!", role=Role.ADMIN, is_staff=True
+        )
+        scout = User.objects.create_user(
+            email="nobrief.scout@example.com", password="StrongPass123!", role=Role.SCOUT
+        )
+        row = ListingDisclosureGrant.objects.create(
+            listing=listing, seeker=seeker, assigned_scout=scout, issued_by=staff,
+            scheduled_for=timezone.now(), expires_at=timezone.now() + timedelta(days=7),
+            party=GrantParty.SCOUT,
+        )
+        _auth_as(api_client, scout)
+        url = reverse("public-listings-contact", kwargs={"listing_id": listing.id})
+        assert api_client.get(url).status_code == status.HTTP_403_FORBIDDEN
+        row.refresh_from_db()
+        assert row.revoked_at is None
+        ScoutBrief.objects.create(
+            client=seeker, assigned_scout=scout, budget_min_ksh=1, budget_max_ksh=2,
+            preferred_areas="x", current_stage=ScoutStage.SCOUTING,
+        )
+        assert api_client.get(url).status_code == status.HTTP_200_OK
 
     def test_expired_or_revoked_grant_fails_closed(
         self, api_client, poster, property_type, university, seeker

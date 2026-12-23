@@ -17,6 +17,7 @@ from apps.core.media import MediaValidationError
 from apps.core.reservations import ensure_listing_quota
 from apps.listings.models import (
     PUBLIC_PROPERTY_TYPE_STATUSES,
+    GrantParty,
     Listing,
     ListingDisclosureAccessEvent,
     ListingDisclosureGrant,
@@ -1013,36 +1014,47 @@ def contact_allowed(user, listing: Listing) -> bool:
 
 
 def active_disclosure_grant(user, listing: Listing) -> ListingDisclosureGrant | None:
+    """Newest active grant row held by ``user`` for ``listing``.
+
+    PR-9.75 / ADR-004: the holder of a ``seeker`` row is ``seeker``; the holder
+    of a ``scout`` row is ``assigned_scout``. A scout row counts only while two
+    read-time locks hold: the user is an active account with the scout role, and
+    the user is still the assigned scout of a brief of that row's seeker.
+    """
     if user is None or not getattr(user, "is_authenticated", False):
         return None
     from apps.scouts.models import ScoutBrief
 
-    now = timezone.now()
-    # PR-9.75 / ADR-004: a scout-held grant counts only while the user is still an
-    # active scout assigned to a brief of the grant's seeker.
-    scout_match = Q(pk__in=[])
+    holder = Q(party=GrantParty.SEEKER, seeker=user)
     if user.is_active and getattr(user, "role", None) == Role.SCOUT:
-        scout_match = Q(assigned_scout=user) & Exists(
-            ScoutBrief.objects.filter(
-                assigned_scout=user, client_id=OuterRef("seeker_id")
+        holder |= (
+            Q(party=GrantParty.SCOUT, assigned_scout=user)
+            & Exists(
+                ScoutBrief.objects.filter(
+                    assigned_scout=user, client_id=OuterRef("seeker_id")
+                )
             )
         )
     return (
         ListingDisclosureGrant.objects.filter(
             listing=listing,
             revoked_at__isnull=True,
-            expires_at__gt=now,
+            expires_at__gt=timezone.now(),
         )
-        .filter(Q(seeker=user) | scout_match)
+        .filter(holder)
         .order_by("-issued_at")
         .first()
     )
 
 
 def revoke_scout_held_grants(*, scout_id, seeker_id=None, revoked_by, reason: str) -> int:
-    """PR-9.75: bulk-revoke active grants naming ``scout_id``; skips revoked rows."""
+    """PR-9.75: bulk-revoke active scout rows held by ``scout_id``.
+
+    Seeker rows are never touched, even when they name the same scout as
+    viewing context.
+    """
     grants = ListingDisclosureGrant.objects.filter(
-        assigned_scout_id=scout_id, revoked_at__isnull=True
+        party=GrantParty.SCOUT, assigned_scout_id=scout_id, revoked_at__isnull=True
     )
     if seeker_id is not None:
         grants = grants.filter(seeker_id=seeker_id)
@@ -1051,21 +1063,32 @@ def revoke_scout_held_grants(*, scout_id, seeker_id=None, revoked_by, reason: st
     )
 
 
-def create_disclosure_grant(*, listing: Listing, seeker, assigned_scout, issuer, scheduled_for):
+def create_disclosure_grant(
+    *, listing: Listing, seeker, assigned_scout, issuer, scheduled_for
+) -> list[ListingDisclosureGrant]:
+    """Issue one seeker row and one scout row sharing ``pair_id`` (seeker first)."""
     if listing.status != ListingStatus.PUBLISHED:
         raise ValueError("Disclosure grants can only be issued for published listings.")
     if seeker.role not in (Role.SEEKER, Role.STUDENT) or not seeker.is_active:
         raise ValueError("Disclosure recipient must be an active Seeker or Student account.")
     if assigned_scout.role != Role.SCOUT or not assigned_scout.is_active:
         raise ValueError("Assigned viewing contact must be an active Scout account.")
-    return ListingDisclosureGrant.objects.create(
-        listing=listing,
-        seeker=seeker,
-        assigned_scout=assigned_scout,
-        issued_by=issuer,
-        scheduled_for=scheduled_for,
-        expires_at=timezone.now() + timedelta(days=7),
-    )
+    pair_id = uuid.uuid4()
+    expires_at = timezone.now() + timedelta(days=7)
+    with transaction.atomic():
+        return [
+            ListingDisclosureGrant.objects.create(
+                listing=listing,
+                seeker=seeker,
+                assigned_scout=assigned_scout,
+                issued_by=issuer,
+                scheduled_for=scheduled_for,
+                expires_at=expires_at,
+                party=party,
+                pair_id=pair_id,
+            )
+            for party in (GrantParty.SEEKER, GrantParty.SCOUT)
+        ]
 
 
 def revoke_disclosure_grant(grant: ListingDisclosureGrant, *, reviewer, reason: str):

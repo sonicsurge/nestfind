@@ -317,6 +317,8 @@ class DisclosureGrantSerializer(serializers.ModelSerializer):
         model = ListingDisclosureGrant
         fields = (
             "id",
+            "party",
+            "pair_id",
             "seeker",
             "seeker_email",
             "assigned_scout",

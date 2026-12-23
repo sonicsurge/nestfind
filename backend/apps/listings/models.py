@@ -216,8 +216,20 @@ class DisclosureAccessDecision(models.TextChoices):
     THROTTLED = "throttled", "Throttled"
 
 
+class GrantParty(models.TextChoices):
+    SEEKER = "seeker", "Seeker"
+    SCOUT = "scout", "Scout"
+
+
 class ListingDisclosureGrant(models.Model):
-    """Staff-issued, revocable contact disclosure for one viewing party."""
+    """Staff-issued, revocable contact disclosure for ONE viewing party.
+
+    PR-9.75: each staff action issues a pair of rows sharing ``pair_id``: one
+    ``party=seeker`` and one ``party=scout``. ``seeker`` and ``assigned_scout``
+    are the viewing context on both rows; the holder is ``seeker`` for the
+    seeker row and ``assigned_scout`` for the scout row. Rows expire and are
+    revoked independently.
+    """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     listing = models.ForeignKey(
@@ -250,12 +262,28 @@ class ListingDisclosureGrant(models.Model):
         related_name="revoked_listing_disclosure_grants",
     )
     revocation_reason = models.TextField(blank=True)
+    party = models.CharField(
+        max_length=8, choices=GrantParty.choices, default=GrantParty.SEEKER
+    )
+    pair_id = models.UUIDField(default=uuid.uuid4, db_index=True)
 
     class Meta:
         ordering = ["-issued_at"]
         indexes = [
-            models.Index(fields=["listing", "seeker", "expires_at"]),
-            models.Index(fields=["listing", "assigned_scout", "expires_at"]),
+            models.Index(
+                fields=["listing", "party", "seeker", "expires_at"],
+                name="listings_ld_grant_seeker_idx",
+            ),
+            models.Index(
+                fields=["listing", "party", "assigned_scout", "expires_at"],
+                name="listings_ld_grant_scout_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(party__in=["seeker", "scout"]),
+                name="listings_ld_grant_party_valid",
+            ),
         ]
 
     @property

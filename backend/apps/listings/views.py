@@ -608,14 +608,18 @@ class AdminListingDisclosureGrantView(APIView):
         serializer = DisclosureGrantCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            grant = create_disclosure_grant(
+            grants = create_disclosure_grant(
                 listing=listing,
                 issuer=request.user,
                 **serializer.validated_data,
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(DisclosureGrantSerializer(grant).data, status=status.HTTP_201_CREATED)
+        # PR-9.75: one seeker row and one scout row, seeker first.
+        return Response(
+            DisclosureGrantSerializer(grants, many=True).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class AdminDisclosureGrantRevokeView(APIView):

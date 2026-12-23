@@ -89,8 +89,12 @@ export type DisclosureSubject = {
   role: "seeker" | "student" | "scout";
 };
 
+export type DisclosureGrantParty = "seeker" | "scout";
+
 export type DisclosureGrant = {
   id: string;
+  party: DisclosureGrantParty;
+  pair_id: string;
   seeker: string;
   seeker_email: string;
   assigned_scout: string;
@@ -401,7 +405,7 @@ export async function listDisclosureGrants(listingId: string): Promise<Disclosur
 export async function issueDisclosureGrant(
   listingId: string,
   input: { seeker_id: string; assigned_scout_id: string; scheduled_for: string },
-): Promise<DisclosureGrant> {
+): Promise<DisclosureGrant[]> {
   const res = await fetch(apiUrl(`/api/v1/admin/listings/${listingId}/disclosure-grants/`), {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
@@ -409,7 +413,7 @@ export async function issueDisclosureGrant(
   });
   const body = await parseJson(res);
   if (!res.ok) throw new Error(formatApiError(body, "Could not issue disclosure grant."));
-  return body as unknown as DisclosureGrant;
+  return body as unknown as DisclosureGrant[];
 }
 
 export async function revokeDisclosureGrant(

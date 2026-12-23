@@ -238,7 +238,7 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
     was_reassign = brief.assigned_scout_id is not None
     if was_reassign:
         _cancel_future_scheduled_viewings(brief, actor=assigned_by)
-        # PR-9.75 / ADR-004: de-designation ends the old scout's disclosure grants
+        # PR-9.75 / ADR-004: de-designation ends the old scout's scout-party grant rows
         # unless that scout still serves another brief of the same client.
         from apps.listings.services import revoke_scout_held_grants
 
