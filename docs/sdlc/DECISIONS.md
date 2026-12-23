@@ -208,6 +208,10 @@ Prompted by **pr-navigator**: save important decisions here before coding.
     - **B-2. Covered by A-c.** Per-network keying gives the owner's network its own counter; holds unless the attacker shares the owner's prefix (for example, campus NAT).
     - **B-3. Emailed one-time login link** (option 3 above, email variant). New template and token type; the owner logs in from the mailbox without racing the attacker.
     - **B-4. Accept and record.** Replace the consequence with "no lockout the owner cannot clear with a password reset, unless the attacker polls continuously".
+  - Decision (accepted 2026-12-23): **(b) + (c)** with user-set parameters.
+    - (b) Persist `login_cap_n` (escalation counter) for **7 days** from the last re-arm (not 30); cleared only by a successful login (grant-backed included) or a password reset. While `login_cap_n > 0`, a failed attempt arms the escalated cap window immediately.
+    - (c) Backstop ceiling of **100** evaluated wrong guesses per account over a rolling **30 days**; above it, refuse password logins without a valid owner grant until a reset or successful grant-backed login clears it.
+    - The implementer records the measured 24 h, 7-day and 30-day bounds here after PR-9.71.
   - Questions for the user:
     - Question A: which of A-a, A-b, A-c or A-d? For A-a, what ceiling? For A-b, what maximum window?
     - Question B: which of B-1, B-2 (only with A-c), B-3 or B-4? For B-1, what lifetime?
@@ -223,7 +227,7 @@ Prompted by **pr-navigator**: save important decisions here before coding.
   - Consequences: depend on the choice. Whatever is chosen, the NF-SEC-061 burst bound (at most 5 evaluations) and the PR-9.61 owner-recovery tests must still hold, and the chosen per-day bound is written here and enforced by the PR-9.68 24 h fake-clock test.
 - **Amendment (PR-9.71) — multi-day guess bound**
   - Date: 2026-12-23
-  - Status: **Proposed — needs human decision.** Drafted by nestfind-navigator from finding NF-SEC-075 (Low) of the 2026-12-23 autopilot round-5 re-audit. No option is chosen; the accepted PR-9.68 text above stays in force until the user decides. Owner ticket: [PR-9.71](tickets/PR-9.71-multi-day-guess-bound.md).
+  - Status: **Accepted 2026-12-23** (user decision in chat). Drafted by nestfind-navigator from finding NF-SEC-075 (Low) of the 2026-12-23 autopilot round-5 re-audit. Owner ticket: [PR-9.71](tickets/PR-9.71-multi-day-guess-bound.md).
   - Context:
     - **NF-SEC-075.** The PR-9.68 decision records "at most 26 evaluated wrong guesses per account per 24 h counter lifetime", and that bound holds (re-measured: 26). The A-b option text it was chosen for says the sustained rate "falls to a handful per day after the first hours". That does not hold across days. `login_cap_n` has a 24 h TTL from the last re-arm, and the `login_fail` counter has a 24 h TTL from its creation; both lapse at about the end of each long window, so the next cycle restarts at count 1 with 19 fast evaluations below the cap.
     - Measured with a fake clock (`test_NEW_NFSEC075_multi_day_guess_rate_resets_each_cycle_open`): a patient attacker with rotating IPs got **138 evaluated guesses in 7 days** (per day 26, 20, 25, 21, 24, 2, 20), about 600 per month per account. Consecutive failures are unbounded and pass 100 in about 5 days. NIST SP 800-63B §5.2.2 limits consecutive failed attempts on one account to at most 100.
