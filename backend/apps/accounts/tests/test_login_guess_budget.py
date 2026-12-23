@@ -1,0 +1,316 @@
+"""Login guess budget and owner grace (PR-9.68 / NF-SEC-072, NF-SEC-070, ADR-018 amendment).
+
+Ported from the 2026-12-23 autopilot round-4 audit
+(``test_NEW_NFSEC072_daily_password_guess_budget_rose_open`` and
+``test_NEW_NFSEC070_continuous_attacker_relocks_after_reset_open``) with the
+insecure assertions inverted to the accepted behaviour (A-b escalating cap,
+B-1 owner-grace header, B-3 emailed one-time login link).
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
+from django.core.cache import caches
+from django.urls import reverse
+from rest_framework.test import APIClient
+
+from apps.accounts import throttles as acct_throttles
+from apps.accounts.models import Role, User
+from apps.accounts.serializers import make_password_reset_uid
+
+PW = "AuditSynthetic!2026-12-23-r4"
+START = 1_900_000_000.0
+GRACE_HEADER = "HTTP_X_NESTFIND_LOGIN_GRACE"
+# ADR-018 amendment: evaluated wrong guesses per account in one counter lifetime
+# (24 h) under a rotating-IP attacker.  Measured value is recorded in ADR-018.
+DAILY_EVALUATED_BOUND = 26
+
+
+@pytest.fixture(autouse=True)
+def _clear_caches():
+    for cache in caches.all():
+        cache.clear()
+    acct_throttles._cap_failure_logged = False
+    yield
+    for cache in caches.all():
+        cache.clear()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [START]
+    monkeypatch.setattr(acct_throttles.time, "time", lambda: now[0])
+    return now
+
+
+@pytest.fixture
+def seeker(db):
+    return User.objects.create_user(email="r4.seeker@audit.invalid", password=PW, role=Role.SEEKER)
+
+
+def _reset(client, user, new_pw):
+    return client.post(
+        reverse("auth-password-reset-confirm"),
+        {
+            "uid": make_password_reset_uid(user),
+            "token": default_token_generator.make_token(user),
+            "password": new_pw,
+        },
+        format="json",
+    )
+
+
+def _poll_and_reset(seeker, clock, new_pw):
+    """One minute of 1 req/s attacker polling over 4 IPs, an owner reset, 15 s more polling."""
+    attacker, owner = APIClient(), APIClient()
+    login = reverse("auth-login")
+    ip = [0]
+
+    def tick():
+        ip[0] += 1
+        attacker.post(
+            login,
+            {"email": seeker.email, "password": "wrong-password-x"},
+            format="json",
+            REMOTE_ADDR=f"203.0.113.{ip[0] % 4 + 1}",
+        )
+
+    for _ in range(60):
+        tick()
+        clock[0] += 1
+    reset = _reset(owner, seeker, new_pw)
+    assert reset.status_code == 200
+    for _ in range(15):
+        tick()
+        clock[0] += 1
+    return owner, reset, login
+
+
+@pytest.mark.django_db
+def test_NFSEC072_daily_password_guess_budget_is_bounded(seeker, clock):
+    """A-b: the cap window doubles after each re-arm, so a patient rotating-IP attacker
+    gets at most DAILY_EVALUATED_BOUND evaluated guesses per 24 h counter lifetime
+    (the audit measured 113 before the fix)."""
+    attacker = APIClient()
+    login = reverse("auth-login")
+    evaluated = refused = ip = 0
+    end = clock[0] + 86_400 - 120
+    while clock[0] < end:
+        backoff_key, cache = acct_throttles._account_key(seeker.email, "login_backoff")
+        until = cache.get(backoff_key)
+        if until is None or until <= clock[0]:
+            ip += 1
+            code = attacker.post(
+                login,
+                {"email": seeker.email, "password": f"guess-{ip}-x"},
+                format="json",
+                REMOTE_ADDR=f"203.0.113.{ip % 250 + 1}",
+            ).status_code
+            if code == 400:
+                evaluated += 1
+            elif code == 429:
+                refused += 1
+        clock[0] += 5
+    assert evaluated <= DAILY_EVALUATED_BOUND, evaluated
+    assert evaluated >= 20  # the thresholds below the cap are still evaluated
+
+
+@pytest.mark.django_db
+def test_NFSEC072_cap_window_doubles_up_to_24h(seeker, clock):
+    seen = []
+    attacker = APIClient()
+    login = reverse("auth-login")
+    backoff_key, cache = acct_throttles._account_key(seeker.email, "login_backoff")
+    for i in range(400):
+        until = cache.get(backoff_key)
+        if until is not None and until > clock[0]:
+            clock[0] = until + 0.5
+        attacker.post(login, {"email": seeker.email, "password": "wrong-password-x"},
+                      format="json", REMOTE_ADDR=f"203.0.113.{i % 200 + 1}")
+        until = cache.get(backoff_key)
+        if until is not None and until > clock[0]:
+            seen.append(round(until - clock[0]))
+        if len(seen) >= 14 and seen[-1] == 86_400:
+            break
+    caps = [w for w in seen if w >= 900]
+    assert caps[:5] == [900, 1800, 3600, 7200, 14400]
+    assert max(seen) == 86_400
+    assert all(w <= 86_400 for w in seen)
+
+
+@pytest.mark.django_db
+def test_NFSEC070_owner_login_survives_continuous_attacker_with_grace(seeker, clock):
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    grace = reset.data["login_grace"]
+    assert grace and isinstance(grace, str)
+    # Without the grace value the attacker-armed window still refuses the owner.
+    r = owner.post(login, {"email": seeker.email, "password": PW + "-new"},
+                   format="json", REMOTE_ADDR="192.0.2.10")
+    assert r.status_code == 429
+    # With it (and the correct password) the owner gets in.
+    r = owner.post(login, {"email": seeker.email, "password": PW + "-new"}, format="json",
+                   REMOTE_ADDR="192.0.2.10", **{GRACE_HEADER: grace})
+    assert r.status_code == 200, r.content
+
+
+@pytest.mark.django_db
+def test_NFSEC070_control_no_attacker_after_reset(seeker, clock):
+    owner = APIClient()
+    assert _reset(owner, seeker, PW + "-new").status_code == 200
+    r = owner.post(reverse("auth-login"), {"email": seeker.email, "password": PW + "-new"},
+                   format="json", REMOTE_ADDR="192.0.2.10")
+    assert r.status_code == 200
+
+
+@pytest.mark.django_db
+def test_grace_is_single_use(seeker, clock):
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    grace = reset.data["login_grace"]
+    body = {"email": seeker.email, "password": PW + "-new"}
+    assert owner.post(login, body, format="json", **{GRACE_HEADER: grace}).status_code == 200
+    # Re-arm the back-off and replay the consumed value: refused.
+    for i in range(6):
+        APIClient().post(login, {"email": seeker.email, "password": "wrong-password-x"},
+                         format="json", REMOTE_ADDR=f"203.0.113.{i + 1}")
+    r = owner.post(login, body, format="json", REMOTE_ADDR="192.0.2.10", **{GRACE_HEADER: grace})
+    assert r.status_code == 429
+
+
+@pytest.mark.django_db
+def test_grace_is_useless_without_correct_password(seeker, clock):
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    grace = reset.data["login_grace"]
+    r = owner.post(login, {"email": seeker.email, "password": "wrong-password-x"}, format="json",
+                   REMOTE_ADDR="192.0.2.10", **{GRACE_HEADER: grace})
+    assert r.status_code == 400
+    # It was consumed by that one evaluation: a second try is refused.
+    r = owner.post(login, {"email": seeker.email, "password": PW + "-new"}, format="json",
+                   REMOTE_ADDR="192.0.2.10", **{GRACE_HEADER: grace})
+    assert r.status_code == 429
+
+
+@pytest.mark.django_db
+def test_grace_expires(seeker, clock):
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    grace = reset.data["login_grace"]
+    clock[0] += 601
+    # The 24 h counter and window may be over; force an active window to isolate expiry.
+    backoff_key, cache = acct_throttles._account_key(seeker.email, "login_backoff")
+    cache.set(backoff_key, clock[0] + 300, timeout=400)
+    r = owner.post(login, {"email": seeker.email, "password": PW + "-new"}, format="json",
+                   REMOTE_ADDR="192.0.2.10", **{GRACE_HEADER: grace})
+    assert r.status_code == 429
+
+
+@pytest.mark.django_db
+def test_grace_rejected_after_auth_version_change(seeker, clock):
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    grace = reset.data["login_grace"]
+    User.objects.filter(pk=seeker.pk).update(auth_version=seeker.auth_version + 50)
+    r = owner.post(login, {"email": seeker.email, "password": PW + "-new"}, format="json",
+                   REMOTE_ADDR="192.0.2.10", **{GRACE_HEADER: grace})
+    assert r.status_code == 429
+
+
+@pytest.mark.django_db
+def test_grace_bound_to_user(seeker, clock):
+    other = User.objects.create_user(email="r4.other@audit.invalid", password=PW, role=Role.SEEKER)
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    grace = reset.data["login_grace"]
+    backoff_key, cache = acct_throttles._account_key(other.email, "login_backoff")
+    cache.set(backoff_key, clock[0] + 300, timeout=400)
+    r = owner.post(login, {"email": other.email, "password": PW}, format="json",
+                   REMOTE_ADDR="192.0.2.10", **{GRACE_HEADER: grace})
+    assert r.status_code == 429
+
+
+@pytest.mark.django_db
+def test_garbage_grace_does_not_bypass(seeker, clock):
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    r = owner.post(login, {"email": seeker.email, "password": PW + "-new"}, format="json",
+                   REMOTE_ADDR="192.0.2.10", **{GRACE_HEADER: "x" * 43})
+    assert r.status_code == 429
+
+
+@pytest.mark.django_db
+def test_grace_not_issued_without_completing_reset(seeker, clock):
+    owner = APIClient()
+    r = owner.post(reverse("auth-password-reset-confirm"),
+                   {"uid": make_password_reset_uid(seeker), "token": "bad-token",
+                    "password": PW + "-new"}, format="json")
+    assert r.status_code == 400
+    assert "login_grace" not in r.data
+
+
+@pytest.mark.django_db
+def test_reset_emails_one_time_login_link_that_works_cross_device(seeker, clock):
+    mail.outbox.clear()
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    msgs = [m for m in mail.outbox if "sign-in link" in m.subject.lower()]
+    assert len(msgs) == 1 and msgs[0].to == [seeker.email]
+    found = re.search(r"/login\?one_time=([A-Za-z0-9_\-]+)", msgs[0].body)
+    assert found
+    token = found.group(1)
+    assert token not in reset.content.decode()
+    body = {"email": seeker.email, "password": PW + "-new"}
+    # Wrong token: still refused.
+    r = APIClient().post(login, {**body, "one_time_token": "x" * 43}, format="json",
+                         REMOTE_ADDR="198.51.100.9")
+    assert r.status_code == 429
+    # The link never logs in without the password.
+    r = APIClient().post(login, {"email": seeker.email, "password": "wrong-password-x",
+                                 "one_time_token": token}, format="json", REMOTE_ADDR="198.51.100.9")
+    assert r.status_code == 400
+    # Single use: that attempt consumed it.
+    r = APIClient().post(login, {**body, "one_time_token": token}, format="json",
+                         REMOTE_ADDR="198.51.100.9")
+    assert r.status_code == 429
+
+
+@pytest.mark.django_db
+def test_one_time_link_logs_in_with_correct_password_once(seeker, clock):
+    mail.outbox.clear()
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    msg = next(m for m in mail.outbox if "sign-in link" in m.subject.lower())
+    token = re.search(r"one_time=([A-Za-z0-9_\-]+)", msg.body).group(1)
+    r = APIClient().post(login, {"email": seeker.email, "password": PW + "-new",
+                                 "one_time_token": token}, format="json", REMOTE_ADDR="198.51.100.9")
+    assert r.status_code == 200, r.content
+
+
+@pytest.mark.django_db
+def test_one_time_link_expires_and_is_bound_to_auth_version(seeker, clock):
+    mail.outbox.clear()
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    msg = next(m for m in mail.outbox if "sign-in link" in m.subject.lower())
+    token = re.search(r"one_time=([A-Za-z0-9_\-]+)", msg.body).group(1)
+    backoff_key, cache = acct_throttles._account_key(seeker.email, "login_backoff")
+    User.objects.filter(pk=seeker.pk).update(auth_version=seeker.auth_version + 7)
+    cache.set(backoff_key, clock[0] + 300, timeout=400)
+    r = APIClient().post(login, {"email": seeker.email, "password": PW + "-new",
+                                 "one_time_token": token}, format="json", REMOTE_ADDR="198.51.100.9")
+    assert r.status_code == 429
+
+
+@pytest.mark.django_db
+def test_no_raw_email_or_token_in_cache_keys(seeker, clock):
+    owner, reset, login = _poll_and_reset(seeker, clock, PW + "-new")
+    grace = reset.data["login_grace"]
+    cache = caches["security"]
+    keys = list(getattr(cache, "_cache", {}).keys())
+    assert keys
+    assert not any(seeker.email in k or grace in k for k in keys)
+
+
+@pytest.mark.django_db
+def test_cache_outage_fails_closed(seeker, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("cache down")
+
+    monkeypatch.setattr(caches["security"].__class__, "incr", boom)
+    r = APIClient().post(reverse("auth-login"), {"email": seeker.email, "password": PW}, format="json")
+    assert r.status_code == 429

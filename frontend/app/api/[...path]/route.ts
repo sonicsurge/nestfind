@@ -5,6 +5,13 @@ import { API_ORIGIN } from "@/lib/api";
 import { applyForwardingHeaders, createRefreshDeduper, refreshUpstream } from "@/lib/bff-refresh.mjs";
 import { isSensitiveBffExchange, sealCacheHeaders } from "@/lib/cache-policy.mjs";
 import {
+  LOGIN_GRACE_COOKIE,
+  LOGIN_GRACE_HEADER,
+  LOGIN_GRACE_PATH,
+  loginGraceCookieOptions,
+  splitLoginGrace,
+} from "@/lib/login-grace.mjs";
+import {
   canonicalProxyPath,
   forwardedResponseHeaders,
   limitedRequestBody,
@@ -23,6 +30,8 @@ const SESSION_UNSAFE_PATHS = new Set(["auth/logout"]);
 const CLEAR_SESSION_ON_SUCCESS_PATHS = new Set(["auth/erasure"]);
 // Registration returns a generic 202 without tokens and must not mint cookies.
 const REGISTER_PATH = "auth/register";
+// PR-9.68: reset-confirm hands the BFF a single-use login grace value.
+const RESET_CONFIRM_PATH = "auth/password-reset/confirm";
 
 function isUnsafe(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method);
@@ -188,8 +197,10 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     }
   }
 
+  const graceCookie = authPath === "auth/login" ? cookieStore.get(LOGIN_GRACE_COOKIE)?.value : undefined;
   const requestUpstream = (bearer?: string) => {
     const upstreamHeaders = new Headers(headers);
+    if (graceCookie) upstreamHeaders.set(LOGIN_GRACE_HEADER, graceCookie);
     if (bearer && !AUTH_TOKEN_PATHS.has(authPath) && authPath !== REGISTER_PATH) {
       upstreamHeaders.set("authorization", `Bearer ${bearer}`);
     }
@@ -252,10 +263,40 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     delete safePayload.user;
     const response = NextResponse.json(user ? { user } : safePayload, { status: upstream.status });
     if (upstream.ok) setSessionCookies(response, payload, csrf);
+    // The grace value is single-use: any login attempt that carried it consumed it.
+    if (graceCookie) {
+      response.cookies.set(LOGIN_GRACE_COOKIE, "", {
+        ...loginGraceCookieOptions(process.env.NODE_ENV === "production"),
+        maxAge: 0,
+        path: LOGIN_GRACE_PATH,
+      });
+    }
     if (!upstream.ok) {
       response.cookies.delete(ACCESS_COOKIE);
       response.cookies.delete(REFRESH_COOKIE);
       response.cookies.delete(CSRF_COOKIE);
+    }
+    return seal(response, true);
+  }
+
+  if (authPath === RESET_CONFIRM_PATH && upstream.ok) {
+    let payload: unknown = {};
+    try {
+      payload = await upstream.json();
+    } catch {
+      return seal(
+        NextResponse.json({ detail: "Password reset upstream returned an invalid response." }, { status: 502 }),
+        true,
+      );
+    }
+    const { safe, grace } = splitLoginGrace(payload);
+    const response = NextResponse.json(safe, { status: upstream.status });
+    if (grace) {
+      response.cookies.set(
+        LOGIN_GRACE_COOKIE,
+        grace,
+        loginGraceCookieOptions(process.env.NODE_ENV === "production"),
+      );
     }
     return seal(response, true);
   }

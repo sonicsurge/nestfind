@@ -92,6 +92,11 @@ _LOGIN_BACKOFF_TABLE: tuple[tuple[int, int], ...] = (
 # a dormant account is not locked for ever.
 _LOGIN_FAIL_COUNTER_TTL = 86_400
 
+# PR-9.68 / NF-SEC-072 (ADR-018 amendment, A-b): each re-arm at the cap doubles
+# the cap window, up to 24 h, so the sustained evaluated-guess rate falls to a
+# handful per day instead of one per 15 minutes.
+_LOGIN_CAP_WINDOW_MAX = 86_400
+
 
 def _account_key(email: str, prefix: str) -> tuple[str, object]:
     """Return (cache_key, security_cache) for a normalised email.
@@ -233,8 +238,9 @@ def reset_login_counter(email: str) -> None:
     fail_key, cache = _account_key(email, "login_fail")
     backoff_key, _ = _account_key(email, "login_backoff")
     gate_key, _ = _account_key(email, "login_gate")
+    cap_n_key, _ = _account_key(email, "login_cap_n")
     try:
-        cache.delete_many([fail_key, backoff_key, gate_key])
+        cache.delete_many([fail_key, backoff_key, gate_key, cap_n_key])
     except Exception:
         pass
     try:
@@ -281,6 +287,9 @@ class LoginAccountThrottle(BaseThrottle):
             if backoff_until is not None:
                 remaining = backoff_until - time.time()
                 if remaining > 0:
+                    # PR-9.68 (B-1 + B-3): a single-use owner grant skips the window once.
+                    if self._grant_bypass(request, email):
+                        return True
                     self._remaining_wait = float(remaining)
                     return False
 
@@ -311,9 +320,20 @@ class LoginAccountThrottle(BaseThrottle):
                 # ``cache.add`` and is evaluated; the rest get 429.  The gate
                 # expires with the window.
                 gate_key, _ = _account_key(email, "login_gate")
+                cap_n_key, _ = _account_key(email, "login_cap_n")
+                at_cap = backoff_seconds >= _LOGIN_BACKOFF_TABLE[-1][1]
+                cap_n = 0
+                if at_cap:
+                    # PR-9.68 / A-b: double the cap window after each re-arm.
+                    cap_n = min(int(cache.get(cap_n_key) or 0), 20)
+                    backoff_seconds = min(backoff_seconds * (2**cap_n), _LOGIN_CAP_WINDOW_MAX)
                 if not cache.add(gate_key, count, backoff_seconds):
+                    if self._grant_bypass(request, email):
+                        return True
                     self._remaining_wait = float(backoff_seconds)
                     return False
+                if at_cap:
+                    cache.set(cap_n_key, cap_n + 1, timeout=_LOGIN_FAIL_COUNTER_TTL)
                 until = time.time() + backoff_seconds
                 cache.set(backoff_key, until, timeout=backoff_seconds + 60)
                 key_prefix = fail_key[fail_key.index(":") + 1 :][:8]
@@ -327,7 +347,7 @@ class LoginAccountThrottle(BaseThrottle):
                     )
                 # PR-9.61 option 4: staff signal while an account sits at the
                 # cap.  One win of the window gate = one line per window.  No email.
-                if backoff_seconds >= _LOGIN_BACKOFF_TABLE[-1][1]:
+                if at_cap:
                     logger.warning(
                         "login_account_at_cap key_prefix=%s count=%d backoff_s=%d",
                         key_prefix,
@@ -339,6 +359,37 @@ class LoginAccountThrottle(BaseThrottle):
             return True
         except Exception:
             return False  # Fail closed on cache outage
+
+    @staticmethod
+    def _grant_bypass(request, email: str) -> bool:
+        """True when the request carries a valid single-use owner grant (PR-9.68).
+
+        The grant is consumed here (at most one request wins it), so it buys one
+        password evaluation; the password must still be correct to log in.  Any
+        error or mismatch falls through to the normal refusal.
+        """
+        try:
+            from django.contrib.auth import get_user_model
+
+            from .login_grants import consume_grant
+
+            grace = request.META.get("HTTP_X_NESTFIND_LOGIN_GRACE")
+            link = request.data.get("one_time_token") if hasattr(request.data, "get") else None
+            if not grace and not link:
+                return False
+            user = (
+                get_user_model()
+                .objects.filter(email__iexact=email.strip().lower())
+                .only("pk", "auth_version")
+                .first()
+            )
+            if user is None:
+                return False
+            if grace and consume_grant(user, "grace", grace):
+                return True
+            return bool(link and consume_grant(user, "link", link))
+        except Exception:
+            return False
 
     def wait(self) -> float:  # type: ignore[override]
         return getattr(self, "_remaining_wait", 0.0)

@@ -32,6 +32,18 @@ export function LoginForm({ mode = "page" }: Props) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // PR-9.68 (B-3): one-time sign-in link token from the email. It only skips the
+  // back-off; the password is still required. Strip it from the address bar at once.
+  const [oneTimeToken] = useState<string | undefined>(
+    () => searchParams.get("one_time")?.slice(0, 128) || undefined,
+  );
+
+  useEffect(() => {
+    if (!oneTimeToken) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("one_time");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, [oneTimeToken]);
 
   useEffect(() => {
     if (!getAccessToken()) return;
@@ -53,7 +65,7 @@ export function LoginForm({ mode = "page" }: Props) {
     setError(null);
     setPending(true);
     try {
-      const payload = await login(email, password);
+      const payload = await login(email, password, oneTimeToken);
       storeAuth(payload);
       // replace so hub Close / back does not return to /login (which would re-open the hub)
       router.replace(resolveAuthNextPath(payload.user.role, nextPath));

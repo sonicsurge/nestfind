@@ -194,7 +194,13 @@ class PasswordResetConfirmView(APIView):
         serializer = PasswordResetConfirmSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response({"detail": "Password has been reset."})
+        # The grace value is for the BFF only (it moves it into an httpOnly cookie).
+        return Response(
+            {
+                "detail": "Password has been reset.",
+                "login_grace": serializer.login_grace,
+            }
+        )
 
 
 class RefreshView(TokenRefreshView):
