@@ -390,3 +390,25 @@ def test_stage_advance_email_no_note_body(
     for mail in client_emails:
         assert note_text not in mail.body
 
+
+
+@pytest.mark.django_db
+def test_assignment_note_is_literal_and_ignored_by_scouting_gate(seeker, scout, staff):
+    """PR-9.72: no scout email in the assignment line; gate ignores it and redactions."""
+    from apps.scouts.models import ScoutBrief, ScoutStageLog
+    from apps.scouts.services import _has_substantive_scouting_note, assign_scout
+
+    brief = ScoutBrief.objects.create(
+        client=seeker, budget_min_ksh=1, budget_max_ksh=2, preferred_areas="x",
+        current_stage=ScoutStage.BRIEF,
+    )
+    assign_scout(brief, scout=scout, assigned_by=staff)
+    logs = ScoutStageLog.objects.filter(brief=brief, stage=ScoutStage.SCOUTING)
+    assert [log.notes for log in logs] == ["Scout assigned."]
+    assert scout.email not in "".join(log.notes for log in logs)
+    assert not _has_substantive_scouting_note(brief)
+    for text in ("Scout assigned: legacy@example.com", "[Removed: account erased]"):
+        ScoutStageLog.objects.create(
+            brief=brief, stage=ScoutStage.SCOUTING, notes=text, updated_by=staff
+        )
+    assert not _has_substantive_scouting_note(brief)

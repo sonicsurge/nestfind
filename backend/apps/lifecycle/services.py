@@ -265,6 +265,42 @@ def _queue_field(
 RETAINED_EVIDENCE_DAYS = 365 * 2  # ADR-017: same two-year audit retention.
 
 
+SCOUT_REDACTION_LABEL = "[Removed: account erased]"
+SCOUT_ASSIGNED_LITERAL = "Scout assigned."
+
+
+def _redact_scout_authored_text(user, email: str) -> None:
+    """ADR-017 section 2 (PR-9.72 / NF-SEC-076): remove a scout's own text.
+
+    Stage, timestamps, viewing status and finance gates stay as pseudonymised
+    evidence; only text written by, or naming, the erased user is replaced.
+    """
+    from django.db.models import Q
+
+    from apps.scouts.models import ScoutAuditEvent, ScoutStageLog, ViewingRecord
+
+    ScoutStageLog.objects.filter(updated_by=user).update(notes=SCOUT_REDACTION_LABEL)
+    email = (email or "").strip()
+    if email:
+        named = ScoutStageLog.objects.filter(notes__icontains=email)
+        named.filter(notes__istartswith="Scout assigned").update(
+            notes=SCOUT_ASSIGNED_LITERAL
+        )
+        named.update(notes=SCOUT_REDACTION_LABEL)
+    audit = Q(actor=user)
+    if email:
+        audit |= Q(reason__icontains=email)
+    # ScoutAuditEvent.save()/delete() are immutable by design; this privileged
+    # erasure path (ADR-017, same pattern as the PR-9.43 purge job) uses a
+    # queryset update and keeps action, values, timestamps and actor.
+    ScoutAuditEvent.objects.filter(audit).exclude(reason="").update(
+        reason=SCOUT_REDACTION_LABEL
+    )
+    ViewingRecord.objects.filter(attended_by=user).exclude(evidence_note="").update(
+        evidence_note=SCOUT_REDACTION_LABEL
+    )
+
+
 def _retain_evidence_pseudonymised(user, digest: str) -> None:
     """ADR-017: keep reports, moderation, viewing and finance evidence.
 
@@ -274,6 +310,7 @@ def _retain_evidence_pseudonymised(user, digest: str) -> None:
     from apps.listings.models import Listing, ListingPhoto, ListingStatus, Report
     from apps.scouts.models import ChatThread, ScoutBrief
 
+    _redact_scout_authored_text(user, user.email)
     for listing in Listing.objects.select_for_update().filter(poster=user):
         # Per-instance deletes fire the lifecycle signals that queue blob removal.
         for photo in ListingPhoto.objects.filter(listing=listing):

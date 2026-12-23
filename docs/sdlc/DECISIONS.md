@@ -172,6 +172,7 @@ Prompted by **pr-navigator**: save important decisions here before coding.
   - Retention period: **two years** for all retained trust-and-safety and finance evidence.
   - Tombstone HMAC of email/phone: **no** (re-identifiable data; not included in v1 privacy notice).
   - Erasure while an open report exists: **proceed** with "subject erased"; the erasure right is not blocked by third parties.
+- Implementation note (PR-9.72, NF-SEC-076): section 2 redaction now covers scout-authored text. `erase_account` replaces stage-log notes, audit-event reasons and viewing evidence notes written by or naming the erased user with a fixed label inside the same transaction (so restore reconciliation re-applies it); `assign_scout` no longer stores the scout email in a note. No decision change.
 - Consequences: erasure becomes safe to expose with real data; moderators keep the evidence they need for disputes and repeat-offender review; the privacy notice must say that safety reports and audit records are kept, pseudonymised, for the retention period; migrations change several `on_delete` rules; the PR-10 restore drill must show retained evidence survives and erased fields stay erased.
 
 ### ADR-018 — Login lockout resilience (PR-9.61; amends ADR-006; amendment PR-9.68 Accepted 2026-12-23; amendment PR-9.71 Accepted 2026-12-23, implemented)

@@ -289,3 +289,177 @@ def test_evidence_foreign_keys_never_cascade():
     ):
         assert model._meta.get_field(field).remote_field.on_delete is not CASCADE
     assert Report._meta.get_field("reporter").null is True
+
+
+# ---------------------------------------------------------------------------
+# PR-9.72 / NF-SEC-076 / ADR-017 section 2: scout-authored text is redacted.
+# ---------------------------------------------------------------------------
+
+SCOUT_EMAIL = "r6.erasable.scout@audit.invalid"
+SCOUT_NOTE = "Call me on 0712345678, I'm on site"
+
+
+def _login_client(user):
+    c = APIClient()
+    c.force_authenticate(user)
+    return c
+
+
+def _assigned_brief(seeker, scout, staff):
+    from apps.scouts.models import ScoutBrief, ScoutStage
+
+    brief = ScoutBrief.objects.create(
+        client=seeker, budget_min_ksh=1, budget_max_ksh=2,
+        preferred_areas="x", current_stage=ScoutStage.BRIEF,
+    )
+    r = _login_client(staff).post(
+        reverse("admin-brief-assign-scout", args=[brief.id]),
+        {"scout_id": str(scout.id)}, format="json",
+    )
+    assert r.status_code == 200, r.content
+    return brief
+
+
+def _scout_with_note(seeker, staff):
+    scout = User.objects.create_user(email=SCOUT_EMAIL, password=PW, role=Role.SCOUT)
+    brief = _assigned_brief(seeker, scout, staff)
+    r = _login_client(scout).patch(
+        reverse("scout-brief-stage", args=[brief.id]),
+        {"stage": "scouting", "notes": SCOUT_NOTE}, format="json",
+    )
+    assert r.status_code == 200, r.content
+    return scout, brief
+
+
+@pytest.mark.django_db
+def test_nfsec076_erased_scout_text_is_redacted_and_evidence_kept(seeker, staff):
+    from apps.scouts.models import ScoutStageLog
+
+    scout, brief = _scout_with_note(seeker, staff)
+    before_logs = list(
+        ScoutStageLog.objects.filter(brief=brief).values_list("stage", "created_at")
+    )
+    before_audit = list(
+        ScoutAuditEvent.objects.filter(brief=brief).values_list("action", "new_value")
+    )
+    assert _erase(scout).status_code == status.HTTP_204_NO_CONTENT
+    scout.refresh_from_db()
+    assert scout.email.startswith("erased-") and not scout.is_active
+    detail = _login_client(seeker).get(reverse("seeker-brief-detail", args=[brief.id]))
+    blob = detail.content.decode()
+    staff_view = _login_client(staff).get(reverse("admin-brief-list")).content.decode()
+    for text in (blob, staff_view):
+        assert SCOUT_EMAIL not in text.lower()
+        assert "0712345678" not in text
+    assert detail.data["assigned_scout_email"].startswith("erased-")
+    assert (
+        list(ScoutStageLog.objects.filter(brief=brief).values_list("stage", "created_at"))
+        == before_logs
+    )
+    assert (
+        list(ScoutAuditEvent.objects.filter(brief=brief).values_list("action", "new_value"))
+        == before_audit
+    )
+    assert not ScoutAuditEvent.objects.filter(brief=brief, reason__contains="0712345678")
+
+
+@pytest.mark.django_db
+def test_nfsec076_new_assignment_writes_literal_without_email(seeker, staff):
+    from apps.scouts.models import ScoutStageLog
+
+    scout = User.objects.create_user(email=SCOUT_EMAIL, password=PW, role=Role.SCOUT)
+    brief = _assigned_brief(seeker, scout, staff)
+    notes = list(ScoutStageLog.objects.filter(brief=brief).values_list("notes", flat=True))
+    assert "Scout assigned." in notes
+    assert not any(SCOUT_EMAIL in n for n in notes)
+
+
+@pytest.mark.django_db
+def test_nfsec076_legacy_assignment_row_is_rewritten(seeker, staff):
+    from apps.scouts.models import ScoutStage, ScoutStageLog
+
+    scout = User.objects.create_user(email=SCOUT_EMAIL, password=PW, role=Role.SCOUT)
+    brief = _assigned_brief(seeker, scout, staff)
+    ScoutStageLog.objects.filter(brief=brief, notes="Scout assigned.").update(
+        notes=f"Scout assigned: {SCOUT_EMAIL.upper()}"
+    )
+    ScoutStageLog.objects.create(
+        brief=brief, stage=ScoutStage.SCOUTING, updated_by=staff,
+        notes=f"Staff note mentioning {SCOUT_EMAIL}",
+    )
+    assert _erase(scout).status_code == status.HTTP_204_NO_CONTENT
+    notes = list(ScoutStageLog.objects.filter(brief=brief).values_list("notes", flat=True))
+    assert not any(SCOUT_EMAIL in n.lower() for n in notes)
+    assert "Scout assigned." in notes
+    assert "[Removed: account erased]" in notes
+
+
+@pytest.mark.django_db
+def test_nfsec076_redaction_label_is_not_a_substantive_scouting_note(seeker, staff):
+    from apps.scouts.services import _has_substantive_scouting_note
+
+    scout, brief = _scout_with_note(seeker, staff)
+    assert _erase(scout).status_code == status.HTTP_204_NO_CONTENT
+    brief.refresh_from_db()
+    assert not _has_substantive_scouting_note(brief)
+    new_scout = User.objects.create_user(
+        email="r6.new.scout@audit.invalid", password=PW, role=Role.SCOUT
+    )
+    r = _login_client(staff).post(
+        reverse("admin-brief-assign-scout", args=[brief.id]),
+        {"scout_id": str(new_scout.id)}, format="json",
+    )
+    assert r.status_code == 200, r.content
+    adv = _login_client(new_scout).patch(
+        reverse("scout-brief-stage", args=[brief.id]), {"stage": "viewings"}, format="json"
+    )
+    assert adv.status_code == 400, adv.content
+
+
+@pytest.mark.django_db
+def test_nfsec076_viewing_evidence_note_redacted_status_kept(poster, ptype, staff, seeker):
+    scout, brief = _scout_with_note(seeker, staff)
+    listing = _published(poster, ptype)
+    viewing = ViewingRecord.objects.create(
+        brief=brief, listing=listing, status=ViewingStatus.ATTENDED,
+        scheduled_for=timezone.now() - timedelta(days=1),
+        attended_at=timezone.now(), attended_by=scout,
+        evidence_note="Met agent, phone 0712345678",
+    )
+    assert _erase(scout).status_code == status.HTTP_204_NO_CONTENT
+    viewing.refresh_from_db()
+    assert "0712345678" not in viewing.evidence_note
+    assert viewing.status == ViewingStatus.ATTENDED
+    assert viewing.attended_at is not None
+
+
+@pytest.mark.django_db
+def test_nfsec076_restore_reapplies_redaction(seeker, staff, tmp_path):
+    import json
+
+    from apps.lifecycle.models import ErasureTombstone as Tomb
+    from apps.lifecycle.services import export_tombstone_ledger
+    from apps.scouts.models import ScoutStageLog
+
+    scout, brief = _scout_with_note(seeker, staff)
+    assert _erase(scout).status_code == status.HTTP_204_NO_CONTENT
+    ledger = export_tombstone_ledger()
+    # Simulate restoring a pre-erasure snapshot: original account and text return.
+    Tomb.objects.all().delete()
+    User.objects.filter(pk=scout.pk).update(
+        email=SCOUT_EMAIL, is_active=True, role=Role.SCOUT
+    )
+    ScoutStageLog.objects.filter(brief=brief, updated_by=scout).update(notes=SCOUT_NOTE)
+    ScoutStageLog.objects.filter(brief=brief, updated_by=staff).update(
+        notes=f"Scout assigned: {SCOUT_EMAIL}"
+    )
+    ScoutAuditEvent.objects.filter(brief=brief, actor=scout).update(reason=SCOUT_NOTE)
+    path = tmp_path / "ledger.json"
+    path.write_text(json.dumps(ledger))
+    call_command(
+        "reconcile_restored_lifecycle", ledger=str(path), restore_run_id="r1",
+        confirm_restore_reconciliation=True,
+    )
+    texts = list(ScoutStageLog.objects.filter(brief=brief).values_list("notes", flat=True))
+    texts += list(ScoutAuditEvent.objects.filter(brief=brief).values_list("reason", flat=True))
+    assert not any(SCOUT_EMAIL in t.lower() or "0712345678" in t for t in texts)
