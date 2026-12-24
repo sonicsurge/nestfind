@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Nestfind API
-  version: 1.0.0
+  version: 1.0.1
   description: |-
     REST API behind the Nestfind web app.
 
