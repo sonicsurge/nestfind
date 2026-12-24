@@ -226,6 +226,14 @@ CI runs the same checks on push via `.github/workflows/ci.yml`.
 
 ## Docs
 
+The [API reference](docs/api/openapi.yaml) covers every endpoint. CI regenerates it
+and compares it with real responses, so it cannot fall behind the code. After you
+change an endpoint, update `backend/config/openapi.py` and run this in `backend/`:
+
+```bash
+python manage.py spectacular --settings=config.openapi_settings --validate --fail-on-warn --file ../docs/api/openapi.yaml
+```
+
 Start with the [architecture decisions](docs/sdlc/DECISIONS.md) and the [data-flow inventory](docs/security/data-flow-inventory.md).
 
 ## Safe backend tests

@@ -1,3 +1,6 @@
+from datetime import datetime
+from typing import TypedDict
+
 from django.db import transaction
 from django.urls import reverse
 from rest_framework import serializers
@@ -236,10 +239,10 @@ class PublicListingSerializer(serializers.ModelSerializer):
     def get_move_in_total(self, obj: Listing) -> int:
         return move_in_total(obj)
 
-    def get_lat(self, obj: Listing):
+    def get_lat(self, obj: Listing) -> float | None:
         return self._pin(obj)["lat"]
 
-    def get_lng(self, obj: Listing):
+    def get_lng(self, obj: Listing) -> float | None:
         return self._pin(obj)["lng"]
 
     def get_pin_precision(self, obj: Listing) -> str:
@@ -310,7 +313,9 @@ class DisclosureGrantSerializer(serializers.ModelSerializer):
         source="assigned_scout.email", read_only=True
     )
     issued_by_email = serializers.EmailField(source="issued_by.email", read_only=True)
-    revoked_by_email = serializers.EmailField(source="revoked_by.email", read_only=True)
+    revoked_by_email = serializers.EmailField(
+        source="revoked_by.email", read_only=True, allow_null=True
+    )
     active = serializers.BooleanField(source="is_active", read_only=True)
 
     class Meta:
@@ -384,6 +389,11 @@ class ReportCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError({"non_field_errors": [str(exc)]}) from exc
 
 
+class PriorEnforcement(TypedDict):
+    action: str
+    created_at: datetime
+
+
 class ReportSerializer(serializers.ModelSerializer):
     listing_id = serializers.UUIDField(read_only=True)
     listing_title = serializers.SerializerMethodField()
@@ -411,20 +421,20 @@ class ReportSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-    def get_listing_title(self, obj):
+    def get_listing_title(self, obj: Report) -> str:
         return "Subject erased" if obj.listing.poster_tombstone_digest else obj.listing.title
 
-    def get_reporter_id(self, obj):
+    def get_reporter_id(self, obj: Report) -> str | None:
         return str(obj.reporter_id) if obj.reporter_id else None
 
-    def get_reporter_email(self, obj):
+    def get_reporter_email(self, obj: Report) -> str:
         # ADR-017: an erased reporter is shown as a tombstone label only.
         return obj.reporter.email if obj.reporter_id else "Reporter erased"
 
-    def get_subject_erased(self, obj):
+    def get_subject_erased(self, obj: Report) -> bool:
         return bool(obj.listing.poster_tombstone_digest)
 
-    def get_prior_enforcement(self, obj):
+    def get_prior_enforcement(self, obj: Report) -> list[PriorEnforcement]:
         """Moderator context only: no reporter or report-detail disclosure."""
         if not self.context.get("moderator"):
             return []
