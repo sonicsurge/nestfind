@@ -157,7 +157,7 @@ class AdminPropertyTypeCreateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         name = name.strip()
-        if not name or len(name) > 100:
+        if not name or len(name) > 100 or "\x00" in name:
             return Response(
                 {"detail": "Name is required."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -720,7 +720,9 @@ class AdminReportListView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         total = qs.count()
-        rows = list(qs[(page - 1) * page_size : page * page_size])
+        start = (page - 1) * page_size
+        # A page past the end is empty. PostgreSQL refuses a very large offset.
+        rows = list(qs[start : start + page_size]) if start < total else []
         poster_ids = {row.listing.poster_id for row in rows}
         from apps.listings.models import ReportEnforcementEvent
 

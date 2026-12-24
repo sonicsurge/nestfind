@@ -7,6 +7,7 @@ from rest_framework import serializers
 
 from apps.accounts.models import Role, User
 from apps.core.errors import RuleError
+from apps.core.fields import CheckedJSONField
 from apps.core.media import (
     MediaValidationError,
     coerce_mpo_content_type,
@@ -481,7 +482,7 @@ class ListingWriteSerializer(serializers.Serializer):
     )
     bedrooms = serializers.IntegerField(min_value=0, required=False, default=0)
     is_furnished = serializers.BooleanField(required=False, default=False)
-    utilities = serializers.JSONField(required=False, default=dict)
+    utilities = CheckedJSONField(required=False, default=dict)
     location_text = serializers.CharField(max_length=255)
     lat = serializers.DecimalField(
         max_digits=9, decimal_places=6, required=False, allow_null=True
