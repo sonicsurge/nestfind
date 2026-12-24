@@ -211,6 +211,8 @@ async function waitForEmbeddedMap(page: Page) {
     if (attempt === 25) throw new Error("the embedded map stayed empty");
     await page.waitForTimeout(800);
   }
+  // The map fades in.
+  await page.waitForTimeout(1500);
 }
 
 /** Make the window tall enough for the page or its scrolling panel. */
