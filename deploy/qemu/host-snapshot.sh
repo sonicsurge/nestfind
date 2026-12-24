@@ -23,12 +23,12 @@ case "$action" in
   revert)
     if [[ "$(virsh -c qemu:///system domstate "$vm_name")" != "shut off" ]]; then
       virsh -c qemu:///system shutdown "$vm_name"
-      for _ in $(seq 1 30); do
+      for _ in $(seq 1 180); do
         [[ "$(virsh -c qemu:///system domstate "$vm_name")" == "shut off" ]] && break
         sleep 1
       done
       [[ "$(virsh -c qemu:///system domstate "$vm_name")" == "shut off" ]] || {
-        echo "Guest did not shut down within 30 seconds; stop it deliberately, then retry." >&2
+        echo "Guest did not shut down within three minutes; stop it deliberately, then retry." >&2
         exit 1
       }
     fi

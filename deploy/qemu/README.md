@@ -115,7 +115,7 @@ MAILPIT_VERSION='<pinned-version>' MAILPIT_SHA256='<published-sha256>' \
 Before installing any release or making any fixture, shut down the guest and
 make the reusable baseline. The helper refuses to overwrite an existing
 baseline. Revert to it before every later rehearsal; it requests a graceful
-shutdown and refuses to force-stop a guest that has not shut down in 30 seconds.
+shutdown and refuses to force-stop a guest that has not shut down in three minutes.
 
 ```bash
 sudo virsh shutdown nestfind-pr10-rehearsal

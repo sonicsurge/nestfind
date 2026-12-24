@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { demoLogins, parseLogins, signIn } from "./demo.ts";
+import { demoLogins, parseLogins } from "./demo.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 // Next.js already brings this image library, so the tests need no copy.
@@ -62,6 +62,8 @@ const logins = options.vm
 const OUT = path.resolve(options.out ?? path.join(ROOT, "docs/screenshots"));
 const only = options.only?.split(",");
 
+/** How long a page may take. The rehearsal VM is reached through a slow tunnel. */
+const PATIENCE = 60_000;
 const HERO = "Modern one-bedroom, leafy living room";
 const NOWHERE = "00000000-0000-4000-8000-000000000000";
 
@@ -195,7 +197,7 @@ async function settle(page: Page) {
       [...document.images].every((image) => image.complete || image.loading === "lazy") &&
       !/Loading|Searching…/.test(document.body.innerText),
     undefined,
-    { timeout: 12_000 },
+    { timeout: PATIENCE },
   );
   await page.waitForTimeout(400);
 }
@@ -249,6 +251,7 @@ async function take(browser: Browser, state: object | undefined, who: Who, shot:
     timezoneId: "Africa/Nairobi",
   });
   await context.addInitScript(() => localStorage.setItem("nestfind_cookie_consent", "rejected"));
+  context.setDefaultTimeout(PATIENCE);
   const page = await context.newPage();
   const found: string[] = [];
   const note = (text: string) => found.push(`${shot.name}: ${text}`);
@@ -275,7 +278,7 @@ async function take(browser: Browser, state: object | undefined, who: Who, shot:
     await sharp(picture).webp({ quality: 86 }).toFile(path.join(OUT, `${shot.name}.webp`));
     console.log(`  ${shot.name}`);
   } catch (error) {
-    note(String(error).split("\n")[0].replaceAll(BASE, "").slice(0, 200));
+    note(reason(error));
   } finally {
     await context.close();
   }
@@ -314,20 +317,47 @@ function gallery(): string {
   ].join("\n\n")}\n`;
 }
 
-mkdirSync(OUT, { recursive: true });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-await Promise.all(
-  (Object.keys(SHOTS) as Who[]).map(async (who) => {
-    const wanted = SHOTS[who].shots.filter((shot) => !only || only.includes(shot.name));
-    if (wanted.length === 0) return;
-    let state: object | undefined;
-    if (who !== "VISITOR") {
-      const context = await browser.newContext({ baseURL: BASE });
-      await signIn(await context.newPage(), logins[`NESTFIND_DEMO_${who}_EMAIL`], logins[`NESTFIND_DEMO_${who}_PASSWORD`]);
-      state = await context.storageState();
+/** Playwright adds the page, with filled-in passwords, to its errors. Keep the first line. */
+const reason = (error: unknown) =>
+  String(error).split("\n")[0].replaceAll(BASE, "").slice(0, 200);
+
+/** Sign in through the real form and keep the session for this role's pictures. */
+async function openSession(browser: Browser, who: Who): Promise<object | undefined> {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const context = await browser.newContext({ baseURL: BASE });
+    try {
+      const page = await context.newPage();
+      await page.goto("/login", { timeout: PATIENCE });
+      await page.getByLabel("Email").fill(logins[`NESTFIND_DEMO_${who}_EMAIL`]);
+      await page.getByLabel("Password", { exact: true }).fill(logins[`NESTFIND_DEMO_${who}_PASSWORD`]);
+      await page.getByRole("button", { name: "Log in" }).click();
+      await page.waitForURL(/\/dashboard\//, { timeout: PATIENCE });
+      console.log(`  signed in: ${who.toLowerCase()}`);
+      return await context.storageState();
+    } catch (error) {
+      console.log(`  ${who.toLowerCase()}: sign-in attempt ${attempt} failed (${reason(error)})`);
+    } finally {
       await context.close();
     }
-    for (const shot of wanted) await takeTwice(browser, state, who, shot);
+  }
+  problems.push(`${who.toLowerCase()}: could not sign in, so these pages are missing`);
+  return undefined;
+}
+
+mkdirSync(OUT, { recursive: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+const queue: { who: Who; shot: Shot; state?: object }[] = [];
+for (const who of Object.keys(SHOTS) as Who[]) {
+  const wanted = SHOTS[who].shots.filter((shot) => !only || only.includes(shot.name));
+  if (wanted.length === 0) continue;
+  const state = who === "VISITOR" ? undefined : await openSession(browser, who);
+  if (who !== "VISITOR" && !state) continue;
+  queue.push(...wanted.map((shot) => ({ who, shot, state })));
+}
+await Promise.all(
+  Array.from({ length: 4 }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift())
+      await takeTwice(browser, next.state, next.who, next.shot);
   }),
 );
 await browser.close();

@@ -205,14 +205,16 @@ stop_vm() {
     return 0
   fi
   virsh -c qemu:///system shutdown "$vm_name"
-  for _ in $(seq 1 30); do
+  # A guest that is installing its updates finishes them first.
+  for _ in $(seq 1 180); do
     [[ "$(virsh -c qemu:///system domstate "$vm_name")" == "shut off" ]] && {
       echo "$vm_name stopped; its temporary tunnel is revoked."
       return 0
     }
     sleep 1
   done
-  echo "$vm_name did not shut down within 30 seconds; refusing to force-stop it." >&2
+  echo "$vm_name did not shut down within three minutes; refusing to force-stop it." >&2
+  echo "Its temporary address may still work. Check: virsh -c qemu:///system domstate $vm_name" >&2
   exit 1
 }
 
