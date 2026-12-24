@@ -9,7 +9,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ARG NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL=privacy@example.com
 ENV NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL=$NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL
 COPY . .
-RUN npm run build && npm prune --omit=dev
+# The compiler binaries (@next/swc-*) are needed for building only.
+RUN npm run build && npm prune --omit=dev && rm -rf node_modules/@next/swc-*
 
 FROM node:24-trixie-slim
 WORKDIR /app
