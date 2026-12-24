@@ -214,7 +214,7 @@ If you already ran PR-00 migrations against an empty custom-user DB, a normal `m
 # Backend
 cd backend && source .venv/bin/activate
 ruff check .
-pytest
+pytest -n auto --cov
 
 # Frontend
 cd frontend

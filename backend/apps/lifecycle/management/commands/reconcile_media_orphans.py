@@ -74,7 +74,11 @@ class Command(BaseCommand):
                 self.stdout.write("already applied; queued=0")
                 return
             queued = 0
+            # A file can come back into use between the dry run and this step.
+            referenced = _references()
             for item in inventory.candidates[:limit]:
+                if (item["storage_alias"], item["object_key"]) in referenced:
+                    continue
                 task = queue_blob_deletion(
                     storage_alias=item["storage_alias"],
                     object_key=item["object_key"],

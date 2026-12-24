@@ -1,0 +1,19 @@
+[run]
+branch = True
+# Production settings are tested in fresh processes; follow those too.
+patch = subprocess
+source =
+    apps
+    config
+omit =
+    */migrations/*
+    */tests/*
+    config/asgi.py
+    config/wsgi.py
+    config/openapi.py
+    config/openapi_settings.py
+
+[report]
+exclude_also =
+    if TYPE_CHECKING:
+    raise NotImplementedError

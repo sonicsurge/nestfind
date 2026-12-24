@@ -67,6 +67,7 @@ class Command(BaseCommand):
         with_exif = 0
         with_xmp = 0
         with_com = 0
+        flagged = 0
         unreadable = 0
 
         for photo in qs:
@@ -87,6 +88,8 @@ class Command(BaseCommand):
                 with_xmp += 1
             if markers["com"]:
                 with_com += 1
+            if any(markers.values()):
+                flagged += 1
 
             if verbose:
                 found = [k for k, v in markers.items() if v]
@@ -99,6 +102,5 @@ class Command(BaseCommand):
         self.stdout.write(f"with xmp         : {with_xmp}")
         self.stdout.write(f"with com         : {with_com}")
         self.stdout.write(f"unreadable       : {unreadable}")
-        total_flagged = max(with_exif, with_xmp, with_com)
-        self.stdout.write(f"flagged (any)    : {total_flagged}")
+        self.stdout.write(f"flagged (any)    : {flagged}")
         self.stdout.write("No data was modified.")
