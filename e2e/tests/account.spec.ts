@@ -26,6 +26,7 @@ test("a new user registers, signs in and signs out", async ({ page, context }) =
   expect(readable).not.toContain(session[0].value);
 
   await page.getByRole("button", { name: "Log out" }).last().click();
+  await expect(page).not.toHaveURL(/\/dashboard/);
   await expect.poll(async () => (await page.request.get("/api/v1/auth/me/")).status()).toBe(401);
   await page.goto("/dashboard/seeker");
   await expect(page).toHaveURL(/\/login/);

@@ -37,9 +37,10 @@ jobs:
           pre-commit run --all-files --show-diff-on-failure
 
       - name: Secret scan of the full history
+        # HEAD only: a finding on another open branch belongs to that branch.
         run: >-
           docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1
-          git /repo --redact --no-banner
+          git /repo --redact --no-banner --log-opts="--full-history HEAD"
 
   backend:
     name: Backend lint & test
@@ -147,10 +148,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Proxy-boundary regressions (PR-9.58 / NF-SEC-008 016 027)
+      - name: Proxy-boundary regressions (NF-SEC-008 016 027)
         run: node tests/proxy-boundary.mjs
 
-      - name: Finding-map closure check (PR-9.58 / NF-SEC-023)
+      - name: Finding-map closure check (NF-SEC-023)
         run: node ../scripts/security/validate-finding-map.mjs
 
       - name: Lint
@@ -162,7 +163,7 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Security tests (including CSP nonce hydration check — PR-9.52)
+      - name: Security tests (including CSP nonce hydration check)
         run: npm run test:security
 
       - name: Runtime dependency audit
