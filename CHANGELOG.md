@@ -3,7 +3,7 @@
 What changed in each version, newest first. Version numbers follow
 [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.0.1 (December 2026)
 
 - **Fixed:** chat errors appeared as `['File must be 5 MB or smaller.']`, and vanished
   after a few seconds. They are now plain sentences that stay until the next message.
@@ -13,6 +13,8 @@ What changed in each version, newest first. Version numbers follow
   page, caused a server error. They now get a normal answer.
 - **Fixed:** when staff added a second feature with the same name, visitors could not
   filter homes by it.
+- **Safer:** GitHub now reads the backend's package list, and reports packages with
+  known problems.
 
 ## 1.0.0 (December 2026)
 

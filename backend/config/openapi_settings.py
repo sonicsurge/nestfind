@@ -22,7 +22,7 @@ REST_FRAMEWORK = {
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Nestfind API",
-    "VERSION": "1.0.0",
+    "VERSION": "1.0.1",
     "OAS_VERSION": "3.1.0",
     "DESCRIPTION": (
         "REST API behind the Nestfind web app.\n\n"
