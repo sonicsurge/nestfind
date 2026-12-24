@@ -1,6 +1,8 @@
-import type { NextConfig } from "next";
+// Plain JavaScript on purpose: "next start" needs TypeScript to read a .ts config,
+// and a server should not install packages while it starts.
 
-const nextConfig: NextConfig = {
+/** @type {import("next").NextConfig} */
+const nextConfig = {
   // Django URLs use trailing slashes; do not 308-strip them before the App Router proxy.
   skipTrailingSlashRedirect: true,
   async headers() {

@@ -1,0 +1,51 @@
+name: Docker demo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  demo:
+    name: Start the documented demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and start
+        run: docker compose up --build --detach --wait --wait-timeout 180
+
+      - name: Pages, API and demo data respond
+        run: |
+          for path in / /browse/student /browse/general /login /api/v1/health/; do
+            curl --fail --silent --show-error --output /dev/null "http://localhost:3000$path"
+            echo "ok $path"
+          done
+          curl --fail --silent http://localhost:3000/api/v1/listings/ | jq --exit-status '.count > 0'
+
+      - name: A generated login works
+        run: |
+          docker compose exec -T backend cat /var/lib/nestfind/demo-credentials > "$RUNNER_TEMP/logins"
+          . "$RUNNER_TEMP/logins"
+          jq --null-input --arg email "$NESTFIND_DEMO_SEEKER_EMAIL" \
+            --arg password "$NESTFIND_DEMO_SEEKER_PASSWORD" '{$email, $password}' |
+            curl --fail --silent --show-error --output /dev/null --data @- \
+              --header 'Content-Type: application/json' \
+              --header 'Origin: http://localhost:3000' \
+              http://localhost:3000/api/v1/auth/login/
+
+      - name: Only the web app is published
+        run: test "$(docker compose ps --format json | jq --raw-output '.Publishers[]? | select(.PublishedPort > 0) | .PublishedPort' | sort --unique)" = 3000
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs --tail 80

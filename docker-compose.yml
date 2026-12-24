@@ -1,26 +1,104 @@
+# The whole app with demo data:
+#
+#   docker compose up --build
+#
+# Then open http://localhost:3000. As in production, only the web app is
+# reachable; Django, PostgreSQL and Redis stay on the private network.
+# These values are for a local demo only. See deploy/ for a real server.
+name: nestfind-demo
+
+x-backend: &backend
+  image: nestfind-backend:demo
+  build: ./backend
+  environment: &backend-env
+    SECRET_KEY: local-docker-demo-only-never-use-on-a-server
+    DEBUG: "false"
+    ALLOWED_HOSTS: backend,localhost
+    DATABASE_URL: postgres://nestfind:nestfind@db:5432/nestfind
+    SECURITY_CACHE_URL: redis://redis:6379/0
+    FRONTEND_URL: http://localhost:${NESTFIND_PORT:-3000}
+    CORS_ORIGINS: http://localhost:${NESTFIND_PORT:-3000}
+    PRIVACY_SUPPORT_EMAIL: privacy@example.com
+    MEDIA_ROOT: /var/lib/nestfind/media/public
+    PRIVATE_MEDIA_ROOT: /var/lib/nestfind/media/private
+  volumes:
+    - app_data:/var/lib/nestfind
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   db:
     image: postgres:16
-    container_name: nestfind-db
     environment:
       POSTGRES_DB: nestfind
       POSTGRES_USER: nestfind
       POSTGRES_PASSWORD: nestfind
-    ports:
-      - "127.0.0.1:5432:5432"
     volumes:
-      - nestfind_pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nestfind -d nestfind"]
-      interval: 5s
+      interval: 3s
       timeout: 5s
-      retries: 10
+      retries: 20
+
   redis:
     image: redis:7-alpine
-    container_name: nestfind-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  # Runs once per start: applies migrations and loads the demo data if needed.
+  setup:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      # seed_demo refuses to run outside an explicitly marked test environment.
+      NESTFIND_TESTING: "1"
+    command:
+      - sh
+      - -c
+      - >-
+        python manage.py migrate --noinput &&
+        python manage.py seed_demo --if-needed
+        --credentials-out /var/lib/nestfind/demo-credentials
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  backend:
+    <<: *backend
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as u; u.urlopen('http://localhost:8000/api/v1/health/', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  frontend:
+    image: nestfind-frontend:demo
+    build: ./frontend
+    environment:
+      API_ORIGIN: http://backend:8000
     ports:
-      - "127.0.0.1:6379:6379"
-    command: ["redis-server", "--appendonly", "no"]
+      - "127.0.0.1:${NESTFIND_PORT:-3000}:3000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
 
 volumes:
-  nestfind_pgdata:
+  pgdata:
+  app_data:

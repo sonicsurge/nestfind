@@ -20,6 +20,8 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import override_settings
 
+from apps.accounts.models import User
+
 SEED_DEMO_PATH = (
     Path(__file__).resolve().parent.parent  # apps/listings
     / "management"
@@ -125,3 +127,33 @@ def test_seed_demo_accepts_marker_and_writes_0600_credentials(monkeypatch, tmp_p
         assert pattern not in contents, (
             f"Known literal password {pattern!r} written to credentials file."
         )
+
+
+# ---------------------------------------------------------------------------
+# --if-needed — used by the Docker demo and scripts/local.sh on every start.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_if_needed_seeds_once_and_keeps_the_saved_logins(tmp_path, capsys):
+    creds_out = tmp_path / "demo-credentials"
+    call_command("seed_demo", if_needed=True, credentials_out=str(creds_out))
+    first = creds_out.read_text()
+    users = User.objects.count()
+
+    call_command("seed_demo", if_needed=True, credentials_out=str(creds_out))
+
+    assert "already loaded" in capsys.readouterr().out
+    assert creds_out.read_text() == first
+    assert User.objects.count() == users
+
+    with pytest.raises(CommandError, match="reserved demo identity"):
+        call_command("seed_demo", credentials_out=str(creds_out))
+
+
+@pytest.mark.django_db
+def test_interrupted_seed_leaves_no_demo_accounts(tmp_path):
+    unwritable = tmp_path / "missing-folder" / "demo-credentials"
+    with pytest.raises(FileNotFoundError):
+        call_command("seed_demo", credentials_out=str(unwritable))
+    assert not User.objects.filter(email__endswith="@nestfind.local").exists()

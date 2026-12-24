@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 from django.utils import timezone
 from PIL import Image, ImageDraw, ImageFont
 
@@ -228,6 +229,11 @@ class Command(BaseCommand):
                 "Defaults to a temporary file when not set."
             ),
         )
+        parser.add_argument(
+            "--if-needed",
+            action="store_true",
+            help="Keep existing demo data and exit successfully instead of refusing.",
+        )
 
     def handle(self, *args, **options):
         if not settings.DEBUG and not os.getenv("NESTFIND_TESTING") == "1":
@@ -256,11 +262,20 @@ class Command(BaseCommand):
             User.objects.filter(email__iexact=email).exists()
             for email in RESERVED_DEMO_EMAILS
         ):
+            if options.get("if_needed"):
+                self.stdout.write("Demo data is already loaded; keeping it.")
+                return
             raise CommandError(
                 "Refusing to seed: a reserved demo identity already exists. "
                 "Use a fresh isolated database."
             )
 
+        # All or nothing: an interrupted seed must leave a database that can be
+        # seeded again, never demo accounts whose passwords were not saved.
+        with transaction.atomic():
+            self._seed(options)
+
+    def _seed(self, options):
         for name in SYSTEM_PROPERTY_TYPES:
             PropertyType.objects.get_or_create(
                 slug=name.lower().replace(" ", "-"),
