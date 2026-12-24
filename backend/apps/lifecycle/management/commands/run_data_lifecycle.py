@@ -8,6 +8,7 @@ from apps.lifecycle.services import (
     _queue_field,
     alert_and_redact_dead_letters,
     expire_orphan_inventories,
+    expire_retained_evidence,
     retry_due_deletions,
     user_is_held,
 )
@@ -59,17 +60,20 @@ class Command(BaseCommand):
         expired_evidence, _ = BlobDeletionEvent.objects.filter(
             created_at__lt=evidence_cutoff
         ).delete()
+        retained_expired = expire_retained_evidence(now=now)
         self.stdout.write(
             self.style.SUCCESS(
                 "verification_blobs_queued={queued}; deletions_completed={retries}; "
                 "dead_letter_alerted={alerted}; dead_letter_redacted={redacted}; "
-                "orphan_inventories_expired={orphans}; deletion_events_expired={evidence}".format(
+                "orphan_inventories_expired={orphans}; deletion_events_expired={evidence}; "
+                "retained_evidence_expired={retained}".format(
                     queued=expired_files,
                     retries=retries,
                     alerted=dead_letter_stats["alerted"],
                     redacted=dead_letter_stats["redacted"],
                     orphans=orphan_expired,
                     evidence=expired_evidence,
+                    retained=retained_expired,
                 )
             )
         )

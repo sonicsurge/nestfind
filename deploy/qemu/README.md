@@ -188,6 +188,18 @@ accounts and listings in QEMU staging. It runs `seed_demo` once with its
 testing override scoped to that management command; neither flag is saved in a
 service environment file. Use no demo seed on a direct VPS.
 
+**Generated credentials (PR-9.49).** `seed_demo` generates a unique random
+password for every fixture on each run. No password is printed to stdout or
+logs. After `staging.sh start` completes, read the generated credentials from
+the host-local file `~/.config/nestfind/demo-credentials` (mode 0600, never
+committed). To use staff access, sign in with the email and password from
+`NESTFIND_DEMO_ADMIN_EMAIL` / `NESTFIND_DEMO_ADMIN_PASSWORD` in that file.
+`seed_demo` refuses to run under `config.production_settings` unless a
+root-owned rehearsal marker exists at `/etc/nestfind/rehearsal.marker`; that
+file is created only by `deploy/qemu/vm-bootstrap.sh`, preventing seeding on a
+real VPS via `NESTFIND_TESTING=1` alone. When staff fixtures are present,
+consider enabling email-PIN (`NESTFIND_ALLOWED_MAIL`) to restrict URL access.
+
 The adapter rejects a missing `CF-Connecting-IP`, deletes browser-supplied
 forwarding headers, derives `X-Nestfind-Client-IP` only from Cloudflare's
 header, and forces `X-Forwarded-Proto: https`. It does not use the direct-VPS

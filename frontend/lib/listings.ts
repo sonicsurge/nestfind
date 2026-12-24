@@ -6,7 +6,7 @@ export type PropertyType = {
   name: string;
   slug: string;
   is_system: boolean;
-  created_by: string | null;
+  status: "system" | "approved" | "pending" | "rejected";
   created_at: string;
 };
 
@@ -65,7 +65,10 @@ export type Listing = {
   status: ListingStatus;
   rejection_reason: string;
   can_cancel_edit?: boolean;
+  moderation_hold?: boolean;
   public_text_findings?: { field: string; category: string }[];
+  /** Staff-only: number of open reports. Present only on admin queue responses. */
+  open_report_count?: number;
   photos: ListingPhoto[];
   created_at: string;
   updated_at: string;
@@ -86,8 +89,12 @@ export type DisclosureSubject = {
   role: "seeker" | "student" | "scout";
 };
 
+export type DisclosureGrantParty = "seeker" | "scout";
+
 export type DisclosureGrant = {
   id: string;
+  party: DisclosureGrantParty;
+  pair_id: string;
   seeker: string;
   seeker_email: string;
   assigned_scout: string;
@@ -169,6 +176,49 @@ export async function fetchPropertyTypes(): Promise<PropertyType[]> {
     throw new Error(formatApiError(body, "Could not load property types."));
   }
   return body as unknown as PropertyType[];
+}
+
+/** System and approved types plus this poster's own pending names. */
+export async function fetchPosterPropertyTypes(): Promise<PropertyType[]> {
+  const res = await fetch(apiUrl(`/api/v1/poster/property-types/`), {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not load property types."));
+  }
+  return body as unknown as PropertyType[];
+}
+
+export async function listPendingPropertyTypes(): Promise<PropertyType[]> {
+  const res = await fetch(apiUrl(`/api/v1/admin/property-types/pending/`), {
+    headers: authHeaders(),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not load pending property types."));
+  }
+  return body as unknown as PropertyType[];
+}
+
+export async function moderatePropertyType(
+  id: string,
+  action: "approve" | "reject",
+): Promise<PropertyType> {
+  const res = await fetch(
+    apiUrl(`/api/v1/admin/property-types/${id}/${action}/`),
+    { method: "POST", headers: authHeaders() },
+  );
+  const body = await parseJson(res);
+  if (!res.ok) {
+    throw new Error(formatApiError(body, "Could not update property type."));
+  }
+  return body as unknown as PropertyType;
+}
+
+export function propertyTypeLabel(t: PropertyType): string {
+  if (t.status === "pending") return `${t.name} (Pending review)`;
+  return t.is_system ? t.name : `${t.name} (custom)`;
 }
 
 export async function fetchMyListings(): Promise<Listing[]> {
@@ -355,7 +405,7 @@ export async function listDisclosureGrants(listingId: string): Promise<Disclosur
 export async function issueDisclosureGrant(
   listingId: string,
   input: { seeker_id: string; assigned_scout_id: string; scheduled_for: string },
-): Promise<DisclosureGrant> {
+): Promise<DisclosureGrant[]> {
   const res = await fetch(apiUrl(`/api/v1/admin/listings/${listingId}/disclosure-grants/`), {
     method: "POST",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
@@ -363,7 +413,7 @@ export async function issueDisclosureGrant(
   });
   const body = await parseJson(res);
   if (!res.ok) throw new Error(formatApiError(body, "Could not issue disclosure grant."));
-  return body as unknown as DisclosureGrant;
+  return body as unknown as DisclosureGrant[];
 }
 
 export async function revokeDisclosureGrant(

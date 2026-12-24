@@ -12,6 +12,7 @@ from apps.core.media import (
     CHAT_DOCUMENT_TYPES,
     IMAGE_TYPES,
     MediaValidationError,
+    sanitise_private_image,
     validate_upload,
 )
 from apps.core.reservations import (
@@ -86,7 +87,21 @@ def clamp_poll_limit(raw_limit) -> int:
     return limit
 
 
-def list_messages(thread: ChatThread, *, after_id=None, limit: int = CHAT_MAX_POLL_PAGE):
+def list_messages(
+    thread: ChatThread,
+    *,
+    brief: ScoutBrief | None = None,
+    caller=None,
+    after_id=None,
+    limit: int = CHAT_MAX_POLL_PAGE,
+):
+    """Return messages for the thread, filtered by caller role.
+
+    PR-9.60: when the caller is the currently assigned scout (not the client),
+    messages are capped to those created on or after brief.scout_assigned_at.
+    The client always sees the full history.  Pass ``brief`` explicitly so the
+    caller can supply the already-loaded ScoutBrief and avoid a second DB hit.
+    """
     page = min(max(int(limit), 1), CHAT_MAX_POLL_PAGE)
     qs = thread.messages.select_related(
         "sender",
@@ -95,6 +110,18 @@ def list_messages(thread: ChatThread, *, after_id=None, limit: int = CHAT_MAX_PO
         "quoted_stage_log",
         "quoted_stage_log__updated_by",
     )
+
+    # Apply scout history cap: if the caller is the assigned scout (not the
+    # client) and scout_assigned_at is set, hide pre-assignment messages.
+    if caller is not None and brief is not None:
+        if (
+            brief.assigned_scout_id is not None
+            and brief.assigned_scout_id == getattr(caller, "id", None)
+            and brief.assigned_scout_id != brief.client_id
+            and brief.scout_assigned_at is not None
+        ):
+            qs = qs.filter(created_at__gte=brief.scout_assigned_at)
+
     cursor = parse_poll_cursor(after_id)
     if cursor is not None:
         try:
@@ -265,6 +292,16 @@ def post_attachment_message(
     )
     # Do not persist the client-supplied original filename in message body.
     default_body = "image" if kind == ChatMessageKind.IMAGE else "attachment"
+    # Sanitise image attachments before computing the quota reservation so that
+    # the reservation reflects the bytes that will actually be stored (ADR-011
+    # amendment PR-9.62).  The sanitised output is bounded by the per-file limit;
+    # oversized output is refused here with MediaValidationError.
+    if kind == ChatMessageKind.IMAGE:
+        try:
+            upload = sanitise_private_image(upload)
+        except MediaValidationError as exc:
+            raise ValidationError(str(exc)) from exc
+    # Reserve the sanitised size for images; original size for documents.
     additional = int(getattr(upload, "size", 0) or 0)
     try:
         with chat_byte_reservation(

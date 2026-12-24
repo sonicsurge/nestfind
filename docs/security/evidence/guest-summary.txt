@@ -1,0 +1,13 @@
+workers: gunicorn --workers 2 (observed)
+redis: PONG
+boundary: Local listener, forwarding-boundary, and private-media checks passed.
+check-deploy: System check identified no issues (0 silenced).
+DEBUG_IS_FALSE=True
+SECRET_KEY_LEN_OK=True
+SECRET_KEY_NOT_DEFAULT=True
+ALLOWED_HOSTS_COUNT=1
+EMAIL_BACKEND=EmailBackend
+CACHE_IS_REDIS=True
+throttle: 33x400 then 7x429 through public BFF login path
+snapshot: clean-os-hardened-v2-ssh
+tunnel: link-only Quick Tunnel (hostname omitted)

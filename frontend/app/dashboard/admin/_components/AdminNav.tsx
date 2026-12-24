@@ -9,6 +9,7 @@ const LINKS: { href: string; label: string; exact?: boolean }[] = [
   { href: "/dashboard/admin/disclosures", label: "Disclosure access" },
   { href: "/dashboard/admin/reports", label: "Reports" },
   { href: "/dashboard/admin/verification", label: "Poster verification" },
+  { href: "/dashboard/admin/security", label: "Login lockouts" },
 ];
 
 export function AdminNav() {

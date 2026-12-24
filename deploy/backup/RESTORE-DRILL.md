@@ -4,6 +4,24 @@ This runbook is for the **authorized no-real-data staging** drill in PR-10.
 It does not authorize a production restore, real-user data, or copying a
 production secret to another host.
 
+## Streaming archive format (PR-9.51)
+
+Each backup archive contains only ciphertext objects; no plaintext file is
+written to disk at any point during backup creation:
+
+| Object | Contents |
+|---|---|
+| `database.dump.age` | `pg_dump --format=custom` piped through `age` |
+| `public-media.tar.age` | `tar` of `MEDIA_ROOT` piped through `age` |
+| `private-media.tar.age` | `tar` of `PRIVATE_MEDIA_ROOT` piped through `age` |
+| `tombstone-ledger.json.age` | JSON export encrypted on the data volume |
+| `checksums.sha256.age` | SHA-256 of the four `.age` files above, then encrypted |
+
+The `checksums.sha256` manifest lists hashes of the **ciphertext** objects, not
+plaintext payloads.  The restore script verifies ciphertext integrity before
+decrypting; a corrupted or tampered object is detected before any plaintext
+lands on disk.
+
 ## Ownership and retention
 
 - Assign a named backup owner and a different key-recovery approver before the
@@ -23,15 +41,20 @@ production secret to another host.
 ## Backup creation
 
 1. Create `/etc/nestfind/backup.env`, mode `0640`, owned by
-   `root:nestfind`. It must hold only the approved remote name, the public age
-   recipient, and the service-specific backup confirmation. Keep the decrypt
-   identity outside the VPS.
+   `root:nestfind`. It must hold: the approved remote name
+   (`BACKUP_DESTINATION`), the public age recipient (`BACKUP_AGE_RECIPIENT`),
+   the service-specific backup confirmation (`NESTFIND_BACKUP_CONFIRMED`), and
+   the encrypted-volume base path (`NESTFIND_ENCRYPTED_DATA_VOL`; default
+   `/var/nestfind/backups`, must be on the encrypted filesystem, never `/tmp`).
+   Keep the decrypt identity outside the VPS.
 2. Use the same service environment as Django plus
-   `NESTFIND_BACKUP_CONFIRMED=synthetic-staging`. Run
-   `deploy/backup/backup.sh.template` only as the `nestfind` service user.
-3. Record the archive name, upload result, encrypted-object checksum result,
-   and remote lifecycle policy. Never record database URLs, object credentials,
-   account identifiers, or raw tombstone content in the evidence.
+   `NESTFIND_BACKUP_CONFIRMED=synthetic-staging` (or the dated real-data value
+   per key-custody runbook in `docs/sdlc/10-Deployment-Operations.md` §7).
+   Run `deploy/backup/backup.sh.template` only as the `nestfind` service user,
+   or via the systemd timer `nestfind-backup.timer`.
+3. Record the archive name, upload result, ciphertext checksum, and remote
+   lifecycle policy. Never record database URLs, object credentials, account
+   identifiers, or raw tombstone content in the evidence.
 
 The backup template performs only new encrypted uploads. It does not delete
 remote objects or enforce retention; the off-host lifecycle policy is the
@@ -45,8 +68,11 @@ required retention control.
    project disposable-test naming guard; it must never resolve to production.
 2. Create an empty, mode-0700 restore staging directory. Set
    `NESTFIND_RESTORE_TARGET=isolated-synthetic`, `BACKUP_ARCHIVE`, and
-   `RESTORE_STAGE_DIR`, then run `restore-stage.sh.template`. It verifies age
-   authentication and checksums but performs no destructive action.
+   `RESTORE_STAGE_DIR`, then run `restore-stage.sh.template`. The script
+   downloads `checksums.sha256.age` first, decrypts it to verify ciphertext
+   hashes on all downloaded `.age` objects, then decrypts each payload.
+   It verifies age authentication and checksums but performs no destructive
+   action.
 3. With a second operator present, replace only the isolated target database
    from `database.dump` using the local PostgreSQL procedure. Extract media
    archives only into the isolated roots. Record the exact target hostname and

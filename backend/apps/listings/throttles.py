@@ -92,3 +92,20 @@ class ContactIPThrottle(_SecurityCacheThrottle):
         # SEC-04 owns trusted-proxy/X-Forwarded-For handling. Do not trust it here.
         ident = request.META.get("REMOTE_ADDR", "")
         return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
+class CustomPropertyTypeThrottle(_SecurityCacheThrottle):
+    """Per-account limit on writes that set a custom property type name."""
+
+    scope = "custom_property_type"
+
+    def get_cache_key(self, request, view):
+        if request.method not in ("POST", "PATCH", "PUT"):
+            return None
+        data = request.data
+        name = data.get("custom_property_type_name") if hasattr(data, "get") else None
+        if not isinstance(name, str) or not name.strip():
+            return None
+        if not request.user or not request.user.is_authenticated:
+            return None
+        return self.cache_format % {"scope": self.scope, "ident": request.user.pk}

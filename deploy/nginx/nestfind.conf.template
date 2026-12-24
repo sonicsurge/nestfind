@@ -66,22 +66,27 @@ server {
 
     # Django also emits these. Keeping edge headers explicit means failures in
     # an upstream process cannot weaken the browser-facing baseline.
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "DENY" always;
-    add_header Referrer-Policy "no-referrer" always;
-    add_header Cross-Origin-Opener-Policy "same-origin" always;
-    add_header Permissions-Policy "geolocation=(self), camera=(), microphone=()" always;
-    # The public-map allowlist is deliberately limited to OpenStreetMap's
-    # public tile/embed endpoints. Exact and private locations never use them.
-    add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; connect-src 'self' https://*.tile.openstreetmap.org; frame-src https://www.openstreetmap.org" always;
+    # Content-Security-Policy is NOT set here: Next.js middleware emits a
+    # per-request nonce-based CSP for all proxied routes.  A duplicate nginx
+    # CSP would force the browser to evaluate the intersection of both policies,
+    # invalidating the nonce and breaking hydration scripts.
+    # Install deploy/nginx/security-headers.conf.template as
+    # /etc/nginx/snippets/nestfind-security-headers.conf before enabling this
+    # server block.
+    include /etc/nginx/snippets/nestfind-security-headers.conf;
 
     location ^~ /static/ {
         alias /var/nestfind/static/;
         autoindex off;
         try_files $uri =404;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header Referrer-Policy "no-referrer" always;
+        # Explicitly re-include the shared headers: nginx drops inherited
+        # server-block add_header directives once a location block adds any
+        # of its own (PR-9.50 / FE-14).
+        include /etc/nginx/snippets/nestfind-security-headers.conf;
+        # Static assets (CSS/JS bundles, fonts, images) cannot load anything
+        # beyond their own origin; no nonce is needed here because these files
+        # are resources, not HTML documents.
+        add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; connect-src 'none'; font-src 'self'" always;
         expires 7d;
     }
 

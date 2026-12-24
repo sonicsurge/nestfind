@@ -9,8 +9,10 @@ from apps.listings.models import (
     ListingModerationAction,
     ListingModerationEvent,
     ListingStatus,
+    ModerationHoldSource,
 )
 from apps.listings.services import (
+    apply_moderation_hold,
     public_text_disclosure_findings,
     public_text_fingerprint,
     revoke_listing_media,
@@ -169,6 +171,12 @@ def revoke_application(
                     finding_fields=sorted({item["field"] for item in findings}),
                     content_fingerprint=public_text_fingerprint(listing),
                     override_reason=reason,
+                )
+                apply_moderation_hold(
+                    listing,
+                    reviewer=reviewer,
+                    source=ModerationHoldSource.VERIFICATION_REVOKED,
+                    reason=reason,
                 )
         elif not user.is_student_verified:
             from apps.listings.services import apply_student_eligibility_loss_for_poster

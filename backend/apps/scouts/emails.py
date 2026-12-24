@@ -71,16 +71,19 @@ def send_scout_assigned_email(brief: ScoutBrief) -> None:
 
 
 def send_stage_advanced_email(brief: ScoutBrief, *, notes: str = "") -> None:
-    lines = [
-        f"Your housing brief is now at stage: {brief.get_current_stage_display()}.",
-        "Open your Nestfind tracker for details.",
-        "Our promise: you will never be asked to pay before a verified, "
-        "accompanied viewing.",
-    ]
-    if notes.strip():
-        lines.append(f"Scout note: {notes.strip()}")
+    # PR-9.46: fixed email body only — scout notes are never included in outbound
+    # email to prevent free-text payment instructions reaching the client from the
+    # Nestfind mail domain.  The `notes` parameter is accepted for call-site
+    # compatibility but intentionally unused here.
+    _ = notes  # noqa: F841 — kept for signature compatibility; never emailed
     _send(
         f"Nestfind — brief update: {brief.get_current_stage_display()}",
-        lines,
+        [
+            f"Your housing brief has been updated to stage: "
+            f"{brief.get_current_stage_display()}.",
+            "Open your Nestfind dashboard to see the latest details.",
+            "Our promise: you will never be asked to pay before a verified, "
+            "accompanied viewing.",
+        ],
         [brief.client.email],
     )

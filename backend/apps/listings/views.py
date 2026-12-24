@@ -1,3 +1,4 @@
+from django.db.models import Count, Q
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
@@ -5,20 +6,24 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import Role, User
-from apps.core.media import safe_image_response
+from apps.core.media import ensure_disk_headroom, safe_image_response
 from apps.core.throttles import ListingCreateThrottle, ListingPhotoThrottle
 from apps.listings.models import (
+    PUBLIC_PROPERTY_TYPE_STATUSES,
     DisclosureAccessDecision,
     Listing,
     ListingDisclosureGrant,
     ListingPhoto,
     ListingStatus,
     PropertyType,
+    PropertyTypeStatus,
     Report,
     ReportStatus,
+    normalize_property_type_name,
 )
 from apps.listings.permissions import IsPoster, IsVerifiedPoster
 from apps.listings.serializers import (
+    AdminListingSerializer,
     DisclosureGrantCreateSerializer,
     DisclosureGrantRevokeSerializer,
     DisclosureGrantSerializer,
@@ -37,11 +42,14 @@ from apps.listings.serializers import (
     ReportSerializer,
 )
 from apps.listings.services import (
+    MODERATION_HOLD_MESSAGE,
+    ModerationHeldError,
     active_disclosure_grant,
     approve_listing,
     cancel_listing_edit,
     create_disclosure_grant,
     filter_public_listings,
+    moderate_property_type,
     paginate_queryset,
     record_contact_access,
     reject_listing,
@@ -53,6 +61,7 @@ from apps.listings.services import (
 from apps.listings.throttles import (
     ContactAccountThrottle,
     ContactIPThrottle,
+    CustomPropertyTypeThrottle,
     ReportAccountThrottle,
     ReportIPThrottle,
 )
@@ -84,8 +93,62 @@ class PropertyTypeListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        qs = PropertyType.objects.all().order_by("name")
+        qs = PropertyType.objects.filter(
+            status__in=PUBLIC_PROPERTY_TYPE_STATUSES
+        ).order_by("name")[: PropertyType.PUBLIC_LIST_CAP]
         return Response(PropertyTypeSerializer(qs, many=True).data)
+
+
+class PosterPropertyTypeListView(APIView):
+    """System and approved types plus the caller's own pending names only."""
+
+    permission_classes = [IsAuthenticated, IsPoster]
+
+    def get(self, request):
+        qs = PropertyType.objects.filter(
+            Q(status__in=PUBLIC_PROPERTY_TYPE_STATUSES)
+            | Q(status=PropertyTypeStatus.PENDING, created_by=request.user)
+        ).order_by("name")[: PropertyType.PUBLIC_LIST_CAP + PropertyType.MAX_PENDING_PER_ACCOUNT]
+        return Response(PropertyTypeSerializer(qs, many=True).data)
+
+
+class AdminPendingPropertyTypeListView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        qs = PropertyType.objects.filter(
+            status=PropertyTypeStatus.PENDING
+        ).order_by("created_at")[:200]
+        return Response(PropertyTypeSerializer(qs, many=True).data)
+
+
+class _AdminPropertyTypeModerateView(APIView):
+    permission_classes = [IsAdminUser]
+    approve = True
+
+    def post(self, request, type_id):
+        try:
+            property_type = PropertyType.objects.get(pk=type_id)
+        except PropertyType.DoesNotExist:
+            return Response(
+                {"detail": "Property type not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        try:
+            property_type = moderate_property_type(
+                property_type, approve=self.approve
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(PropertyTypeSerializer(property_type).data)
+
+
+class AdminPropertyTypeApproveView(_AdminPropertyTypeModerateView):
+    approve = True
+
+
+class AdminPropertyTypeRejectView(_AdminPropertyTypeModerateView):
+    approve = False
 
 
 class AdminPropertyTypeCreateView(APIView):
@@ -104,9 +167,17 @@ class AdminPropertyTypeCreateView(APIView):
                 {"detail": "Name is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        key = normalize_property_type_name(name)
+        if PropertyType.objects.filter(normalized_name=key).exists():
+            return Response(
+                {"detail": "A property type with this name already exists."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # Staff-created types are approved immediately; poster names are not.
         property_type = PropertyType.objects.create(
             name=name,
             is_system=False,
+            status=PropertyTypeStatus.APPROVED,
             created_by=request.user,
         )
         return Response(
@@ -255,7 +326,7 @@ class PublicListingReportView(APIView):
 class PosterListingListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsPoster]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
-    throttle_classes = [ListingCreateThrottle]
+    throttle_classes = [ListingCreateThrottle, CustomPropertyTypeThrottle]
 
     def get(self, request):
         qs = (
@@ -287,6 +358,7 @@ class PosterListingListCreateView(APIView):
 class PosterListingDetailView(APIView):
     permission_classes = [IsAuthenticated, IsPoster]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
+    throttle_classes = [CustomPropertyTypeThrottle]
 
     def _get_owned(self, request, listing_id) -> Listing | None:
         try:
@@ -337,6 +409,13 @@ class PosterListingPhotoView(APIView):
     throttle_classes = [ListingPhotoThrottle]
 
     def post(self, request, listing_id):
+        # PR-9.42 (ADR-011): photos unlock only after poster verification.
+        if not getattr(request.user, "is_verified_poster", False):
+            return Response(
+                {"detail": "Verify your account to add photos."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        ensure_disk_headroom()
         try:
             listing = Listing.objects.get(pk=listing_id, poster=request.user)
         except Listing.DoesNotExist:
@@ -430,6 +509,11 @@ class PosterListingCancelEditView(APIView):
             )
         try:
             listing = cancel_listing_edit(listing)
+        except ModerationHeldError:
+            return Response(
+                {"detail": MODERATION_HOLD_MESSAGE},
+                status=status.HTTP_409_CONFLICT,
+            )
         except ValueError as exc:
             return Response(
                 {"detail": str(exc)},
@@ -451,9 +535,15 @@ class AdminPendingListingListView(APIView):
             Listing.objects.filter(status=ListingStatus.PENDING_REVIEW)
             .select_related("property_type", "university", "poster")
             .prefetch_related("photos")
+            .annotate(
+                open_report_count=Count(
+                    "reports",
+                    filter=Q(reports__status=ReportStatus.OPEN),
+                )
+            )
         )
         return Response(
-            ListingSerializer(qs, many=True, context={"request": request}).data
+            AdminListingSerializer(qs, many=True, context={"request": request}).data
         )
 
 
@@ -518,14 +608,18 @@ class AdminListingDisclosureGrantView(APIView):
         serializer = DisclosureGrantCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            grant = create_disclosure_grant(
+            grants = create_disclosure_grant(
                 listing=listing,
                 issuer=request.user,
                 **serializer.validated_data,
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(DisclosureGrantSerializer(grant).data, status=status.HTTP_201_CREATED)
+        # PR-9.75: one seeker row and one scout row, seeker first.
+        return Response(
+            DisclosureGrantSerializer(grants, many=True).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class AdminDisclosureGrantRevokeView(APIView):

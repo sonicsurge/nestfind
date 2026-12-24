@@ -202,7 +202,6 @@ def test_admin_catalog_additions_are_public(api_client):
                 "power",
                 "garbage",
                 "parking_bay",
-                "security",
             ]
         },
     )

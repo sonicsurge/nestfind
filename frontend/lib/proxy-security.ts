@@ -1,3 +1,5 @@
+import { FORWARDED_RESPONSE_HEADER_NAMES } from "./forwarded-response-headers.mjs";
+
 export const MAX_PROXY_BODY_BYTES = 6 * 1024 * 1024;
 
 export class ProxyInputError extends Error {}
@@ -71,13 +73,7 @@ export async function limitedRequestBody(req: Request): Promise<ArrayBuffer | un
 
 export function forwardedResponseHeaders(upstream: Response): Headers {
   const headers = new Headers();
-  for (const name of [
-    "content-type",
-    "content-length",
-    "cache-control",
-    "etag",
-    "content-disposition",
-  ]) {
+  for (const name of FORWARDED_RESPONSE_HEADER_NAMES) {
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);
   }

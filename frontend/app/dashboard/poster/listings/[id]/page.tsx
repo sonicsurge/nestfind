@@ -11,7 +11,8 @@ import { RequireAuth } from "@/lib/require-auth";
 import {
   cancelListingEdit,
   fetchMyListing,
-  fetchPropertyTypes,
+  fetchPosterPropertyTypes,
+  propertyTypeLabel,
   fetchUniversities,
   statusLabel,
   submitListing,
@@ -77,7 +78,7 @@ function ListingDetailBody() {
     void (async () => {
       try {
         const [t, u] = await Promise.all([
-          fetchPropertyTypes(),
+          fetchPosterPropertyTypes(),
           fetchUniversities(),
         ]);
         setTypes(t);
@@ -278,7 +279,10 @@ function ListingDetailBody() {
         <div className="mt-6 space-y-2 font-[family-name:var(--font-sans)]">
           {listing ? (
             <p className="text-sm text-[var(--muted)]">
-              Status: {statusLabel(listing.status)}
+              Status:{" "}
+              {listing.moderation_hold
+                ? "Under moderation review"
+                : statusLabel(listing.status)}
               {listing.rejection_reason
                 ? ` — ${listing.rejection_reason}`
                 : null}
@@ -319,6 +323,12 @@ function ListingDetailBody() {
               Manage listing
             </h2>
 
+            {editable && listing.moderation_hold ? (
+              <p className="mt-6 max-w-3xl text-sm text-[var(--foreground)]">
+                Under moderation review. Submit your edits for staff review; the
+                listing returns to browse only after a moderator approves it.
+              </p>
+            ) : null}
             {editable ? (
               <form
                 onSubmit={(e) => void onSave(e)}
@@ -350,7 +360,7 @@ function ListingDetailBody() {
                   >
                     {types.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.name}
+                        {propertyTypeLabel(t)}
                       </option>
                     ))}
                   </select>
@@ -468,8 +478,18 @@ function ListingDetailBody() {
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
+                    disabled={!user?.is_verified_poster}
                     onChange={(e) => void onPhoto(e.target.files?.[0] ?? null)}
                   />
+                  {!user?.is_verified_poster ? (
+                    <span
+                      className="text-xs text-[var(--muted)]"
+                      data-testid="photos-locked"
+                    >
+                      Photos unlock after your account is verified. You can
+                      draft the listing text now.
+                    </span>
+                  ) : null}
                 </label>
                 <div className="mt-2 flex flex-wrap gap-3">
                   <button
@@ -574,6 +594,24 @@ function ListingDetailBody() {
                       removes this listing from general and student browse; you can
                       restore it later without another admin review.
                     </p>
+                  </div>
+                ) : listing.moderation_hold ? (
+                  <div className="mt-6 space-y-3">
+                    <p className="text-[var(--foreground)]">
+                      Under moderation review. This listing is not in public
+                      browse and cannot be published or restored until staff
+                      complete their review.
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => void onEditListing()}
+                        className="rounded border border-[var(--accent)] px-4 py-2 text-[var(--accent)] disabled:opacity-60"
+                      >
+                        Edit listing
+                      </button>
+                    </div>
                   </div>
                 ) : listing.status === "archived" ? (
                   <div className="mt-6 space-y-3">

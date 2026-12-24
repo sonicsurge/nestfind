@@ -73,9 +73,12 @@ class ScoutBrief(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     client = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="scout_briefs",
     )
+    # ADR-017: set when the client erased their account; the brief stays as the
+    # finance/viewing evidence anchor with client-authored text redacted.
+    client_tombstone_digest = models.CharField(max_length=64, blank=True, default="")
     assigned_scout = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -83,6 +86,9 @@ class ScoutBrief(models.Model):
         blank=True,
         related_name="assigned_briefs",
     )
+    # PR-9.60: timestamp set when assigned_scout is set; cleared on unassign.
+    # list_messages caps the scout's view to messages on or after this date.
+    scout_assigned_at = models.DateTimeField(null=True, blank=True)
     budget_min_ksh = models.PositiveIntegerField()
     budget_max_ksh = models.PositiveIntegerField()
     preferred_areas = models.TextField()
@@ -147,10 +153,13 @@ class ScoutStageLog(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     brief = models.ForeignKey(
         ScoutBrief,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="stage_logs",
     )
     stage = models.CharField(max_length=20, choices=ScoutStage.choices)
+    # PR-9.46: explicit 2,000-character bound enforced at the serializer layer
+    # (ADR-010 / PR-9.33) and mirrored as a database CHECK constraint added in
+    # migration 0010_pr946_scout_stage_notes_bounds via RunSQL.
     notes = models.TextField(blank=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -170,7 +179,7 @@ class ScoutStageLog(models.Model):
 class ViewingRecord(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     brief = models.ForeignKey(
-        ScoutBrief, on_delete=models.CASCADE, related_name="viewings"
+        ScoutBrief, on_delete=models.PROTECT, related_name="viewings"
     )
     listing = models.ForeignKey(
         "listings.Listing", on_delete=models.PROTECT, null=True, blank=True
@@ -242,7 +251,7 @@ class ViewingRecord(models.Model):
 class ScoutAuditEvent(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     brief = models.ForeignKey(
-        ScoutBrief, on_delete=models.CASCADE, related_name="audit_events"
+        ScoutBrief, on_delete=models.PROTECT, related_name="audit_events"
     )
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,

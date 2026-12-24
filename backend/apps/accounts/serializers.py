@@ -7,7 +7,9 @@ from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import serializers
 
+from .login_grants import issue_grant, send_login_link_email
 from .models import SIGNUP_ROLES, PosterType, Role, User
+from .throttles import reset_login_counter
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -126,6 +128,13 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
             user.auth_version = F("auth_version") + 1
             user.save(update_fields=["password", "auth_version"])
             user.refresh_from_db(fields=["auth_version"])
+        # PR-9.61 / NF-SEC-065 (ADR-018 option 1): a successful reset is the
+        # owner's recovery path, so it lifts the per-account login back-off.
+        reset_login_counter(user.email)
+        # PR-9.68 (ADR-018 amendment, B-1 + B-3): single-use owner grants so the
+        # owner can log in even if an attacker keeps re-arming the back-off.
+        self.login_grace = issue_grant(user, "grace")
+        send_login_link_email(user, issue_grant(user, "link"))
         return user
 
 

@@ -1,0 +1,23 @@
+HTTP/2 200 
+date: Sat, 21 Nov 2026 13:06:21 GMT
+content-type: text/html; charset=utf-8
+cf-ray: a5dfe940db8b9c05-DUR
+cf-cache-status: DYNAMIC
+cache-control: s-maxage=31536000
+server: cloudflare
+strict-transport-security: max-age=31536000; includeSubDomains; preload
+vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding
+x-robots-tag: none
+x-robots-tag: none
+content-security-policy: default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://[REDACTED] connect-src 'self' https://[REDACTED] frame-src https://[REDACTED]
+cross-origin-opener-policy: same-origin
+permissions-policy: geolocation=(self), camera=(), microphone=()
+referrer-policy: no-referrer
+x-content-type-options: nosniff
+x-frame-options: DENY
+x-nextjs-cache: HIT
+x-nextjs-prerender: 1
+x-nextjs-prerender: 1
+x-nextjs-stale-time: 300
+x-powered-by: Next.js
+

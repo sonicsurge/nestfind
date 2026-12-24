@@ -85,11 +85,19 @@ runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/
 runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py migrate --noinput
 if [[ "${NESTFIND_QEMU_DEMO_SEED:-}" == "1" ]]; then
   echo "Seeding approved synthetic QEMU staging demo data; the testing flag is scoped to this command." >&2
+  # --credentials-out receives a 0600 file written by seed_demo itself.
+  # The host reads it via scp after the guest finishes; it is never printed to
+  # stdout or logged. mode 0600 is set by seed_demo; chown reinforces it.
   runuser --user=nestfind -- env NESTFIND_TESTING=1 \
-    /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py seed_demo
+    /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py seed_demo \
+    --credentials-out /var/nestfind/demo-credentials
+  chown nestfind:nestfind /var/nestfind/demo-credentials
+  chmod 0600 /var/nestfind/demo-credentials
 fi
 runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py collectstatic --noinput
 systemctl restart nestfind-backend nestfind-frontend
+# Scheduled jobs (PR-9.43): enable after migrations so the first run sees the schema.
+systemctl enable --now nestfind-lifecycle.timer nestfind-reservations.timer
 for service in nestfind-backend nestfind-frontend; do
   for _ in $(seq 1 30); do
     systemctl is-active --quiet "$service" && break
@@ -101,4 +109,15 @@ for service in nestfind-backend nestfind-frontend; do
     exit 1
   fi
 done
+# BFF upstream health probe (ADR-010 / PR-9.48 / FE-12): verify that Django
+# accepts requests from the BFF using the public hostname via the /etc/hosts
+# loopback mapping.  A 400 here means the mapping above did not take effect.
+bff_status="$(curl -s -o /dev/null -w "%{http_code}" \
+  -H "Host: ${hostname}" http://127.0.0.1:8000/api/v1/health/)"
+if [[ "${bff_status}" != "200" ]]; then
+  echo "BFF health probe failed: http://127.0.0.1:8000/api/v1/health/ returned ${bff_status}" >&2
+  echo "Ensure /etc/hosts maps ${hostname} to 127.0.0.1 and API_ORIGIN matches." >&2
+  exit 1
+fi
+echo "BFF health probe: 200 OK (${hostname} -> 127.0.0.1:8000)"
 echo "Configured ${hostname}. QEMU demo data is not persisted as a service setting."

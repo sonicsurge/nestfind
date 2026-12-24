@@ -1,4 +1,7 @@
 import os
+import secrets
+import stat
+import tempfile
 from io import BytesIO
 
 from django.conf import settings
@@ -206,14 +209,48 @@ def _badge_for(index: int, *, student: bool) -> str:
     return VerificationBadge.NONE
 
 
+def _generate_fixture_password() -> str:
+    """Return a 32-character URL-safe random password suitable for demo fixtures."""
+    return secrets.token_urlsafe(24)
+
+
 class Command(BaseCommand):
     help = "Seed Nairobi/Kiambu universities, property types, and published demo listings."
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--credentials-out",
+            dest="credentials_out",
+            default=None,
+            help=(
+                "Path to write the generated demo credentials. "
+                "The file is created with mode 0600. "
+                "Defaults to a temporary file when not set."
+            ),
+        )
 
     def handle(self, *args, **options):
         if not settings.DEBUG and not os.getenv("NESTFIND_TESTING") == "1":
             raise CommandError(
                 "seed_demo is restricted to an explicitly isolated development or test environment."
             )
+
+        # When production_settings is active, NESTFIND_TESTING=1 alone is not
+        # sufficient. The QEMU bootstrap must also create a root-owned rehearsal
+        # marker file. This prevents seed_demo from running on a VPS by setting
+        # a single environment variable.
+        if os.getenv("DJANGO_SETTINGS_MODULE") == "config.production_settings":
+            marker_path = os.getenv(
+                "NESTFIND_REHEARSAL_MARKER", "/etc/nestfind/rehearsal.marker"
+            )
+            if not os.path.isfile(marker_path):
+                raise CommandError(
+                    "seed_demo refuses to run under production_settings without "
+                    "the QEMU rehearsal marker at "
+                    f"{marker_path}. "
+                    "The rehearsal marker is created only by deploy/qemu/vm-bootstrap.sh. "
+                    "Set NESTFIND_REHEARSAL_MARKER to override the path in tests."
+                )
 
         if any(
             User.objects.filter(email__iexact=email).exists()
@@ -247,6 +284,16 @@ class Command(BaseCommand):
             )
             unis.append((uni, row))
 
+        # Generate a unique random password for every fixture in this run.
+        # These passwords are never stored in source or printed to stdout/logs.
+        poster_pw = _generate_fixture_password()
+        scout_pw = _generate_fixture_password()
+        seeker_pw = _generate_fixture_password()
+        admin_pw = _generate_fixture_password()
+        student_pw = _generate_fixture_password()
+        pending_pw = _generate_fixture_password()
+        letter_pw = _generate_fixture_password()
+
         poster, created = User.objects.get_or_create(
             email="demo.poster@nestfind.local",
             defaults={
@@ -259,7 +306,7 @@ class Command(BaseCommand):
             },
         )
         if created:
-            poster.set_password("DemoPoster123!")
+            poster.set_password(poster_pw)
             poster.save()
         else:
             poster.is_verified_poster = True
@@ -274,7 +321,7 @@ class Command(BaseCommand):
             defaults={"role": Role.SCOUT, "is_staff": False},
         )
         if scout_created:
-            scout.set_password("DemoScout123!")
+            scout.set_password(scout_pw)
             scout.save()
         else:
             scout.role = Role.SCOUT
@@ -285,7 +332,7 @@ class Command(BaseCommand):
             defaults={"role": Role.SEEKER, "is_staff": False},
         )
         if seeker_created:
-            seeker.set_password("DemoSeeker123!")
+            seeker.set_password(seeker_pw)
             seeker.save()
         else:
             seeker.role = Role.SEEKER
@@ -293,7 +340,7 @@ class Command(BaseCommand):
 
         admin_user = User.objects.create_superuser(
             email="demo.admin@nestfind.local",
-            password="DemoAdmin123!",
+            password=admin_pw,
         )
 
         student, student_created = User.objects.get_or_create(
@@ -305,7 +352,7 @@ class Command(BaseCommand):
             },
         )
         if student_created:
-            student.set_password("DemoStudent123!")
+            student.set_password(student_pw)
             student.save()
         else:
             student.role = Role.STUDENT
@@ -318,12 +365,12 @@ class Command(BaseCommand):
         pending_posters = (
             (
                 "demo.poster.pending@nestfind.local",
-                "DemoPending123!",
+                pending_pw,
                 False,
             ),
             (
                 "demo.poster.letter@nestfind.local",
-                "DemoLetter123!",
+                letter_pw,
                 True,
             ),
         )
@@ -765,6 +812,36 @@ class Command(BaseCommand):
             status=VerificationStatus.PENDING,
         ).count()
 
+        # Write credentials to a 0600 file — never to stdout or logs.
+        creds_path = options.get("credentials_out")
+        if creds_path:
+            creds_file = creds_path
+            fd = os.open(creds_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        else:
+            fd, creds_file = tempfile.mkstemp(prefix="nestfind-demo-creds-")
+            os.chmod(creds_file, stat.S_IRUSR | stat.S_IWUSR)
+
+        try:
+            creds_content = (
+                f"NESTFIND_DEMO_ADMIN_EMAIL={admin_user.email}\n"
+                f"NESTFIND_DEMO_ADMIN_PASSWORD={admin_pw}\n"
+                f"NESTFIND_DEMO_POSTER_EMAIL={poster.email}\n"
+                f"NESTFIND_DEMO_POSTER_PASSWORD={poster_pw}\n"
+                f"NESTFIND_DEMO_SCOUT_EMAIL={scout.email}\n"
+                f"NESTFIND_DEMO_SCOUT_PASSWORD={scout_pw}\n"
+                f"NESTFIND_DEMO_SEEKER_EMAIL={seeker.email}\n"
+                f"NESTFIND_DEMO_SEEKER_PASSWORD={seeker_pw}\n"
+                f"NESTFIND_DEMO_STUDENT_EMAIL={student.email}\n"
+                f"NESTFIND_DEMO_STUDENT_PASSWORD={student_pw}\n"
+                f"NESTFIND_DEMO_PENDING_EMAIL=demo.poster.pending@nestfind.local\n"
+                f"NESTFIND_DEMO_PENDING_PASSWORD={pending_pw}\n"
+                f"NESTFIND_DEMO_LETTER_EMAIL=demo.poster.letter@nestfind.local\n"
+                f"NESTFIND_DEMO_LETTER_PASSWORD={letter_pw}\n"
+            )
+            os.write(fd, creds_content.encode())
+        finally:
+            os.close(fd)
+
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seed complete: {len(unis)} universities, "
@@ -772,13 +849,7 @@ class Command(BaseCommand):
                 f"{created_count} new / {updated_count} updated listings "
                 f"(published student={student_n}, general={general_n}, "
                 f"pending={pending_n}, pending batch new={pending_created_n}, "
-                f"verification pending={pending_verifications}); "
-                f"demo poster: {poster.email} / DemoPoster123!; "
-                f"scout: {scout.email} / DemoScout123!; "
-                f"seeker: {seeker.email} / DemoSeeker123!; "
-                f"student: {student.email} / DemoStudent123!; "
-                f"admin: {admin_user.email} / DemoAdmin123!; "
-                f"pending posters: demo.poster.pending@nestfind.local / DemoPending123!, "
-                f"demo.poster.letter@nestfind.local / DemoLetter123!)."
+                f"verification pending={pending_verifications}). "
+                f"Credentials written to: {creds_file}"
             )
         )

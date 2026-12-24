@@ -32,14 +32,21 @@ Inspect its process and Docker state, including the log directory, with:
 ./scripts/local.sh status
 ```
 
+The first start creates the demo accounts with random passwords and saves them to
+a private file. They stay valid until the local database is erased. To read them:
+
+```bash
+cat "${XDG_CONFIG_HOME:-$HOME/.config}/nestfind/local-demo-credentials"
+```
+
 Demo accounts from seed:
-- Poster: `demo.poster@nestfind.local` / `DemoPoster123!` (verified)
-- Poster (pending ID): `demo.poster.pending@nestfind.local` / `DemoPending123!`
-- Poster (pending + letter): `demo.poster.letter@nestfind.local` / `DemoLetter123!`
-- Scout: `demo.scout@nestfind.local` / `DemoScout123!`
-- Seeker: `demo.seeker@nestfind.local` / `DemoSeeker123!` (sample brief in scouting)
-- Student: `demo.student@nestfind.local` / `DemoStudent123!` (unassigned brief)
-- Admin: `demo.admin@nestfind.local` / `DemoAdmin123!` (Django superuser / staff; Next.js `/dashboard/admin` incl. **Poster verification**, Django Admin at `/admin/` as backup; ~30 pending listings)
+- Poster: `demo.poster@nestfind.local` (verified)
+- Poster (pending ID): `demo.poster.pending@nestfind.local`
+- Poster (pending + letter): `demo.poster.letter@nestfind.local`
+- Scout: `demo.scout@nestfind.local`
+- Seeker: `demo.seeker@nestfind.local` (sample brief in scouting)
+- Student: `demo.student@nestfind.local` (unassigned brief)
+- Admin: `demo.admin@nestfind.local` (Django superuser / staff; Next.js `/dashboard/admin` incl. **Poster verification**, Django Admin at `/admin/` as backup; ~30 pending listings)
 
 The public seed includes **[Seed] Six-photo 2BR house in Kilimani**, a synthetic
 six-image gallery fixture for testing listing-detail image layouts.
@@ -50,7 +57,7 @@ six-image gallery fixture for testing listing-detail image layouts.
 - Browse (general): [http://localhost:3000/browse/general](http://localhost:3000/browse/general)
 - Register: [http://localhost:3000/register](http://localhost:3000/register)
 - Login: [http://localhost:3000/login](http://localhost:3000/login)
-- Django Admin: [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/) — `demo.admin@nestfind.local` / `DemoAdmin123!`
+- Django Admin: [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/) — `demo.admin@nestfind.local`
 
 The browser talks to the Next.js app only. App Router handlers under `/api` and `/media` proxy to Django (`NEXT_PUBLIC_API_URL`, default `http://127.0.0.1:8000`). The launcher keeps Django running while you use browse.
 

@@ -2,6 +2,7 @@ from django.contrib import admin, messages
 from django.utils import timezone
 
 from .models import (
+    AccountErasureRequest,
     BlobDeletionEvent,
     BlobDeletionTask,
     ErasureTombstone,
@@ -90,4 +91,16 @@ class ReadOnlyLifecycleAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(AccountErasureRequest)
+class AccountErasureRequestAdmin(admin.ModelAdmin):
+    """Staff queue: outcome "blocked" rows are erasures that returned 409."""
+
+    list_display = ("user", "outcome", "requested_at", "completed_at")
+    list_filter = ("outcome",)
+    readonly_fields = ("user", "outcome", "requested_at", "completed_at")
+
+    def has_add_permission(self, request):
         return False

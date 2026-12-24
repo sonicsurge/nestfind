@@ -1,0 +1,23 @@
+[Unit]
+Description=Nestfind byte-reservation reconcile job
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nestfind
+Group=nestfind
+UMask=0077
+WorkingDirectory=/var/nestfind/backend
+EnvironmentFile=/etc/nestfind/backend.env
+# flock -n skips (exit 75, treated as success) when a previous run is still going.
+# stdout stays at info priority; stderr (Django warnings such as dead-letter
+# alerts, and tracebacks) is forwarded to the journal at error priority.
+ExecStart=/usr/bin/flock -n -E 75 /var/nestfind/logs/reservations.lock /usr/bin/bash -c 'exec /var/nestfind/venv/bin/python manage.py reconcile_byte_reservations 2> >(/usr/bin/systemd-cat -t nestfind-reservations -p err)'
+SuccessExitStatus=75
+TimeoutStartSec=600
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/nestfind/media/public /var/nestfind/media/private /var/nestfind/static /var/nestfind/logs

@@ -120,6 +120,11 @@ function AdminReportsBody() {
               >
                 <p>
                   <strong>{report.listing_title ?? report.listing_id}</strong>
+                  {report.subject_erased ? (
+                    <span className="ml-2 rounded border border-[var(--muted)]/40 px-2 py-0.5 text-xs text-[var(--muted)]">
+                      Subject erased
+                    </span>
+                  ) : null}
                 </p>
                 <p className="mt-1 text-[var(--muted)]">
                   {reasonLabel(report.reason)} · reported by{" "}
