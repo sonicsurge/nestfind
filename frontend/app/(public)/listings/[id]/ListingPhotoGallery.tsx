@@ -10,6 +10,19 @@ type Props = {
   title: string;
 };
 
+const PHOTO_TILE =
+  "relative overflow-hidden bg-[color-mix(in_srgb,var(--accent)_10%,white)]";
+// Taken out of the layout, so a tall photo cannot stretch its row.
+const PHOTO_FILL = "absolute inset-0 h-full w-full object-cover";
+
+/** The side photos always fill the 2x2 area to the right of the main photo. */
+function sideTileSpan(count: number, index: number): string {
+  if (count === 1) return "sm:col-span-2 sm:row-span-2";
+  if (count === 2) return "sm:col-span-2";
+  if (count === 3 && index === 2) return "sm:col-span-2";
+  return "";
+}
+
 export function ListingPhotoGallery({ photos, title }: Props) {
   const [showAll, setShowAll] = useState(false);
   const sorted = [...photos].sort((a, b) => a.sort_order - b.sort_order);
@@ -41,41 +54,30 @@ export function ListingPhotoGallery({ photos, title }: Props) {
     <>
       <div className="relative overflow-hidden rounded-2xl">
         <div
-          className={[
-            "grid gap-2",
+          className={
             side.length > 0
-              ? "grid-cols-1 sm:grid-cols-2 sm:grid-rows-2 sm:aspect-[2/1]"
-              : "grid-cols-1",
-          ].join(" ")}
+              ? "grid gap-2 sm:aspect-[2/1] sm:grid-cols-4 sm:grid-rows-2"
+              : "grid"
+          }
         >
           <div
             className={[
-              "relative min-h-[14rem] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_10%,white)]",
-              side.length > 0 ? "sm:row-span-2 sm:min-h-0" : "aspect-[16/9]",
+              PHOTO_TILE,
+              side.length > 0
+                ? "aspect-[3/2] sm:col-span-2 sm:row-span-2 sm:aspect-auto"
+                : "aspect-[3/2] sm:aspect-[16/9]",
             ].join(" ")}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={hero.url}
-              alt={title}
-              className="h-full w-full object-cover"
-            />
+            <img src={hero.url} alt={title} className={PHOTO_FILL} />
           </div>
           {side.map((photo, index) => (
             <div
               key={photo.id}
-              className={[
-                "relative hidden overflow-hidden bg-[color-mix(in_srgb,var(--accent)_10%,white)] sm:block",
-                side.length === 1 ? "sm:row-span-2" : "",
-                side.length === 3 && index === 2 ? "sm:col-start-2" : "",
-              ].join(" ")}
+              className={`${PHOTO_TILE} hidden sm:block ${sideTileSpan(side.length, index)}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={photo.url}
-                alt=""
-                className="h-full w-full object-cover"
-              />
+              <img src={photo.url} alt="" className={PHOTO_FILL} />
             </div>
           ))}
         </div>
