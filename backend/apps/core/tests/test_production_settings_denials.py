@@ -48,6 +48,21 @@ def _import_production(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_production_tests_kept_database_connections_before_use():
+    check = (
+        "from config.production_settings import DATABASES;"
+        "assert DATABASES['default']['CONN_HEALTH_CHECKS']"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", check],
+        env=_base_env(),
+        cwd=str(BACKEND_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_production_rejects_debug_true():
     env = _base_env()
     env["DEBUG"] = "true"
