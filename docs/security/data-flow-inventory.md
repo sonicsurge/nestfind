@@ -1,22 +1,46 @@
-# Nestfind data-flow inventory
+# Data-flow inventory
 
-Owner: Nestfind privacy support owner. Review this inventory whenever a sensitive field, storage backend, or third-party provider changes.
+What personal data the app stores, who can see it, and how long it stays. Update this
+page whenever a sensitive field, a storage location or an outside service changes.
 
-- Accounts and session cookies: PostgreSQL plus host-only BFF cookies; browser session/local storage holds only the short-lived client state required by the BFF. Password resets use one-time Django tokens; reset query credentials and guardian capability paths are no-store/no-referrer and redacted from configured request/error logs.
-- Verification documents, chat attachments, and listing working media: private storage; verification reviewers and authorised staff only; lifecycle expiry/erasure controls apply. Verification media is retained for 90 days after final decision; deleted chat/listing media for 30 days.
-- Published listing derivatives: normalized metadata-free images only, served while publication is active.
-- Briefs, private chat, and guardian shares: guardian capability hash/prefix, expiry, and a narrow guardian-safe projection; never raw capability storage, contact, payment, chat, or internal notes. Private chat locations stay inside Nestfind and are rendered as text.
-- Locations: public coarsened pins only may use OpenStreetMap tiles/embed and the browser sends no referrer. Exact pins require an active viewing grant and never render an external map. Nestfind does not use Nominatim for private chat or exact-location flows.
-- Operational events: moderation, access, lifecycle, and financial events retain only fields required for operation. Audit events retain for two years; backups expire within 30 days. Password-confirmed authenticated erasure uses `/api/v1/auth/erasure/`, anonymised tombstones, and expiry-dated legal holds. Under ADR-017 (PR-9.40), erasure keeps reports, enforcement and moderation events, viewing records and scout audit events for two years after the erasure date, pseudonymised by the tombstone digest (the erased user's own free text, contact fields and media are removed; PR-9.72: scout stage-log notes, audit reasons and viewing evidence notes written by or naming the erased user are replaced with a fixed redaction label); `run_data_lifecycle` purges them when the period ends. PR-9.74 (NF-SEC-078, ADR-017 option b): reasons staff wrote on finance, override, assignment and lease audit events, `ViewingRecord.staff_override_reason`, enforcement and moderation reasons are organisational records kept for the same two years even when the staff account is erased.
+| Data | Where it is stored | Who can see it | How long |
+|---|---|---|---|
+| Email, phone, role | PostgreSQL | The person and staff. An assigned scout and their client see each other's email | Until the account is deleted |
+| Sessions | `HttpOnly` cookies in the browser; page scripts cannot read them | Next.js server only | 7 days, or until sign-out |
+| Identity documents | Private files | Staff who review them; every opening is recorded | 90 days after the decision |
+| Listing photos | Private originals without hidden data; a public copy while published | Everyone, while published | Files are deleted as soon as the photo is removed |
+| Contact details of a listing | PostgreSQL | Landlord, staff, and people with a personal grant; every attempt is recorded | A grant lasts 7 days |
+| Exact position of a home | PostgreSQL | The same people. Everyone else sees a point moved to a grid of about 400 m | With the listing |
+| Briefs and stage notes | PostgreSQL | Client, assigned scout, staff | With the account |
+| Chat and attachments | PostgreSQL and private files | Client and assigned scout | With the search or the account |
+| Guardian links | Only a digest of the link | Anyone with the link, as fixed progress messages | 30 days, or until revoked |
+| Reports, decisions, viewings, audit records | PostgreSQL | Staff | 2 years after the account is deleted, with the person replaced by an anonymous reference |
+| Backups | Encrypted archives | Whoever holds the decryption key | 30 days |
 
-The public privacy notice is engineering documentation, not legal certification. Production requires accountable `PRIVACY_SUPPORT_EMAIL` and `NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL`; development explicitly uses `privacy@nestfind.local` when the backend address is omitted. Doc placeholders such as `privacy@example.com` or `*.local` fail closed under `config.production_settings` (PR-9.25 / NF-SEC-046).
+## What leaves the server
 
-## Privacy-support mailbox smoke test (PR-9.25)
+- **OpenStreetMap** gets map requests for approximate areas only, without the page
+  address. Exact positions are never sent, and chat locations appear as text.
+- **The email service** delivers resets, sign-in links and progress messages. They
+  never contain scout notes.
 
-Operators must prove the configured privacy mailbox before admitting a staging host:
+## Deleting an account
 
-1. Set matching `PRIVACY_SUPPORT_EMAIL` (Django) and `NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL` (Next) to the same monitored inbox — not `example.com` / `.local` placeholders.
-2. Open `/privacy` on the public origin and confirm the mailto link shows that address.
-3. Send a short test message to the address (from an external account if possible).
-4. Confirm delivery: production/staging IMAP or ticket queue; QEMU rehearsal uses Mailpit on the guest (`http://127.0.0.1:8025` inside the VM) and must show the message there.
-5. Record pass/fail in the deployment evidence pack; do not commit the mailbox credentials or message bodies.
+A person confirms with their password. The app removes their contact details,
+documents, photos and own texts, and keeps safety evidence under an anonymous
+reference ([ADR-017](../adr/017-erasure-and-evidence.md)). Reasons that staff wrote for
+official actions stay for the same two years, even if that staff member deletes their
+account. If a legal hold is active, the request is refused with a fixed message, and
+staff are told.
+
+## The privacy mailbox
+
+Production refuses to start with a missing or placeholder privacy address. Before a
+new server goes live:
+
+1. Set `PRIVACY_SUPPORT_EMAIL` (Django) and `NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL`
+   (Next.js) to the same mailbox, and make sure someone reads it.
+2. Open `/privacy` and check the address shown there.
+3. Send a test message from another account and confirm that it arrives.
+
+This page describes the software. It is not legal advice.

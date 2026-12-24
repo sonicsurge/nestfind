@@ -49,7 +49,7 @@ lands on disk.
    Keep the decrypt identity outside the VPS.
 2. Use the same service environment as Django plus
    `NESTFIND_BACKUP_CONFIRMED=synthetic-staging` (or the dated real-data value
-   per key-custody runbook in `docs/sdlc/10-Deployment-Operations.md` §7).
+   as described in [who holds the keys](../../docs/deployment.md#who-holds-the-keys)).
    Run `deploy/backup/backup.sh.template` only as the `nestfind` service user,
    or via the systemd timer `nestfind-backup.timer`.
 3. Record the archive name, upload result, ciphertext checksum, and remote
