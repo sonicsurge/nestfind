@@ -274,5 +274,8 @@ grep -Eq 'chmod (0?600)' deploy/qemu/configure-rehearsal-env.sh
 # 6. staging.sh must retrieve the credentials file and chmod 0600 on the host.
 grep -Fq 'demo-credentials' deploy/qemu/staging.sh
 grep -Eq 'chmod (0?600)' deploy/qemu/staging.sh
+# The temporary address is private too, and it goes away when the guest stops.
+grep -Fq '(umask 077; printf' deploy/qemu/staging.sh
+[[ "$(grep -Fc 'rm -f -- "$url_file"' deploy/qemu/staging.sh)" == 2 ]]
 
 printf '%s\n' 'QEMU safety helpers passed.'

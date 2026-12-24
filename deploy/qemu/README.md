@@ -47,6 +47,18 @@ off the guest, revoking the temporary tunnel.
 ./deploy/qemu/staging.sh start
 ```
 
+### Take the screenshots
+
+With the guest running, this command signs in as every demo role, captures every
+page, and writes [the gallery](../../docs/screenshots.md):
+
+```bash
+cd e2e && npm ci && npx playwright install chromium && npm run screenshots -- --vm
+```
+
+It reads the address and the demo logins that `start` saved in
+`~/.config/nestfind/`. Stop the guest afterwards.
+
 The remaining sections document one-time construction and the manual recovery
 path. Use them only when diagnosing the automated launcher or rebuilding its
 baseline.

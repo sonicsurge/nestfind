@@ -12,6 +12,7 @@ readonly host_user="$(id -un)"
 readonly host_home="$(getent passwd "$host_user" | cut -d: -f6)"
 readonly operator_file="${NESTFIND_QEMU_OPERATOR_FILE:-${host_home}/.config/nestfind/qemu-operator.env}"
 readonly askpass="${repo_root}/deploy/qemu/operator-askpass.sh"
+readonly url_file="${host_home}/.config/nestfind/staging-url"
 readonly ssh_key="${NESTFIND_QEMU_SSH_KEY:-${host_home}/.ssh/nestfind-qemu-staging}"
 
 archive=""
@@ -191,6 +192,7 @@ require_tunnel_mode() {
 
 stop_vm() {
   local state
+  rm -f -- "$url_file"
   state="$(virsh -c qemu:///system domstate "$vm_name")"
   if [[ "$state" == "shut off" ]]; then
     echo "$vm_name is already shut off."
@@ -265,6 +267,9 @@ start_vm() {
   local host_creds_dir="${host_home}/.config/nestfind"
   local host_creds="${host_creds_dir}/demo-credentials"
   mkdir -p "$host_creds_dir"
+  # The screenshot script reads the temporary address from here.
+  rm -f -- "$url_file"
+  (umask 077; printf '%s\n' "$public_url" > "$url_file")
   if NESTFIND_QEMU_OPERATOR_FILE="$operator_file" "$askpass" "Nestfind QEMU guest sudo password:" \
     | ssh -T "${ssh_options[@]}" "${guest_user}@${ip}" \
       "sudo -S -p '' sh -c 'test -f /var/nestfind/demo-credentials && cat /var/nestfind/demo-credentials'" \
