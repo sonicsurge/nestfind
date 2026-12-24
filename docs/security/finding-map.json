@@ -1,13 +1,13 @@
 {
-  "version": 1,
-  "ticket": "PR-9.26",
-  "notes": "Closed only when listed automated tests assert the remediated control. Open entries name the owning PR. NF-SEC-005, NF-SEC-007, and NF-SEC-025 are synthetic closures only; real-host evidence stays on PR-10. NF-SEC-017 stays open. Do not overwrite reaudits/2026-11-15/.",
+  "version": 2,
+  "notes": "Every security finding of the project. \"closed\" means the listed tests prove the fix. docs/security/findings.md is generated from this file: node scripts/security/validate-finding-map.mjs --write",
   "findings": [
     {
       "id": "NF-SEC-001",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.21",
+      "title": "Any signed-in user could collect landlords' contact details",
+      "decision": "ADR-004",
       "tests": [
         "backend/apps/listings/tests/test_public_browse.py::TestContactAndReport::test_anon_cannot_see_contact",
         "backend/apps/listings/tests/test_public_browse.py::TestContactAndReport::test_active_grant_allows_named_seeker_and_scout_only"
@@ -17,7 +17,8 @@
       "id": "NF-SEC-002",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.21",
+      "title": "Exact map pins were unlocked for everyone, not for one person",
+      "decision": "ADR-004",
       "tests": [
         "backend/apps/listings/tests/test_public_browse.py::TestContactAndReport::test_unrelated_seeker_cannot_get_contact_pin_stays_approximate",
         "backend/apps/listings/tests/test_wave3_controls.py::test_exact_pin_requires_active_disclosure_grant"
@@ -27,7 +28,8 @@
       "id": "NF-SEC-003",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.21",
+      "title": "The public distance filter used exact positions",
+      "decision": "ADR-004",
       "tests": [
         "backend/apps/listings/tests/test_public_browse.py::TestPublicBrowseFilters::test_distance_filter_cannot_distinguish_same_approx_cell"
       ]
@@ -36,7 +38,8 @@
       "id": "NF-SEC-004",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.20",
+      "title": "Session tokens were stored where page scripts could read them",
+      "decision": "ADR-010",
       "tests": [
         "backend/apps/accounts/tests/test_auth.py::TestLogout::test_logout_blacklists_refresh_and_bumps_auth_version",
         "scripts/security/security-harness.mjs::static_no_localStorage_jwt_helpers"
@@ -46,19 +49,20 @@
       "id": "NF-SEC-005",
       "severity": "Critical",
       "status": "closed",
-      "owning_pr": "PR-10",
+      "title": "The app could start in production with unsafe settings",
       "tests": [
         "backend/apps/core/tests/test_production_settings_denials.py::test_production_rejects_debug_true",
         "backend/apps/core/tests/test_production_settings_denials.py::test_production_rejects_weak_secret_key",
         "docs/security/evidence/guest-summary.txt"
       ],
-      "reason": "Closed for the QEMU rehearsal guest only: manage.py check --deploy passed under production_settings with DEBUG false and a non-default SECRET_KEY. A real VPS host remains uninspected."
+      "note": "Checked on the rehearsal machine. The settings of a real server are still to be checked."
     },
     {
       "id": "NF-SEC-006",
       "severity": "Critical",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "The demo loader used known passwords and could take over an account",
+      "decision": "ADR-015",
       "tests": [
         "backend/apps/listings/tests/test_listings.py::TestSeedDemo::test_seed_refuses_to_mutate_a_preclaimed_demo_admin",
         "backend/apps/listings/tests/test_listings.py::test_seed_demo_refuses_non_debug_non_test_environment"
@@ -68,18 +72,20 @@
       "id": "NF-SEC-007",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-10",
+      "title": "Rate limits were counted per process, so more processes meant weaker limits",
+      "decision": "ADR-006",
       "tests": [
         "docs/security/evidence/two-worker-redis.md",
         "docs/security/evidence/guest-summary.txt"
       ],
-      "reason": "Observed on QEMU with gunicorn --workers 2 and Redis PONG: 33x400 then 7x429 on failed BFF login from one client IP. Real VPS multi-worker proof remains separate."
+      "note": "Seen working on the rehearsal machine with two server processes and Redis: 33 failed sign-ins were answered, then 7 were refused. A real server is still to be checked."
     },
     {
       "id": "NF-SEC-008",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "Encoded paths could escape the API proxy's allowed area",
+      "decision": "ADR-010",
       "tests": [
         "frontend/tests/proxy-boundary.mjs",
         "frontend/tests/proxy-canonical-probe.mjs"
@@ -89,7 +95,7 @@
       "id": "NF-SEC-009",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "The API framework had known denial-of-service problems",
       "tests": [
         "scripts/security/security-harness.mjs::static_requirements_lock_present",
         "backend/apps/core/tests/test_closure_registry.py::test_requirements_lock_pins_drf"
@@ -99,7 +105,7 @@
       "id": "NF-SEC-010",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "Next.js and its packages had known vulnerabilities",
       "tests": [
         "backend/apps/core/tests/test_closure_registry.py::test_frontend_next_version_is_patched"
       ]
@@ -108,7 +114,8 @@
       "id": "NF-SEC-011",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.23",
+      "title": "Identity uploads were trusted by their claimed type",
+      "decision": "ADR-011",
       "tests": [
         "backend/apps/core/tests/test_media_validation.py::test_verification_rejects_fake_and_polyglot_pdfs",
         "backend/apps/core/tests/test_media_validation.py::test_verification_accepts_parser_readable_pdf"
@@ -118,7 +125,8 @@
       "id": "NF-SEC-012",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.23",
+      "title": "Chat uploads were trusted by their claimed type",
+      "decision": "ADR-011",
       "tests": [
         "backend/apps/core/tests/test_media_validation.py::test_chat_rejects_legacy_ole_doc",
         "backend/apps/core/tests/test_media_validation.py::test_chat_accepts_safe_docx_and_rejects_macro_or_traversal"
@@ -128,7 +136,8 @@
       "id": "NF-SEC-013",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.20",
+      "title": "Password reset had no rate limit of its own",
+      "decision": "ADR-006",
       "tests": [
         "backend/apps/accounts/tests/test_auth.py::TestAuthRateLimits::test_login_returns_429_after_threshold",
         "backend/apps/accounts/tests/test_auth.py::TestPasswordReset"
@@ -138,7 +147,8 @@
       "id": "NF-SEC-014",
       "severity": "Low",
       "status": "closed",
-      "owning_pr": "PR-9.20",
+      "title": "\"Staff\" and \"administrator\" could disagree between API and web app",
+      "decision": "ADR-006",
       "tests": [
         "backend/apps/accounts/tests/test_auth.py::TestPrivilegeInvariants::test_manager_rejects_staff_without_admin_role",
         "backend/apps/accounts/tests/test_auth.py::TestPrivilegeInvariants::test_superuser_requires_admin_and_staff"
@@ -148,7 +158,8 @@
       "id": "NF-SEC-015",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.23",
+      "title": "Opening an identity document left no record",
+      "decision": "ADR-005",
       "tests": [
         "backend/apps/verification/tests/test_vault_access_ordering.py::test_vault_served_after_open",
         "backend/apps/verification/tests/test_vault_access_ordering.py::test_vault_failed_when_open_raises"
@@ -158,7 +169,8 @@
       "id": "NF-SEC-016",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "The API proxy passed on cookies and unneeded headers",
+      "decision": "ADR-010",
       "tests": [
         "frontend/tests/proxy-boundary.mjs",
         "frontend/tests/proxy-canonical-probe.mjs"
@@ -168,18 +180,19 @@
       "id": "NF-SEC-017",
       "severity": "Medium",
       "status": "open",
-      "owning_pr": "PR-10",
+      "title": "The database must be unreachable from the internet on a real server",
       "tests": [
         "backend/apps/core/tests/test_closure_registry.py::test_compose_keeps_postgres_off_other_interfaces",
         "deploy/qemu/verify-local-boundary.sh"
       ],
-      "reason": "Root and presentation Compose bind Postgres to 127.0.0.1. QEMU verify-local-boundary covers the guest. A public-IP database scan of a real VPS remains open."
+      "note": "Both Compose files and the rehearsal machine keep PostgreSQL private. It stays open until a port scan of a real server confirms it."
     },
     {
       "id": "NF-SEC-018",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.21",
+      "title": "Listing text could contain phone numbers and addresses",
+      "decision": "ADR-004",
       "tests": [
         "backend/apps/listings/tests/test_listings.py::TestListingMediaLifecycle::test_obfuscated_contact_requires_audited_override"
       ]
@@ -188,7 +201,8 @@
       "id": "NF-SEC-019",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.21",
+      "title": "Student listings did not check that the landlord was approved for students",
+      "decision": "ADR-014",
       "tests": [
         "backend/apps/listings/tests/test_listings.py::TestStudentListingEligibility::test_approve_student_visibility_requires_eligibility",
         "backend/apps/listings/tests/test_listings.py::TestStudentListingEligibility::test_eligibility_loss_archives_student_only_and_downgrades_both"
@@ -198,7 +212,7 @@
       "id": "NF-SEC-020",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "Python packages were not pinned",
       "tests": [
         "backend/apps/core/tests/test_closure_registry.py::test_requirements_lock_pins_pillow"
       ]
@@ -207,7 +221,7 @@
       "id": "NF-SEC-021",
       "severity": "Low",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "The deployment guide named settings that did not exist",
       "tests": [
         "backend/apps/core/tests/test_closure_registry.py::test_env_production_example_lists_required_keys"
       ]
@@ -216,7 +230,8 @@
       "id": "NF-SEC-022",
       "severity": "Low",
       "status": "closed",
-      "owning_pr": "PR-9.21",
+      "title": "The docs promised map pins that visitors could not see",
+      "decision": "ADR-004",
       "tests": [
         "backend/apps/listings/tests/test_public_browse.py::TestContactAndReport::test_unrelated_seeker_cannot_get_contact_pin_stays_approximate"
       ]
@@ -225,19 +240,20 @@
       "id": "NF-SEC-023",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.28",
+      "title": "Browsers could keep private responses in their cache",
+      "decision": "ADR-006",
       "tests": [
         "backend/apps/core/tests/test_sensitive_cache.py::test_authenticated_me_is_private_no_store",
         "backend/apps/core/tests/test_sensitive_cache.py::test_sensitive_matrix_and_public_listing_passthrough",
         "frontend/tests/sensitive-cache-policy.test.mjs"
-      ],
-      "reason": "Re-tested 2026-11-27 (autopilot round-1): test_sensitive_cache.py and the cache-policy test pass. The map entry was stale; real-host TLS proof remains NF-SEC-025. Closed by PR-9.58."
+      ]
     },
     {
       "id": "NF-SEC-024",
       "severity": "Low",
       "status": "closed",
-      "owning_pr": "PR-9.20",
+      "title": "Registration revealed which emails had accounts",
+      "decision": "ADR-006",
       "tests": [
         "backend/apps/accounts/tests/test_auth.py::TestRegister::test_duplicate_email_indistinguishable"
       ]
@@ -246,17 +262,19 @@
       "id": "NF-SEC-025",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-10",
+      "title": "Security headers and HTTPS were unproven at the edge",
+      "decision": "ADR-010",
       "tests": [
         "docs/security/evidence/public-headers.txt"
       ],
-      "reason": "Closed for the link-only Quick Tunnel path only: redacted public-headers capture shows HSTS, CSP, X-Frame-Options DENY, Referrer-Policy, and nosniff. Origin TLS on a real VPS remains separate."
+      "note": "Headers were captured through the rehearsal tunnel. HTTPS on a real server is still to be checked."
     },
     {
       "id": "NF-SEC-026",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.20",
+      "title": "Signing out or resetting a password left old sessions working",
+      "decision": "ADR-006",
       "tests": [
         "backend/apps/accounts/tests/test_auth.py::TestLogout::test_logout_blacklists_refresh_and_bumps_auth_version",
         "scripts/security/security-harness.mjs::static_public_logout_uses_bff"
@@ -266,7 +284,8 @@
       "id": "NF-SEC-027",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "A visitor could fake an IP address to avoid rate limits",
+      "decision": "ADR-010",
       "tests": [
         "frontend/tests/proxy-boundary.mjs",
         "frontend/tests/proxy-canonical-probe.mjs",
@@ -277,7 +296,8 @@
       "id": "NF-SEC-028",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.20",
+      "title": "A malformed token crashed the request",
+      "decision": "ADR-006",
       "tests": [
         "backend/apps/accounts/tests/test_auth.py::TestMalformedJwt::test_me_rejects_malformed_bearer"
       ]
@@ -286,7 +306,8 @@
       "id": "NF-SEC-029",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.23",
+      "title": "Two staff decisions at once could leave an account half verified",
+      "decision": "ADR-014",
       "tests": [
         "backend/apps/verification/tests/test_concurrency.py",
         "backend/apps/verification/tests/test_verification.py::TestVerificationApply::test_pending_constraint_blocks_direct_race_bypass"
@@ -296,7 +317,8 @@
       "id": "NF-SEC-030",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.22",
+      "title": "A landlord who lost verification could stay online",
+      "decision": "ADR-014",
       "tests": [
         "backend/apps/listings/tests/test_admin_ops.py::TestReportRestorePublicationGate::test_takedown_revoke_blocks_report_restore_and_keeps_media_revoked"
       ]
@@ -305,7 +327,8 @@
       "id": "NF-SEC-031",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.24",
+      "title": "A fee could be recorded before a viewing took place",
+      "decision": "ADR-016",
       "tests": [
         "backend/apps/scouts/tests/test_viewing_finance.py::test_fee_requires_completed_viewing_not_stage"
       ]
@@ -314,7 +337,8 @@
       "id": "NF-SEC-032",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.24",
+      "title": "Status changes skipped checks on role and order",
+      "decision": "ADR-016",
       "tests": [
         "backend/apps/scouts/tests/test_viewing_finance.py::test_commission_ordering_and_lease_reverse_rules",
         "backend/apps/scouts/tests/test_viewing_finance.py::test_staff_override_after_attendance_only"
@@ -324,7 +348,8 @@
       "id": "NF-SEC-033",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.25",
+      "title": "Reset and guardian links could end up in caches and logs",
+      "decision": "ADR-008",
       "tests": [
         "backend/apps/scouts/tests/test_wave3_controls.py::test_guardian_capability_is_not_stored_raw",
         "backend/apps/core/tests/test_pr925_containment.py::test_nginx_suppresses_both_brief_share_path_shapes",
@@ -335,7 +360,8 @@
       "id": "NF-SEC-034",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.22",
+      "title": "Deleting a record left its files behind",
+      "decision": "ADR-011",
       "tests": [
         "backend/apps/lifecycle/tests/test_lifecycle.py::test_delete_captures_blob_after_commit_and_is_idempotent",
         "backend/apps/listings/tests/test_listings.py::TestListingMediaLifecycle::test_legacy_reconciliation_is_dry_run_first"
@@ -345,7 +371,8 @@
       "id": "NF-SEC-035",
       "severity": "High",
       "status": "closed",
-      "owning_pr": "PR-9.22",
+      "title": "Public photos kept their GPS position",
+      "decision": "ADR-011",
       "tests": [
         "backend/apps/listings/tests/test_listings.py::TestListingMediaLifecycle::test_upload_strips_metadata_and_applies_orientation"
       ]
@@ -354,7 +381,8 @@
       "id": "NF-SEC-036",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.27",
+      "title": "Uploads and requests had no overall size limits",
+      "decision": "ADR-011",
       "tests": [
         "backend/apps/core/tests/test_quota_concurrency.py::test_concurrent_verification_uploads_share_one_quota",
         "backend/apps/core/tests/test_quota_concurrency.py::test_verification_database_failure_deletes_blob_and_reservation",
@@ -363,14 +391,14 @@
         "backend/apps/core/tests/test_quota_concurrency.py::test_publication_database_failure_deletes_derivative",
         "backend/apps/core/tests/test_quota_concurrency.py::test_concurrent_chat_bytes_and_message_count",
         "backend/apps/core/tests/test_quota_concurrency.py::test_reconcile_expired_reservation_keeps_referenced_blob_only"
-      ],
-      "reason": "Closed on disposable PostgreSQL with committed reservations, row locks, derivative accounting, and rollback. Not a real-host storage admission."
+      ]
     },
     {
       "id": "NF-SEC-037",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.24",
+      "title": "Clients and scouts could see internal fee details",
+      "decision": "ADR-016",
       "tests": [
         "backend/apps/scouts/tests/test_viewing_finance.py::test_fee_requires_completed_viewing_not_stage",
         "backend/apps/scouts/tests/test_parent_share.py::TestParentShare::test_create_view_revoke_share"
@@ -380,7 +408,8 @@
       "id": "NF-SEC-038",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.21",
+      "title": "Exact positions were sent to an outside map service",
+      "decision": "ADR-004",
       "tests": [
         "backend/apps/listings/tests/test_public_browse.py::TestContactAndReport::test_unrelated_seeker_cannot_get_contact_pin_stays_approximate",
         "scripts/security/security-harness.mjs::static_no_nominatim_private_coords"
@@ -390,7 +419,8 @@
       "id": "NF-SEC-039",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.25",
+      "title": "Guardian pages could show private free text",
+      "decision": "ADR-008",
       "tests": [
         "backend/apps/scouts/tests/test_wave3_controls.py::test_scout_publishes_only_guardian_update_codes"
       ]
@@ -399,7 +429,7 @@
       "id": "NF-SEC-040",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.23",
+      "title": "Tests could run against a real database or mailbox",
       "tests": [
         "backend/apps/core/tests/test_settings_denial.py::test_pytest_refuses_missing_test_database_url"
       ]
@@ -408,7 +438,8 @@
       "id": "NF-SEC-041",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.23",
+      "title": "A normal photo upload was described as a live selfie",
+      "decision": "ADR-011",
       "tests": [
         "backend/apps/core/tests/test_no_liveness_claims.py::test_product_copy_does_not_claim_liveness"
       ]
@@ -417,7 +448,8 @@
       "id": "NF-SEC-042",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.25",
+      "title": "The privacy page left out data flows and how to delete an account",
+      "decision": "ADR-017",
       "tests": [
         "backend/apps/core/tests/test_pr925_containment.py::test_production_privacy_mailbox_rejects_placeholders",
         "scripts/security/security-harness.mjs::static_privacy_page_no_placeholder_fallback"
@@ -427,7 +459,8 @@
       "id": "NF-SEC-043",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.22",
+      "title": "Photos of unpublished listings were public by address",
+      "decision": "ADR-012",
       "tests": [
         "backend/apps/listings/tests/test_listings.py::TestListingMediaLifecycle::test_private_preview_and_public_derivative_follow_listing_state",
         "backend/apps/verification/tests/test_verification.py::TestPrivateMedia::test_private_file_not_on_public_media_route"
@@ -437,7 +470,8 @@
       "id": "NF-SEC-044",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.22",
+      "title": "Decisions on reports recorded no reason or history",
+      "decision": "ADR-014",
       "tests": [
         "backend/apps/listings/tests/test_admin_ops.py::TestReportRestorePublicationGate::test_successful_restore_records_immutable_enforcement_event",
         "backend/apps/listings/tests/test_admin_ops.py::TestAdminReports::test_staff_lists_and_resolves_report"
@@ -447,7 +481,8 @@
       "id": "NF-SEC-045",
       "severity": "Low",
       "status": "closed",
-      "owning_pr": "PR-9.20",
+      "title": "A password similar to the user's own email was accepted",
+      "decision": "ADR-006",
       "tests": [
         "backend/apps/accounts/tests/test_auth.py::TestRegister::test_reject_email_similar_password",
         "backend/apps/accounts/tests/test_auth.py::TestRegister::test_reject_name_like_local_part_password"
@@ -457,7 +492,8 @@
       "id": "NF-SEC-046",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.25",
+      "title": "A chat user could forge a quote from the other person",
+      "decision": "ADR-013",
       "tests": [
         "backend/apps/scouts/tests/test_chat.py::TestBriefChat::test_quote_references_are_authorized_and_server_derived"
       ]
@@ -466,7 +502,7 @@
       "id": "NF-SEC-047",
       "severity": "Low",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "The full frontend dependency check failed",
       "tests": [
         ".github/workflows/ci.yml::Full dependency audit",
         ".github/workflows/ci.yml::Runtime dependency audit",
@@ -477,7 +513,8 @@
       "id": "NF-SEC-048",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.23",
+      "title": "Internal records kept file names after the files were deleted",
+      "decision": "ADR-011",
       "tests": [
         "backend/apps/lifecycle/tests/test_lifecycle.py::test_dead_letter_events_use_digest_and_alert_then_redact",
         "backend/apps/verification/tests/test_vault_access_ordering.py::test_verification_paths_exclude_user_uuid_and_original_name"
@@ -487,7 +524,8 @@
       "id": "NF-SEC-049",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "A helper that should hide secrets left some visible",
+      "decision": "ADR-015",
       "tests": [
         "deploy/qemu/tests/test-qemu-safety.sh"
       ]
@@ -496,7 +534,8 @@
       "id": "NF-SEC-050",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "The release package could include files outside the repository",
+      "decision": "ADR-015",
       "tests": [
         "deploy/qemu/tests/test-qemu-safety.sh"
       ]
@@ -505,7 +544,8 @@
       "id": "NF-SEC-051",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.19",
+      "title": "A failed release damaged the version that was running",
+      "decision": "ADR-015",
       "tests": [
         "deploy/qemu/tests/test-qemu-safety.sh"
       ]
@@ -514,42 +554,281 @@
       "id": "NF-SEC-052",
       "severity": "Medium",
       "status": "closed",
-      "owning_pr": "PR-9.29",
+      "title": "The operator password file was run as code",
+      "decision": "ADR-015",
       "tests": [
         "deploy/qemu/tests/test-qemu-safety.sh"
-      ],
-      "reason": "The operator file is parsed as data with an ownership, mode, type, and grammar matrix. This does not admit a real host."
+      ]
     },
     {
       "id": "NF-SEC-053",
       "severity": "Low",
       "status": "closed",
-      "owning_pr": "PR-9.30",
+      "title": "Production accepted malformed site addresses",
       "tests": [
         "backend/apps/core/tests/test_production_settings_denials.py::test_production_accepts_canonical_origins",
         "backend/apps/core/tests/test_production_settings_denials.py::test_production_rejects_noncanonical_origins"
-      ],
-      "reason": "Production boot rejects noncanonical origins. The real host's actual origin values remain part of NF-SEC-005."
+      ]
     },
     {
       "id": "NF-SEC-054",
       "severity": "Low",
       "status": "closed",
-      "owning_pr": "PR-9.31",
+      "title": "Django was behind its latest security release",
       "tests": [
         "backend/apps/core/tests/test_closure_registry.py::test_requirements_lock_pins_reviewed_django"
-      ],
-      "reason": "Locked and reviewed at Django 5.2.20 on 2026-12-22. pip-audit output is not the currency check. A later upstream patch needs a new review."
+      ]
     },
     {
       "id": "NF-SEC-055",
       "severity": "Low",
       "status": "closed",
-      "owning_pr": "PR-9.30",
+      "title": "Production accepted other spellings of \"localhost\"",
       "tests": [
         "backend/apps/core/tests/test_production_settings_denials.py::test_production_rejects_noncanonical_origins"
+      ]
+    },
+    {
+      "id": "NF-SEC-056",
+      "severity": "Medium",
+      "status": "closed",
+      "title": "Checking a guardian link was slow and had no rate limit",
+      "decision": "ADR-008",
+      "tests": [
+        "backend/apps/scouts/tests/test_capability_digest.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-057",
+      "severity": "Medium",
+      "status": "closed",
+      "title": "Changing a password in Django's admin site left old sessions working",
+      "decision": "ADR-006",
+      "tests": [
+        "backend/apps/accounts/tests/test_admin_password.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-058",
+      "severity": "High",
+      "status": "closed",
+      "title": "The new script protection blocked the app's own scripts, leaving pages blank",
+      "decision": "ADR-010",
+      "tests": [
+        "frontend/tests/csp-hydration.test.mjs"
+      ]
+    },
+    {
+      "id": "NF-SEC-059",
+      "severity": "Low",
+      "status": "closed",
+      "title": "The low-disk check measured the wrong drive",
+      "decision": "ADR-011",
+      "tests": [
+        "backend/apps/core/tests/test_disk_guard.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-060",
+      "severity": "Low",
+      "status": "closed",
+      "title": "The backup job used folders from the rehearsal machine",
+      "decision": "ADR-015",
+      "tests": [
+        "deploy/qemu/tests/test-backup-script.sh"
       ],
-      "reason": "Loopback-equivalent address spellings are rejected with the canonical-origin tests. The real host's origin list remains NF-SEC-005."
+      "note": "The script is tested. A backup run on a real server is still to be checked."
+    },
+    {
+      "id": "NF-SEC-061",
+      "severity": "Low",
+      "status": "closed",
+      "title": "Many sign-in attempts at once could pass the limit together",
+      "decision": "ADR-006",
+      "tests": [
+        "backend/apps/accounts/tests/test_login_backoff_race.py"
+      ],
+      "note": "Tested with many requests at once. The same burst against Redis on a real server is still to be checked."
+    },
+    {
+      "id": "NF-SEC-062",
+      "severity": "Low",
+      "status": "closed",
+      "title": "A landlord could avoid a take-down by resubmitting the listing",
+      "decision": "ADR-012",
+      "tests": [
+        "backend/apps/listings/tests/test_moderation_hold.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-063",
+      "severity": "Low",
+      "status": "closed",
+      "title": "A security check in CI was broken and stayed silent",
+      "tests": [
+        "frontend/tests/proxy-boundary.mjs"
+      ]
+    },
+    {
+      "id": "NF-SEC-064",
+      "severity": "Low",
+      "status": "closed",
+      "title": "Cleaning a photo could make it larger than the limit",
+      "decision": "ADR-011",
+      "tests": [
+        "backend/apps/scouts/tests/test_nfsec064_chat_inflation.py",
+        "backend/apps/verification/tests/test_nfsec064_verif_inflation.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-065",
+      "severity": "Medium",
+      "status": "closed",
+      "title": "Anyone who knew an email could keep its owner locked out",
+      "decision": "ADR-018",
+      "tests": [
+        "backend/apps/accounts/tests/test_login_lockout_resilience.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-066",
+      "severity": "Low",
+      "status": "closed",
+      "title": "The private original of a listing photo kept its GPS position",
+      "decision": "ADR-011",
+      "tests": [
+        "backend/apps/listings/tests/test_listing_photo_metadata.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-067",
+      "severity": "Low",
+      "status": "closed",
+      "title": "Some phone photos were refused after a cleaning change",
+      "decision": "ADR-011",
+      "tests": [
+        "backend/apps/listings/tests/test_mpo_listing_photo.py",
+        "backend/apps/scouts/tests/test_mpo_chat.py",
+        "backend/apps/verification/tests/test_mpo_verification.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-068",
+      "severity": "Low",
+      "status": "closed",
+      "title": "Django was one security release behind",
+      "tests": [
+        "backend/apps/core/tests/test_closure_registry.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-069",
+      "severity": "Low",
+      "status": "closed",
+      "title": "An unexpected search filter crashed the public search",
+      "tests": [
+        "backend/apps/listings/tests/test_utilities_filter.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-070",
+      "severity": "Low",
+      "status": "closed",
+      "title": "An attacker could lock the account again right after a reset",
+      "decision": "ADR-018",
+      "tests": [
+        "backend/apps/accounts/tests/test_login_guess_budget.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-071",
+      "severity": "Low",
+      "status": "closed",
+      "title": "Staff could not see that an account was under attack",
+      "decision": "ADR-018",
+      "tests": [
+        "backend/apps/accounts/tests/test_login_cap_staff_signal.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-072",
+      "severity": "Medium",
+      "status": "closed",
+      "title": "The lockout fix allowed far more password guesses per day",
+      "decision": "ADR-018",
+      "tests": [
+        "backend/apps/accounts/tests/test_login_guess_budget.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-073",
+      "severity": "Low",
+      "status": "closed",
+      "title": "A blocked request used up the owner's one-time pass",
+      "decision": "ADR-018",
+      "tests": [
+        "backend/apps/accounts/tests/test_login_guess_budget.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-074",
+      "severity": "Low",
+      "status": "closed",
+      "title": "The staff page missed accounts that were still locked",
+      "decision": "ADR-018",
+      "tests": [
+        "backend/apps/accounts/tests/test_login_cap_staff_signal.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-075",
+      "severity": "Low",
+      "status": "closed",
+      "title": "The guess limit started again every day",
+      "decision": "ADR-018",
+      "tests": [
+        "backend/apps/accounts/tests/test_login_guess_budget.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-076",
+      "severity": "Low",
+      "status": "closed",
+      "title": "A deleted scout's texts and email stayed in other people's searches",
+      "decision": "ADR-017",
+      "tests": [
+        "backend/apps/lifecycle/tests/test_erasure_evidence.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-077",
+      "severity": "Low",
+      "status": "closed",
+      "title": "Account deletion changed texts that belonged to other people",
+      "decision": "ADR-017",
+      "tests": [
+        "backend/apps/lifecycle/tests/test_erasure_evidence.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-078",
+      "severity": "Low",
+      "status": "closed",
+      "title": "Staff could delete the reasons for their own money decisions",
+      "decision": "ADR-017",
+      "tests": [
+        "backend/apps/lifecycle/tests/test_erasure_evidence.py"
+      ]
+    },
+    {
+      "id": "NF-SEC-079",
+      "severity": "Low",
+      "status": "closed",
+      "title": "A replaced scout kept access to contact details",
+      "decision": "ADR-004",
+      "tests": [
+        "backend/apps/listings/tests/test_disclosure_reassignment.py"
+      ]
     }
   ]
 }

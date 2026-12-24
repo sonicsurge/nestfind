@@ -11,7 +11,8 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 MAP_PATH = REPO_ROOT / "docs/security/finding-map.json"
 
 
-def test_finding_map_has_each_id_exactly_once():
+def test_finding_map_and_its_page_are_complete():
+    """IDs are consecutive, listed tests exist, and findings.md is up to date."""
     node = subprocess.run(
         ["node", str(REPO_ROOT / "scripts/security/validate-finding-map.mjs")],
         cwd=str(REPO_ROOT),
@@ -20,21 +21,18 @@ def test_finding_map_has_each_id_exactly_once():
         check=False,
     )
     assert node.returncode == 0, node.stderr + node.stdout
-    data = json.loads(MAP_PATH.read_text(encoding="utf-8"))
-    ids = [f["id"] for f in data["findings"]]
-    expected = [f"NF-SEC-{i:03d}" for i in range(1, 56)]
-    assert sorted(ids) == expected
-    assert len(set(ids)) == 55
 
 
-def test_closed_findings_reference_existing_paths():
-    data = json.loads(MAP_PATH.read_text(encoding="utf-8"))
-    for entry in data["findings"]:
-        if entry["status"] != "closed":
-            continue
-        for test_ref in entry["tests"]:
-            path = test_ref.split("::", 1)[0]
-            assert (REPO_ROOT / path).exists(), f"{entry['id']} -> {path}"
+def test_every_finding_and_decision_named_in_the_code_is_explained():
+    findings = {f["id"] for f in json.loads(MAP_PATH.read_text(encoding="utf-8"))["findings"]}
+    decisions = {f"ADR-{path.name[:3]}" for path in (REPO_ROOT / "docs/adr").glob("0*.md")}
+    named = subprocess.run(
+        ["git", "grep", "-hoE", "NF-SEC-[0-9]{3}|ADR-[0-9]{3}", "--", "backend", "frontend",
+         "deploy", "scripts", "e2e"],
+        cwd=str(REPO_ROOT), capture_output=True, text=True, check=True,
+    ).stdout.split()
+    assert named
+    assert set(named) <= findings | decisions
 
 
 def test_requirements_lock_pins_reviewed_django():

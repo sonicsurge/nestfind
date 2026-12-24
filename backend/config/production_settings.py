@@ -134,7 +134,7 @@ if _required("DEFAULT_FROM_EMAIL").endswith(".local"):
 
 
 def _assert_production_privacy_mailbox(name: str) -> str:
-    """Reject missing or doc-placeholder privacy-support addresses (NF-SEC-046).
+    """Reject missing or doc-placeholder privacy-support addresses (NF-SEC-042).
 
     QEMU rehearsal may use a Mailpit-backed synthetic host that is not in this
     denylist; live staging/production must use a monitored operator mailbox.
