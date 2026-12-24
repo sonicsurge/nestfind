@@ -39,9 +39,10 @@ dist/
 .DS_Store
 Thumbs.db
 
-# Cursor (local plans / caches; keep agents)
+# Cursor and Claude (local plans / caches; keep agents)
 .cursor/plans/
 .cursor/*.log
+.claude/plans/
 
 # Misc
 *.log

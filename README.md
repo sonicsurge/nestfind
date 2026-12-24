@@ -173,8 +173,13 @@ If you already ran PR-00 migrations against an empty custom-user DB, a normal `m
 |------|------|
 | `backend/` | Django 5 + DRF (`config/`, `apps/core`, `apps/accounts`, `apps/verification`, `apps/universities`, `apps/listings`, `apps/scouts`) |
 | `frontend/` | Next.js App Router (TypeScript + Tailwind) |
+| `deploy/` | Nginx, systemd, backup, and QEMU rehearsal scripts, plus their runbooks |
+| `scripts/local.sh` | Host start, stop, and status |
 | `docker-compose.yml` | PostgreSQL 16 |
 | `docs/sdlc/` | SDLC + PR roadmap / tickets |
+| `docs/security/` | Pre-PR-10 security review and dated reaudits |
+| `docs/architecture/` | Generated system map |
+| `docs/pdf/` | Rendered SDLC PDFs |
 
 ## Tests & lint
 
@@ -194,7 +199,7 @@ CI runs the same checks on push via `.github/workflows/ci.yml`.
 
 ## Docs
 
-Start at [`docs/README.md`](docs/README.md) and the [PR roadmap](docs/sdlc/prs/PR-Roadmap.md).
+The folder map is [`docs/repository-layout.md`](docs/repository-layout.md). Start reading at [`docs/README.md`](docs/README.md) and the [PR roadmap](docs/sdlc/prs/PR-Roadmap.md).
 
 ## Safe backend tests
 
