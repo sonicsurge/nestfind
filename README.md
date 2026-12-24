@@ -95,7 +95,7 @@ To change the code, see [local development](docs/local-development.md).
 
 ## Tests
 
-Every pull request runs 436 backend tests (86% branch coverage), 38 frontend tests, five
+Every pull request runs 437 backend tests (86% branch coverage), 38 frontend tests, five
 user journeys in a real browser, dependency audits and a secret scan. The backend tests
 use real PostgreSQL locks and real threads. [What is tested, and what is
 not](docs/testing.md).
@@ -116,8 +116,7 @@ code. [How I built this](docs/how-i-built-this.md) explains exactly how that wor
 
 **I am looking for remote full-stack roles and freelance projects.**
 
-[LinkedIn](https://www.linkedin.com/in/micaiah-nzue-12aa24312/) ·
-[Email](mailto:micaiahnzue1000@gmail.com) · [GitHub](https://github.com/sonicsurge)
+[LinkedIn](https://www.linkedin.com/in/micaiah-nzue-12aa24312/) · [GitHub](https://github.com/sonicsurge)
 
 ## License
 
