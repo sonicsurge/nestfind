@@ -157,6 +157,9 @@ jobs:
       - name: Finding-map closure check (NF-SEC-023)
         run: node ../scripts/security/validate-finding-map.mjs
 
+      - name: Security checks on the source
+        run: node ../scripts/security/security-harness.mjs --static-only
+
       - name: Lint
         run: npm run lint
 
