@@ -36,6 +36,9 @@ jobs:
           pip install pre-commit
           pre-commit run --all-files --show-diff-on-failure
 
+      - name: Links between documents
+        run: python .github/scripts/check_doc_links.py
+
       - name: Secret scan of the full history
         # HEAD only: a finding on another open branch belongs to that branch.
         run: >-

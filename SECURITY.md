@@ -24,10 +24,9 @@ It holds synthetic demo data only. Please test against your own local copy.
 
 - [Data-flow inventory](docs/security/data-flow-inventory.md): what personal data
   the app stores and who can read it
-- [Finding map](docs/security/finding-map.json): each past security finding with
-  its status and the tests that cover it
-- [Architecture decisions](docs/sdlc/DECISIONS.md): the reasoning behind the
-  security design
+- [Security overview](docs/security.md): threats, protections and open checks
+- [Findings](docs/security/findings.md): each past problem and its status
+- [Decisions](docs/adr/README.md): the reasoning behind the security design
 
 CI checks every change with a secret scan, dependency audits for Python and
 Node.js, and the security regression tests.

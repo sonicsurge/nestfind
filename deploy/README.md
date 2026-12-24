@@ -112,5 +112,5 @@ Both `NESTFIND_PYTHON` and `NESTFIND_BACKEND_DIR` must be absolute paths to
 existing files or directories; the script exits non-zero and names the variable
 if either check fails.
 
-See `docs/sdlc/10-Deployment-Operations.md` §7 for the full key-custody
-runbook and the evidence to keep from the first run.
+See [who holds the keys](../docs/deployment.md#who-holds-the-keys) before the first
+backup of real data.

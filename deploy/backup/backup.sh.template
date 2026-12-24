@@ -40,7 +40,7 @@ set +a
 # Real data (requires explicit dated approval):
 #   NESTFIND_BACKUP_CONFIRMED=real-data-approved-YYYY-MM-DD
 # Allow real data only after the security review; see the key-custody runbook
-# in docs/sdlc/10-Deployment-Operations.md section 7.
+# in docs/deployment.md.
 if [[ "$NESTFIND_BACKUP_CONFIRMED" == "synthetic-staging" ]]; then
   :  # allowed
 elif [[ "$NESTFIND_BACKUP_CONFIRMED" =~ ^real-data-approved-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
