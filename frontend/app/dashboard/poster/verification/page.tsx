@@ -218,9 +218,20 @@ function VerificationBody() {
         </form>
       ) : (
         <p className="mt-8 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
-          {status?.status === "pending"
-            ? "Your documents are in the admin queue. You will get an email when reviewed."
-            : "You are fully verified. Listing tools arrive in a later release."}
+          {status?.status === "pending" ? (
+            "Your documents are in the admin queue. You will get an email when reviewed."
+          ) : (
+            <>
+              You are verified.{" "}
+              <Link
+                href="/dashboard/poster/listings/new"
+                className="text-[var(--accent)] underline"
+              >
+                Add a listing
+              </Link>{" "}
+              and submit it for review.
+            </>
+          )}
         </p>
       )}
       </main>

@@ -8,9 +8,11 @@ import {
   PROMISE_BANNER,
   SCOUT_PROMISE_BANNER,
   SCOUT_STAGES,
+  stageLabel,
   type ScoutBrief,
   type ScoutStage,
 } from "@/lib/scouts";
+import { formatDay, formatMoment } from "@/lib/dates";
 
 const TRACKER_STAGES = SCOUT_STAGES.filter((s) => s.id !== "completed");
 
@@ -41,27 +43,29 @@ export function PromiseBanner({
 export function StageStepper({ current }: { current: ScoutStage }) {
   const currentIdx = SCOUT_STAGES.findIndex((s) => s.id === current);
   return (
-    <ol className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:gap-2">
-      {TRACKER_STAGES.map((stage, idx) => {
-        const active = stage.id === current || (current === "completed" && idx === TRACKER_STAGES.length - 1);
-        const done = currentIdx > idx || current === "completed";
-        return (
-          <li
-            key={stage.id}
-            className={`flex-1 rounded px-3 py-2 font-[family-name:var(--font-sans)] text-sm ${
-              active
-                ? "bg-[var(--accent)] text-white"
-                : done
-                  ? "border border-[var(--accent)] text-[var(--accent)]"
-                  : "border border-[var(--muted)]/30 text-[var(--muted)]"
-            }`}
-          >
-            <span className="block text-xs opacity-80">{idx + 1}</span>
-            {stage.label}
-          </li>
-        );
-      })}
-    </ol>
+    <div className="@container mt-8">
+      <ol className="grid grid-cols-3 gap-2 @xl:grid-cols-5">
+        {TRACKER_STAGES.map((stage, idx) => {
+          const active = stage.id === current || (current === "completed" && idx === TRACKER_STAGES.length - 1);
+          const done = currentIdx > idx || current === "completed";
+          return (
+            <li
+              key={stage.id}
+              className={`rounded px-2 py-2 @xl:px-3 font-[family-name:var(--font-sans)] text-sm ${
+                active
+                  ? "bg-[var(--accent)] text-white"
+                  : done
+                    ? "border border-[var(--accent)] text-[var(--accent)]"
+                    : "border border-[var(--muted)]/30 text-[var(--muted)]"
+              }`}
+            >
+              <span className="block text-xs opacity-80">{idx + 1}</span>
+              {stage.label}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -112,7 +116,7 @@ export function BriefSummary({ brief }: { brief: ScoutBrief }) {
       </p>
       <p className="mt-2">Areas: {brief.preferred_areas}</p>
       {brief.move_in_date ? (
-        <p className="mt-2">Move-in: {brief.move_in_date}</p>
+        <p className="mt-2">Move-in: {formatDay(brief.move_in_date)}</p>
       ) : null}
       {brief.assigned_scout_email ? (
         <p className="mt-2">Scout: {brief.assigned_scout_email}</p>
@@ -154,7 +158,7 @@ export function StageLogList({
         return (
           <li key={log.id} className="border-b border-[var(--muted)]/20 pb-3">
             <p className="text-xs text-[var(--muted)]">
-              {new Date(log.created_at).toLocaleString()} · {log.stage}
+              {formatMoment(log.created_at)} · {stageLabel(log.stage)}
               {log.updated_by_email ? ` · ${log.updated_by_email}` : ""}
             </p>
             <p className="mt-1">{log.notes || "—"}</p>

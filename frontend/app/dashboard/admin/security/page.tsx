@@ -14,6 +14,7 @@ import {
 } from "@/lib/security";
 import { DashboardChrome } from "../../_components/ScoutUi";
 import { AdminNav } from "../_components/AdminNav";
+import { formatMoment } from "@/lib/dates";
 
 function remainingWindow(windowEndsAt: string): string {
   const seconds = (new Date(windowEndsAt).getTime() - Date.now()) / 1000;
@@ -118,9 +119,9 @@ function AdminSecurityBody() {
                   )}
                 </p>
                 <p className="mt-1 text-[var(--muted)]">
-                  First seen {new Date(entry.first_seen).toLocaleString()} ·
-                  last seen {new Date(entry.last_seen).toLocaleString()} ·
-                  record expires {new Date(entry.expires_at).toLocaleString()}
+                  First seen {formatMoment(entry.first_seen)} ·
+                  last seen {formatMoment(entry.last_seen)} ·
+                  record expires {formatMoment(entry.expires_at)}
                 </p>
               </li>
             ))}

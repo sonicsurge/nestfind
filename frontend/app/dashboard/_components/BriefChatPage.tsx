@@ -23,6 +23,8 @@ import {
 } from "@/lib/chat";
 import { getStoredUser } from "@/lib/auth";
 import { RequireAuth } from "@/lib/require-auth";
+import { formatMoment } from "@/lib/dates";
+import { getSeekerBrief } from "@/lib/scouts";
 
 function MessageBubble({
   message,
@@ -106,7 +108,7 @@ function MessageBubble({
             mine ? "text-white/75" : "text-[var(--muted)]"
           }`}
         >
-          <span>{new Date(message.created_at).toLocaleString()}</span>
+          <span>{formatMoment(message.created_at)}</span>
           <button
             type="button"
             onClick={() => onReply(message)}
@@ -134,6 +136,8 @@ function ChatBody({
       ? `/dashboard/scout/briefs/${briefId}/chat`
       : `/dashboard/${role}/briefs/${briefId}/chat`;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [waitingForScout, setWaitingForScout] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [draft, setDraft] = useState("");
@@ -175,6 +179,7 @@ function ChatBody({
       try {
         const batch = await fetchBriefChat(briefId, after);
         setError(null);
+        setWaitingForScout(false);
         setMessages((prev) => {
           if (replace || !after) {
             // Full reload when after is omitted
@@ -188,10 +193,24 @@ function ChatBody({
           return next;
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not load chat.");
+        // The server refuses the chat until a scout is assigned. Tell the
+        // client that, because the brief itself is theirs to read.
+        const brief =
+          role === "scout" ? null : await getSeekerBrief(briefId).catch(() => null);
+        const waiting = brief !== null && !brief.assigned_scout;
+        setWaitingForScout(waiting);
+        setError(
+          waiting
+            ? null
+            : err instanceof Error
+              ? err.message
+              : "Could not load chat.",
+        );
+      } finally {
+        setLoaded(true);
       }
     },
-    [briefId],
+    [briefId, role],
   );
 
   useEffect(() => {
@@ -350,7 +369,11 @@ function ChatBody({
         >
           {messages.length === 0 && !error ? (
             <li className="m-auto text-center font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
-              No messages yet. Say hello.
+              {!loaded
+                ? "Loading messages…"
+                : waitingForScout
+                  ? "Chat opens when a scout is assigned to this brief."
+                  : "No messages yet. Say hello."}
             </li>
           ) : null}
           {messages.map((m) => (
@@ -390,21 +413,23 @@ function ChatBody({
             <button
               type="button"
               onClick={() => imageInputRef.current?.click()}
-              className="rounded border border-[var(--muted)]/30 px-2.5 py-2 text-sm"
+              disabled={waitingForScout}
+              className="rounded border border-[var(--muted)]/30 px-2.5 py-2 text-sm disabled:opacity-60"
             >
               Photo
             </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="rounded border border-[var(--muted)]/30 px-2.5 py-2 text-sm"
+              disabled={waitingForScout}
+              className="rounded border border-[var(--muted)]/30 px-2.5 py-2 text-sm disabled:opacity-60"
             >
               File
             </button>
             <button
               type="button"
               onClick={() => setLocationOpen(true)}
-              disabled={pending}
+              disabled={pending || waitingForScout}
               className="rounded border border-[var(--muted)]/30 px-2.5 py-2 text-sm disabled:opacity-60"
             >
               Location
@@ -437,11 +462,12 @@ function ChatBody({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="Type a message"
+              disabled={waitingForScout}
               className="min-w-0 flex-1 rounded-xl border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-white/70 px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
             />
             <button
               type="submit"
-              disabled={pending || !draft.trim()}
+              disabled={pending || waitingForScout || !draft.trim()}
               className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm text-white disabled:opacity-60"
             >
               Send

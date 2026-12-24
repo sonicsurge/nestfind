@@ -25,6 +25,29 @@ test("a visitor filters homes and opens one without seeing private details", asy
   expect(contact.status()).toBe(401);
 });
 
+test("the map shows every price, on a phone too", async ({ page, isMobile }) => {
+  await page.goto("/browse/general");
+  if (isMobile) await page.getByRole("button", { name: "Map", exact: true }).click();
+  const map = page.locator(".leaflet-container");
+  await map.scrollIntoViewIfNeeded();
+  await expect(page.locator(".nestfind-price-pin").first()).toBeVisible();
+  await expect
+    .poll(() =>
+      map.evaluate((node) => {
+        const frame = node.getBoundingClientRect();
+        return [...node.querySelectorAll(".nestfind-price-pin__label")].filter((pin) => {
+          const box = pin.getBoundingClientRect();
+          const middle = [box.left + box.width / 2, box.top + box.height / 2];
+          return (
+            middle[0] < frame.left || middle[0] > frame.right ||
+            middle[1] < frame.top || middle[1] > frame.bottom
+          );
+        }).length;
+      }),
+    )
+    .toBe(0);
+});
+
 test("the photo gallery shows every photo", async ({ page }) => {
   const list = await page.request.get("/api/v1/listings/?mode=general&page_size=50");
   const homes: { id: string; photos: unknown[] }[] = (await list.json()).results;

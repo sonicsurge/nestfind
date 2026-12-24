@@ -45,7 +45,7 @@ export function PasswordResetForm({ mode = "page" }: Props) {
   return (
     <AuthModalShell
       title="Reset password"
-      description="We will email a reset link if that address has an account. Locally, check the Django console for the link."
+      description="We will email a reset link if that address has an account."
       closeTo={closeTo}
       mode={mode}
     >

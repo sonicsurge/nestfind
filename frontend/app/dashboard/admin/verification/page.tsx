@@ -11,6 +11,7 @@ import {
 } from "@/lib/verification";
 import { RequireAuth } from "@/lib/require-auth";
 import { AdminNav } from "../_components/AdminNav";
+import { formatMoment } from "@/lib/dates";
 
 function AdminVerificationQueueBody() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -84,7 +85,7 @@ function AdminVerificationQueueBody() {
                     )}
                   </div>
                   <p className="mt-1 text-[var(--muted)]">
-                    Submitted {new Date(app.created_at).toLocaleString()}
+                    Submitted {formatMoment(app.created_at)}
                   </p>
                 </Link>
               </li>

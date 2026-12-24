@@ -129,6 +129,8 @@ export function BrowseMap({
   const routerRef = useRef(router);
   routerRef.current = router;
   const [mapReady, setMapReady] = useState(false);
+  /** Once someone moves the map, only a new search may move it again. */
+  const movedByUserRef = useRef(false);
 
   const pins = useMemo(() => listingsToPins(listings), [listings]);
   const pinsRef = useRef(pins);
@@ -155,6 +157,11 @@ export function BrowseMap({
         maxZoom: 18,
       }).addTo(map);
       mapRef.current = map;
+      const markMoved = () => {
+        movedByUserRef.current = true;
+      };
+      containerRef.current.addEventListener("pointerdown", markMoved);
+      containerRef.current.addEventListener("keydown", markMoved);
       requestAnimationFrame(() => {
         map.invalidateSize();
         if (!cancelled) setMapReady(true);
@@ -221,14 +228,22 @@ export function BrowseMap({
     async function fit() {
       const L = (await import("leaflet")).default;
       if (cancelled || !map) return;
+      map.invalidateSize();
       // Pins at filter time only. Infinite-scroll appends must not move the camera.
       fitMapToPins(map, L, pinsRef.current);
-      requestAnimationFrame(() => map.invalidateSize());
     }
 
+    movedByUserRef.current = false;
     void fit();
+    // On a phone the map starts hidden, without a size to fit the pins into.
+    const observer = new ResizeObserver(() => {
+      if (movedByUserRef.current) map.invalidateSize();
+      else void fit();
+    });
+    observer.observe(map.getContainer());
     return () => {
       cancelled = true;
+      observer.disconnect();
     };
   }, [fitKey, mapReady]);
 

@@ -15,6 +15,7 @@ import {
   type VerificationVaultField,
 } from "@/lib/verification";
 import { RequireAuth } from "@/lib/require-auth";
+import { formatMoment } from "@/lib/dates";
 
 const DOC_FIELDS: {
   field: VerificationVaultField;
@@ -224,7 +225,7 @@ function AdminVerificationDetailBody() {
                 Status: {app.status}
                 {app.has_approval_letter ? " · Includes approval letter" : ""}
                 {" · "}
-                Submitted {new Date(app.created_at).toLocaleString()}
+                Submitted {formatMoment(app.created_at)}
               </p>
             </>
           ) : (

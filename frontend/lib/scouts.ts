@@ -18,6 +18,10 @@ export const SCOUT_STAGES: { id: ScoutStage; label: string }[] = [
   { id: "completed", label: "Completed" },
 ];
 
+export function stageLabel(stage: ScoutStage): string {
+  return SCOUT_STAGES.find((entry) => entry.id === stage)?.label ?? stage;
+}
+
 export const PROMISE_BANNER =
   "You will never be asked to pay before a verified, accompanied viewing.";
 
@@ -44,6 +48,13 @@ export type ViewingStatus =
   | "attended"
   | "completed"
   | "cancelled";
+
+export const VIEWING_LABELS: Record<ViewingStatus, string> = {
+  scheduled: "Booked",
+  attended: "Attended, waiting for the client",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
 
 export type ViewingRecord = {
   id: string;
