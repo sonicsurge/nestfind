@@ -50,6 +50,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "apps.core.middleware.TrustedBFFClientIPMiddleware",
     "apps.core.middleware.SensitiveResponseHeadersMiddleware",
+    "apps.core.middleware.RefuseNullCharacterMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",

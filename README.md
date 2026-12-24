@@ -107,7 +107,7 @@ To change the code, see [local development](docs/local-development.md).
 
 ## Tests
 
-Every pull request runs 445 backend tests (87% branch coverage), 38 frontend tests, five
+Every pull request runs 459 backend tests (87% branch coverage), 38 frontend tests, five
 user journeys in a real browser, dependency audits and a secret scan. The backend tests
 use real PostgreSQL locks and real threads. [What is tested, and what is
 not](docs/testing.md).

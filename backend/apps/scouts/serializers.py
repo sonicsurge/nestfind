@@ -3,6 +3,7 @@ import json
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
+from apps.core.fields import CheckedJSONField
 from apps.listings.services import text_disclosure_findings
 from apps.scouts.models import (
     GuardianUpdateCode,
@@ -147,7 +148,7 @@ class ScoutBriefCreateSerializer(serializers.Serializer):
     budget_min_ksh = serializers.IntegerField(min_value=0)
     budget_max_ksh = serializers.IntegerField(min_value=0)
     preferred_areas = serializers.CharField(max_length=500)
-    must_haves = serializers.JSONField(required=False, default=dict)
+    must_haves = CheckedJSONField(required=False, default=dict)
     move_in_date = serializers.DateField(required=False, allow_null=True)
 
     def validate(self, attrs):

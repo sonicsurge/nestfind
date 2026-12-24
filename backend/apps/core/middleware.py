@@ -6,6 +6,7 @@ import re
 import time
 
 from django.conf import settings
+from django.http import JsonResponse
 
 
 class TrustedBFFClientIPMiddleware:
@@ -20,6 +21,24 @@ class TrustedBFFClientIPMiddleware:
             client_ip = request.META.get("HTTP_X_NESTFIND_CLIENT_IP", "").strip()
             if client_ip:
                 request.META["REMOTE_ADDR"] = client_ip
+        return self.get_response(request)
+
+
+class RefuseNullCharacterMiddleware:
+    """Refuse addresses with a null character, which PostgreSQL cannot store or search.
+
+    No form sends one. Request bodies are checked by the serializers.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if "%00" in request.get_full_path():
+            return JsonResponse(
+                {"detail": "The address contains a character that is not allowed."},
+                status=400,
+            )
         return self.get_response(request)
 
 

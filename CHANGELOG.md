@@ -9,6 +9,10 @@ What changed in each version, newest first. Version numbers follow
   after a few seconds. They are now plain sentences that stay until the next message.
 - **Safer:** an unexpected error can no longer show its internal text to a user. Only
   sentences written for users reach them.
+- **Fixed:** a null character in a search or a form, and a page number far past the last
+  page, caused a server error. They now get a normal answer.
+- **Fixed:** when staff added a second feature with the same name, visitors could not
+  filter homes by it.
 
 ## 1.0.0 (December 2026)
 

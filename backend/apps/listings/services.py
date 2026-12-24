@@ -866,7 +866,9 @@ def validate_public_listing_filters(params) -> None:
             raise RuleError("university_id must be a UUID.") from exc
     utilities = params.getlist("utilities") if hasattr(params, "getlist") else []
     if len(utilities) > 20 or any(
-        not re.fullmatch(r"[a-z_]{1,40}", value or "") for value in utilities
+        # A repeated name gets a number, such as "wifi_2".
+        not re.fullmatch(r"[a-z0-9_]{1,40}", value or "")
+        for value in utilities
     ):
         raise RuleError("Invalid utilities filter.")
     if utilities:
@@ -993,7 +995,8 @@ def paginate_queryset(qs: QuerySet, params, *, default_page_size: int = 20):
         "count": total,
         "page": page,
         "page_size": page_size,
-        "results": list(qs[start:end]),
+        # A page past the end is empty. PostgreSQL refuses a very large offset.
+        "results": list(qs[start:end]) if start < total else [],
     }
 
 
