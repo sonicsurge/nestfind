@@ -65,8 +65,8 @@ ssh -i ~/.ssh/nestfind-qemu-staging -o PasswordAuthentication=no \
 ```
 
 Preserve existing snapshots. Rebuild a new baseline with the reviewed bootstrap
-after verifying Node 20, npm, the protected tunnel capability, and key-only
-SSH. The normal launcher defaults to this new snapshot:
+after verifying the protected tunnel capability and key-only SSH. Each launch
+installs the supported Node.js release when the baseline holds an older one. The normal launcher defaults to this new snapshot:
 
 ```bash
 ./deploy/qemu/staging.sh stop

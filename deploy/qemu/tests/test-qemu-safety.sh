@@ -64,6 +64,14 @@ grep -Fq '/var/nestfind/current/.venv/bin/gunicorn' \
   deploy/qemu/systemd/nestfind-backend.service.template
 grep -Fq 'Service did not become active' deploy/qemu/configure-rehearsal-env.sh
 grep -Fq 'python3 -m venv "$release_dir/.venv"' deploy/qemu/install-release.sh
+# The guest, CI and Docker must build with the same Node.js release.
+node_major="$(sed -n 's/^readonly node_major=//p' deploy/qemu/install-node.sh)"
+grep -Fq "node-version: \"${node_major}\"" .github/workflows/ci.yml
+grep -Fq "node-version: \"${node_major}\"" .github/workflows/docker.yml
+[[ "$(grep -c "^FROM node:${node_major}-" frontend/Dockerfile)" == 2 ]]
+for script in vm-bootstrap install-release; do
+  grep -Fq 'deploy/qemu/install-node.sh' "deploy/qemu/${script}.sh"
+done
 grep -Fq 'tee node npm' deploy/qemu/staging.sh
 grep -Fq 'SSH_ASKPASS_REQUIRE=force' deploy/qemu/staging.sh
 grep -Fq 'Host Node major version must be 20 or newer' deploy/qemu/staging.sh
