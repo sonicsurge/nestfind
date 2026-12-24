@@ -3,6 +3,7 @@
 | Page | Read it to learn |
 |---|---|
 | [Product](product.md) | The problem, the users, and the promises the app keeps |
+| [Screenshots](screenshots.md) | Every page, as every role |
 | [Architecture](architecture.md) | The parts, how sign-in works, how homes and searches move |
 | [Data model](data-model.md) | The tables, and the rules the database enforces |
 | [Security](security.md) | What could go wrong, the protections, and what is still open |
