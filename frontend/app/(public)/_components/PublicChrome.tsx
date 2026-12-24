@@ -16,7 +16,9 @@ import {
   ensureAuthCrossTabSync,
   getAccessToken,
   getStoredUser,
+  hasSession,
   logout,
+  revalidateSession,
   type AuthUser,
 } from "@/lib/auth";
 
@@ -160,6 +162,8 @@ export function PublicHeader() {
     // does not restore a stale logged-out header while the session remains.
     window.addEventListener(AUTH_CHANGE_EVENT, syncUser);
     window.addEventListener("popstate", syncUser);
+    // A new tab has the session cookies, but does not know the user yet.
+    if (!getStoredUser() && hasSession()) void revalidateSession();
     return () => {
       window.removeEventListener(AUTH_CHANGE_EVENT, syncUser);
       window.removeEventListener("popstate", syncUser);

@@ -23,6 +23,8 @@ export type AuthTokens = {
 let currentUser: AuthUser | null = null;
 let authChannel: BroadcastChannel | null = null;
 let authSyncBound = false;
+/** Counts sign-ins and sign-outs, so that a slow answer cannot undo a newer one. */
+let authEpoch = 0;
 
 /** Dispatched on storeAuth / clearAuth so mounted chrome can refresh without a remount. */
 export const AUTH_CHANGE_EVENT = "nestfind-auth-change";
@@ -40,9 +42,14 @@ function getAuthChannel(): BroadcastChannel | null {
   return authChannel;
 }
 
-function notifyAuthChange(): void {
-  if (!isBrowser()) return;
-  window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+function notifyThisTab(): void {
+  if (isBrowser()) window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+}
+
+/** For sign-in and sign-out only: each message makes every other tab ask the server. */
+function notifyAllTabs(): void {
+  authEpoch += 1;
+  notifyThisTab();
   getAuthChannel()?.postMessage({ type: "changed" });
 }
 
@@ -62,7 +69,7 @@ export function getStoredUser(): AuthUser | null {
 
 export function storeAuth(payload: AuthTokens): void {
   currentUser = payload.user;
-  notifyAuthChange();
+  notifyAllTabs();
 }
 
 export function clearAuth(): void {
@@ -73,7 +80,7 @@ export function clearAuth(): void {
     localStorage.removeItem("nestfind_refresh");
     localStorage.removeItem("nestfind_user");
   }
-  notifyAuthChange();
+  notifyAllTabs();
 }
 
 export function csrfHeaders(): Record<string, string> {
@@ -83,6 +90,11 @@ export function csrfHeaders(): Record<string, string> {
     .find((entry) => entry.startsWith("nestfind_csrf="))
     ?.split("=", 2)[1];
   return csrf ? { "X-Nestfind-CSRF": decodeURIComponent(csrf) } : {};
+}
+
+/** True when this browser holds a session, even if this tab does not know the user yet. */
+export function hasSession(): boolean {
+  return "X-Nestfind-CSRF" in csrfHeaders();
 }
 
 export function dashboardPathForRole(role: Role): string {
@@ -158,17 +170,25 @@ async function parseJson(res: Response): Promise<ApiErrorBody | null> {
 /**
  * Revalidate the cookie session against `/auth/me/`.
  * Clears local auth when the BFF session is gone so peer tabs converge.
+ * A successful check stays in this tab. Announcing it would make the other tabs
+ * check and announce as well, without end.
  */
 export async function revalidateSession(): Promise<AuthUser | null> {
+  const epoch = authEpoch;
   try {
     const me = await fetchMe();
-    storeAuth({ user: me });
+    if (epoch !== authEpoch) return currentUser;
+    currentUser = me;
+    notifyThisTab();
     return me;
-  } catch {
+  } catch (error) {
+    if (epoch !== authEpoch || !(error instanceof SessionEnded)) {
+      return currentUser;
+    }
     if (currentUser !== null) {
       clearAuth();
     } else {
-      notifyAuthChange();
+      notifyThisTab();
     }
     return null;
   }
@@ -249,13 +269,17 @@ export async function login(
   return body as unknown as AuthTokens;
 }
 
+/** The server answered that nobody is signed in. A failed connection is not that. */
+class SessionEnded extends Error {}
+
 export async function fetchMe(): Promise<AuthUser> {
   const res = await fetch(apiUrl(`/api/v1/auth/me/`), {
     credentials: "same-origin",
   });
   const body = await parseJson(res);
   if (!res.ok) {
-    throw new Error(formatApiError(body, "Not authenticated."));
+    const message = formatApiError(body, "Not authenticated.");
+    throw res.status === 401 ? new SessionEnded(message) : new Error(message);
   }
   return body as unknown as AuthUser;
 }

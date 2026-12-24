@@ -3,10 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import {
+  AUTH_CHANGE_EVENT,
   clearAuth,
   dashboardPathForRole,
   ensureAuthCrossTabSync,
   fetchMe,
+  getStoredUser,
   OPEN_LOGIN_STORAGE_KEY,
   storeAuth,
   type AuthUser,
@@ -26,6 +28,8 @@ export function RequireAuth({ children, allowedRoles }: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    /** The person whose page is on screen. */
+    let shown: AuthUser | null = null;
     const roles = rolesKey ? (rolesKey.split(",") as Role[]) : undefined;
 
     function redirectAway(
@@ -85,6 +89,7 @@ export function RequireAuth({ children, allowedRoles }: Props) {
           return;
         }
         storeAuth({ user: me });
+        shown = me;
         setUser(me);
         setReady(true);
       } catch {
@@ -98,11 +103,26 @@ export function RequireAuth({ children, allowedRoles }: Props) {
 
     void verify();
 
+    function conceal() {
+      shown = null;
+      setUser(null);
+      setReady(false);
+    }
+
+    /** Another tab signed out, or signed in as someone else. */
+    function onAuthChange() {
+      const now = getStoredUser();
+      if (!shown || now?.id === shown.id) return;
+      conceal();
+      const action = protectedRestoreAction({ type: "logout" });
+      if (now) void verify();
+      else if (action.navigate) window.location.replace(action.navigate);
+    }
+
     function concealForRestore(kind: "pageshow" | "popstate", persisted = false) {
       const action = protectedRestoreAction({ type: kind, persisted });
       if (!action.conceal) return;
-      setUser(null);
-      setReady(false);
+      conceal();
       if (action.clearSession) clearAuth();
       void verify();
     }
@@ -113,11 +133,13 @@ export function RequireAuth({ children, allowedRoles }: Props) {
     const onPopState = () => {
       concealForRestore("popstate");
     };
+    window.addEventListener(AUTH_CHANGE_EVENT, onAuthChange);
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("popstate", onPopState);
 
     return () => {
       cancelled = true;
+      window.removeEventListener(AUTH_CHANGE_EVENT, onAuthChange);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("popstate", onPopState);
     };
