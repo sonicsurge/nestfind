@@ -93,6 +93,11 @@ ensure_local_prerequisites() {
 
   if [[ ! -x "$repo_root/backend/.venv/bin/python" ]]; then
     python3 -m venv "$repo_root/backend/.venv"
+  fi
+  # Check for Django itself, so an install that was interrupted runs again.
+  if ! "$repo_root/backend/.venv/bin/python" -c 'import django' 2>/dev/null; then
+    "$repo_root/backend/.venv/bin/pip" install --require-hashes \
+      -r "$repo_root/backend/requirements.lock"
     "$repo_root/backend/.venv/bin/pip" install -r "$repo_root/backend/requirements-dev.txt"
   fi
 
