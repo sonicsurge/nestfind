@@ -226,7 +226,8 @@ PENDING = [
 REJECTED = home(
     "Cheap bedsitter, pay today", "bedsitter", "Zimmerman, Nairobi", 5000,
     "S5GFL81F72 S1ZAC7EE3A",
-    "Very cheap room, available now.", days=4, badge="none",
+    "Empty bedsitter at a very low price, available now.",
+    furnished=False, days=4, badge="none",
 )
 REJECTION_REASON = (
     "The photos show a furnished lounge, but the listing describes an empty "

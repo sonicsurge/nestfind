@@ -40,7 +40,7 @@ function ConfirmForm() {
     <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4">
       {!resetCredentials.uid || !resetCredentials.token ? (
         <p className="font-[family-name:var(--font-sans)] text-sm text-red-700">
-          Missing reset token. Open the link from your email (or Django console).
+          Missing reset token. Open the link from your email.
         </p>
       ) : null}
       <label className="flex flex-col gap-1 font-[family-name:var(--font-sans)] text-sm">

@@ -7,6 +7,7 @@ import { ListingPhotoGallery } from "@/app/(public)/listings/[id]/ListingPhotoGa
 import { COPY } from "@/lib/content-defaults";
 import { useUtilityOptions } from "@/lib/content-hooks";
 import type { Listing, ListingContact } from "@/lib/listings";
+import { formatMoment } from "@/lib/dates";
 
 const DESCRIPTION_PREVIEW = 320;
 
@@ -281,7 +282,7 @@ export function ListingPublicView({
               <p className="mt-2 text-sm text-[var(--muted)]">
                 Shown because your accompanied viewing is scheduled.
                 {contact.access_expires_at
-                  ? ` Access ends ${new Date(contact.access_expires_at).toLocaleString()}.`
+                  ? ` Access ends ${formatMoment(contact.access_expires_at)}.`
                   : ""}
               </p>
               <dl className="mt-4 space-y-2 text-sm text-[var(--foreground)]">

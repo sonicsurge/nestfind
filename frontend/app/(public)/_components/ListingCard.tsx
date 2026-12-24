@@ -87,7 +87,7 @@ export function ListingCard({
             <img
               src={photo}
               alt=""
-              className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+              className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
             />
           ) : (
             <div className="flex h-full min-h-[9.5rem] items-center justify-center font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">

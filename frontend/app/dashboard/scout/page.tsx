@@ -12,8 +12,9 @@ import {
   GUARDIAN_UPDATE_OPTIONS,
   listScoutBriefs,
   scheduleViewing,
-  updateScoutBriefStage,
   SCOUT_STAGES,
+  updateScoutBriefStage,
+  VIEWING_LABELS,
   type GuardianUpdateCode,
   type ScoutBrief,
   type ScoutStage,
@@ -24,6 +25,7 @@ import {
   StageLogList,
   StageStepper,
 } from "../_components/ScoutUi";
+import { formatMoment } from "@/lib/dates";
 
 function nextStage(current: ScoutStage): ScoutStage | null {
   const idx = SCOUT_STAGES.findIndex((s) => s.id === current);
@@ -380,9 +382,9 @@ function ScoutDashboardBody() {
                       className="border-t border-[var(--muted)]/20 pt-3"
                     >
                       <p>
-                        {viewing.status} ·{" "}
+                        {VIEWING_LABELS[viewing.status]} ·{" "}
                         {viewing.scheduled_for
-                          ? new Date(viewing.scheduled_for).toLocaleString()
+                          ? formatMoment(viewing.scheduled_for)
                           : "unscheduled"}
                       </p>
                       {viewing.status === "scheduled" ? (

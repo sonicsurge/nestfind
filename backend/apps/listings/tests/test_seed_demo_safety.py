@@ -21,6 +21,8 @@ from django.core.management.base import CommandError
 from django.test import override_settings
 
 from apps.accounts.models import User
+from apps.scouts.chat_services import list_messages
+from apps.scouts.models import ScoutBrief
 
 SEED_DEMO_PATH = (
     Path(__file__).resolve().parent.parent  # apps/listings
@@ -142,6 +144,11 @@ def test_if_needed_seeds_once_and_keeps_the_saved_logins(tmp_path, capsys):
     users = User.objects.count()
 
     call_command("seed_demo", if_needed=True, credentials_out=str(creds_out))
+
+    # Scouts read only what was written after they were assigned (ADR-009).
+    brief = ScoutBrief.objects.get(client__email="demo.seeker@nestfind.local")
+    seen = list_messages(brief.chat_thread, brief=brief, caller=brief.assigned_scout)
+    assert len(seen) == brief.chat_thread.messages.count() > 0
 
     assert "already loaded" in capsys.readouterr().out
     assert creds_out.read_text() == first

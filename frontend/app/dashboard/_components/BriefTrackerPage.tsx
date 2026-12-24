@@ -10,6 +10,7 @@ import {
   createOrRotateBriefShare,
   getSeekerBrief,
   revokeBriefShare,
+  VIEWING_LABELS,
   type BriefShareLink,
   type ScoutBrief,
 } from "@/lib/scouts";
@@ -19,6 +20,7 @@ import {
   StageLogList,
   StageStepper,
 } from "./ScoutUi";
+import { formatMoment } from "@/lib/dates";
 
 function ParentSharePanel({ briefId }: { briefId: string }) {
   const [share, setShare] = useState<BriefShareLink | null>(null);
@@ -105,7 +107,7 @@ function ParentSharePanel({ briefId }: { briefId: string }) {
             className="mt-1 w-full rounded border border-[var(--muted)]/30 bg-transparent px-3 py-2 text-sm"
           />
           <p className="mt-2 text-xs text-[var(--muted)]">
-            Expires {new Date(share.expires_at).toLocaleString()}
+            Expires {formatMoment(share.expires_at)}
           </p>
         </div>
       ) : null}
@@ -207,9 +209,9 @@ function TrackerBody({
                   {(brief.viewings ?? []).map((viewing) => (
                     <li key={viewing.id}>
                       <p>
-                        {viewing.status}
+                        {VIEWING_LABELS[viewing.status]}
                         {viewing.scheduled_for
-                          ? ` · ${new Date(viewing.scheduled_for).toLocaleString()}`
+                          ? ` · ${formatMoment(viewing.scheduled_for)}`
                           : ""}
                       </p>
                       {viewing.status === "attended" ? (

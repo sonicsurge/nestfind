@@ -404,10 +404,13 @@ class Command(BaseCommand):
             logs = list(brief.stage_logs.order_by("created_at"))
             for step, log in enumerate(logs):
                 share = step / len(logs)
-                type(log).objects.filter(pk=log.pk).update(
-                    created_at=self._ago(brief.days * (1 - share))
-                )
-            type(brief).objects.filter(pk=brief.pk).update(created_at=self._ago(brief.days))
+                log.created_at = self._ago(brief.days * (1 - share))
+                type(log).objects.filter(pk=log.pk).update(created_at=log.created_at)
+            times = {"created_at": self._ago(brief.days)}
+            if brief.assigned_scout_id:
+                # A scout reads the chat from this moment on (ADR-009).
+                times["scout_assigned_at"] = logs[1].created_at
+            type(brief).objects.filter(pk=brief.pk).update(**times)
 
         # Waiting for a scout
         finish(start(people["STUDENT"], 8000, 15000, "Ngara, Parklands", 1, wifi=True, water=True))

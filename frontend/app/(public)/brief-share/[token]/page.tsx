@@ -13,6 +13,13 @@ import {
   type PublicBriefShare,
   type ScoutStage,
 } from "@/lib/scouts";
+import { formatDay, formatMoment } from "@/lib/dates";
+
+const MUST_HAVE_LABELS: Record<string, string> = {
+  wifi: "Wi-Fi",
+  furnished: "Furnished",
+  parking: "Parking",
+};
 
 const HIDDEN_MUST_HAVE_KEYS = new Set([
   "listing_id",
@@ -131,12 +138,12 @@ export default function PublicBriefSharePage() {
           </strong>
         </p>
         <p>Preferred areas: {data.preferred_areas}</p>
-        {data.move_in_date ? <p>Move-in: {data.move_in_date}</p> : null}
+        {data.move_in_date ? <p>Move-in: {formatDay(data.move_in_date)}</p> : null}
         {mustHaveEntries.length ? (
           <ul className="mt-2 list-inside list-disc text-[var(--muted)]">
             {mustHaveEntries.map(([key, value]) => (
               <li key={key}>
-                {key}
+                {MUST_HAVE_LABELS[key] ?? key}
                 {value === true ? "" : `: ${String(value)}`}
               </li>
             ))}
@@ -164,7 +171,7 @@ export default function PublicBriefSharePage() {
 
       {data.expires_at ? (
         <p className="mt-10 text-xs text-[var(--muted)]">
-          This link expires {new Date(data.expires_at).toLocaleString()}.
+          This link expires {formatMoment(data.expires_at)}.
         </p>
       ) : null}
     </main>

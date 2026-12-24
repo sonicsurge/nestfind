@@ -15,6 +15,7 @@ import {
   type Listing,
 } from "@/lib/listings";
 import { RequireAuth } from "@/lib/require-auth";
+import { formatMoment } from "@/lib/dates";
 
 function DisclosureAccessBody() {
   const [listingQuery, setListingQuery] = useState("");
@@ -176,7 +177,7 @@ function DisclosureAccessBody() {
                         {" "}
                         {grant.party === "scout" ? grant.assigned_scout_email : grant.seeker_email}
                       </p>
-                      <p className="mt-1 text-[var(--muted)]">Viewing: {new Date(grant.scheduled_for).toLocaleString()} · Expires: {new Date(grant.expires_at).toLocaleString()}</p>
+                      <p className="mt-1 text-[var(--muted)]">Viewing: {formatMoment(grant.scheduled_for)} · Expires: {formatMoment(grant.expires_at)}</p>
                       {grant.active ? (
                         <div className="mt-3 flex flex-wrap gap-2">
                           <input className="min-w-[15rem] rounded border border-[var(--muted)]/30 bg-transparent px-3 py-1.5" value={revokeReason[grant.id] || ""} onChange={(event) => setRevokeReason((current) => ({ ...current, [grant.id]: event.target.value }))} placeholder="Reason to revoke" />
