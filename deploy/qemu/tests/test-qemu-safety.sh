@@ -64,6 +64,14 @@ grep -Fq '/var/nestfind/current/.venv/bin/gunicorn' \
   deploy/qemu/systemd/nestfind-backend.service.template
 grep -Fq 'Service did not become active' deploy/qemu/configure-rehearsal-env.sh
 grep -Fq 'python3 -m venv "$release_dir/.venv"' deploy/qemu/install-release.sh
+# The guest, CI and Docker must build with the same Node.js release.
+node_major="$(sed -n 's/^readonly node_major=//p' deploy/qemu/install-node.sh)"
+grep -Fq "node-version: \"${node_major}\"" .github/workflows/ci.yml
+grep -Fq "node-version: \"${node_major}\"" .github/workflows/docker.yml
+[[ "$(grep -c "^FROM node:${node_major}-" frontend/Dockerfile)" == 2 ]]
+for script in vm-bootstrap install-release; do
+  grep -Fq 'deploy/qemu/install-node.sh' "deploy/qemu/${script}.sh"
+done
 grep -Fq 'tee node npm' deploy/qemu/staging.sh
 grep -Fq 'SSH_ASKPASS_REQUIRE=force' deploy/qemu/staging.sh
 grep -Fq 'Host Node major version must be 20 or newer' deploy/qemu/staging.sh
@@ -244,6 +252,10 @@ done
 # 1. vm-bootstrap.sh must create /etc/nestfind/rehearsal.marker.
 grep -Fq '/etc/nestfind/rehearsal.marker' deploy/qemu/vm-bootstrap.sh
 
+# Only the bootstrap may create it; the launcher checks for it before building.
+[[ "$(git grep -lF 'install -m 0444 -o root -g nestfind /dev/null /etc/nestfind/rehearsal.marker')" == "$(printf '%s\n' deploy/qemu/tests/test-qemu-safety.sh deploy/qemu/vm-bootstrap.sh)" ]]
+grep -Fq '[[ -f /etc/nestfind/rehearsal.marker ]]' deploy/qemu/guest-stage-launch.sh
+
 # 2. seed_demo.py must not contain any hardcoded fixture password literals.
 for literal in DemoAdmin123 DemoPoster123 DemoScout123 DemoSeeker123 DemoStudent123 DemoPending123 DemoLetter123; do
   if grep -Fq "$literal" backend/apps/listings/management/commands/seed_demo.py; then
@@ -266,5 +278,8 @@ grep -Eq 'chmod (0?600)' deploy/qemu/configure-rehearsal-env.sh
 # 6. staging.sh must retrieve the credentials file and chmod 0600 on the host.
 grep -Fq 'demo-credentials' deploy/qemu/staging.sh
 grep -Eq 'chmod (0?600)' deploy/qemu/staging.sh
+# The temporary address is private too, and it goes away when the guest stops.
+grep -Fq '(umask 077; printf' deploy/qemu/staging.sh
+[[ "$(grep -Fc 'rm -f -- "$url_file"' deploy/qemu/staging.sh)" == 2 ]]
 
 printf '%s\n' 'QEMU safety helpers passed.'

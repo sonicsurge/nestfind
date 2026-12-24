@@ -19,7 +19,7 @@ approval, synthetic data, private URL handling, and a recorded access-control ga
 
 ## Launch it day to day
 
-Once the guest bootstrap and `clean-os-hardened-v2-ssh` snapshot exist, this is the
+Once the guest bootstrap and `clean-os-hardened-v3-ssh` snapshot exist, this is the
 normal operator workflow from the Fedora host:
 
 ```bash
@@ -47,6 +47,17 @@ off the guest, revoking the temporary tunnel.
 ./deploy/qemu/staging.sh start
 ```
 
+### Take the screenshots
+
+This command starts the guest, signs in as every demo role, captures every page,
+writes [the gallery](../../docs/screenshots.md), and stops the guest again:
+
+```bash
+./deploy/qemu/take-screenshots.sh
+```
+
+It needs the installed packages of `frontend/`, and a Chromium browser.
+
 The remaining sections document one-time construction and the manual recovery
 path. Use them only when diagnosing the automated launcher or rebuilding its
 baseline.
@@ -64,20 +75,19 @@ ssh -i ~/.ssh/nestfind-qemu-staging -o PasswordAuthentication=no \
   VM_USER@VM_ADDRESS 'hostname; id'
 ```
 
-Preserve existing snapshots. Rebuild a new baseline with the reviewed bootstrap
-after verifying Node 20, npm, the protected tunnel capability, and key-only
-SSH. The normal launcher defaults to this new snapshot:
+Preserve existing snapshots. When `vm-bootstrap.sh` changes, make a new baseline
+from an existing one. This command starts the selected clean snapshot, runs the
+bootstrap inside the guest, and saves the result under a new name:
 
 ```bash
-./deploy/qemu/staging.sh stop
-NESTFIND_VM_SNAPSHOT=clean-os-hardened-v2 \
-  ./deploy/qemu/host-snapshot.sh create
 NESTFIND_QEMU_SNAPSHOT=clean-os-hardened-v2-ssh \
-  NESTFIND_ALLOWED_MAIL='reviewer@example.com' ./deploy/qemu/staging.sh start
+  NESTFIND_QEMU_NEW_SNAPSHOT=clean-os-hardened-v3-ssh \
+  MAILPIT_VERSION='<pinned-version>' MAILPIT_SHA256='<published-sha256>' \
+  ./deploy/qemu/staging.sh baseline
 ```
 
-Create the `-ssh` child only after key-only authentication is confirmed. Never
-delete or overwrite the original snapshots.
+It refuses a name that is already in use. Never delete or overwrite the original
+snapshots.
 
 ## 1. Build the clean guest
 
@@ -105,7 +115,7 @@ MAILPIT_VERSION='<pinned-version>' MAILPIT_SHA256='<published-sha256>' \
 Before installing any release or making any fixture, shut down the guest and
 make the reusable baseline. The helper refuses to overwrite an existing
 baseline. Revert to it before every later rehearsal; it requests a graceful
-shutdown and refuses to force-stop a guest that has not shut down in 30 seconds.
+shutdown and refuses to force-stop a guest that has not shut down in three minutes.
 
 ```bash
 sudo virsh shutdown nestfind-pr10-rehearsal

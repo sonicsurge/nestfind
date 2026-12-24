@@ -69,9 +69,9 @@ export function LoginForm({ mode = "page" }: Props) {
       storeAuth(payload);
       // replace so hub Close / back does not return to /login (which would re-open the hub)
       router.replace(resolveAuthNextPath(payload.user.role, nextPath));
+      // Stay on "Signing in…" until the next page is there.
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid email or password.");
-    } finally {
       setPending(false);
     }
   }

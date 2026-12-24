@@ -112,8 +112,11 @@ done
 # BFF upstream health probe (ADR-010): verify that Django
 # accepts requests from the BFF using the public hostname via the /etc/hosts
 # loopback mapping.  A 400 here means the mapping above did not take effect.
+# The BFF also passes on that the visitor used HTTPS; without it Django answers
+# with a redirect to HTTPS (301).
 bff_status="$(curl -s -o /dev/null -w "%{http_code}" \
-  -H "Host: ${hostname}" http://127.0.0.1:8000/api/v1/health/)"
+  -H "Host: ${hostname}" -H "X-Forwarded-Proto: https" \
+  http://127.0.0.1:8000/api/v1/health/)"
 if [[ "${bff_status}" != "200" ]]; then
   echo "BFF health probe failed: http://127.0.0.1:8000/api/v1/health/ returned ${bff_status}" >&2
   echo "Ensure /etc/hosts maps ${hostname} to 127.0.0.1 and API_ORIGIN matches." >&2

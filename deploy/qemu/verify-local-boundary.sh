@@ -90,9 +90,9 @@ check_security_headers() {
     fi
   done
 
-  # script-src must not contain 'unsafe-inline' anywhere in the response.
-  if echo "$headers" | grep -qi "content-security-policy" &&
-     echo "$headers" | grep -i "content-security-policy" | grep -qi "script-src.*'unsafe-inline'"; then
+  # Look at the script-src directive alone: style-src may allow 'unsafe-inline'.
+  if grep -i '^content-security-policy:' <<< "$headers" | tr ';' '\n' \
+    | grep -i 'script-src' | grep -qi "'unsafe-inline'"; then
     echo "${label}: 'unsafe-inline' found in script-src CSP" >&2
     return 1
   fi

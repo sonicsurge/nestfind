@@ -6,7 +6,7 @@ changing the code.
 ## What you need
 
 - Python 3.14
-- Node.js 20 or newer
+- Node.js 24, the version that CI and Docker use
 - Docker with Compose, for PostgreSQL and Redis
 
 ## Start and stop

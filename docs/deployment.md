@@ -41,8 +41,9 @@ a server would, loads the demo, and opens a temporary public address:
 ```
 
 It found problems that no unit test could: a Python environment that broke when a
-release was moved into place, checks that ran before the services were ready, and
-service files left over from an older release. The full guide is in
+release was moved into place, checks that ran before the services were ready, service
+files left over from an older release, and error pages after an update had restarted
+the database. All [screenshots](screenshots.md) come from this machine. The full guide is in
 [`deploy/qemu/README.md`](../deploy/qemu/README.md), and
 [ADR-015](adr/015-rehearsal-server.md) explains why it exists.
 

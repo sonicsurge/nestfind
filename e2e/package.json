@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "screenshots": "node screenshots.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -10,8 +10,10 @@ payment before a viewing.**
 A full-stack web app for finding homes and student housing in Kenya. Django REST
 Framework and PostgreSQL hold the rules, and Next.js serves the pages.
 
-[Run it](#run-it) · [How it works](#how-it-works) · [Documentation](docs/README.md) ·
-[How I built this](docs/how-i-built-this.md)
+[Run it](#run-it) · [Screenshots](docs/screenshots.md) · [How it works](#how-it-works) ·
+[Documentation](docs/README.md) · [How I built this](docs/how-i-built-this.md)
+
+[![Search results with prices on a map](docs/screenshots/browse-homes.webp)](docs/screenshots.md)
 
 ## The problem
 
@@ -21,6 +23,15 @@ students are easy targets. Nestfind answers with three promises, enforced by the
 - Every public home comes from a **landlord whose ID staff have checked**.
 - **Nobody pays before a viewing** that both the scout and the client confirm.
 - **Contact details and exact addresses** are shared with one person, for seven days.
+
+## A quick tour
+
+| | |
+|---|---|
+| [![A home with its photos](docs/screenshots/tour/listing.webp)](docs/screenshots/listing.webp)<br>**A home.** Visitors see the costs and an approximate area. Contact details stay private. | [![A search with its stages and viewings](docs/screenshots/tour/seeker-brief.webp)](docs/screenshots/seeker-brief.webp)<br>**A search with a scout.** The client follows every stage, viewing and note. |
+| [![A scout's page for one search](docs/screenshots/tour/scout-search.webp)](docs/screenshots/scout-search.webp)<br>**The scout.** Books viewings and moves the search forward, one stage at a time. | [![Homes waiting for review](docs/screenshots/tour/admin-listings.webp)](docs/screenshots/admin-listings.webp)<br>**Staff review.** Every home waits here until a person has checked it. |
+
+[See all 58 screenshots](docs/screenshots.md), for every role, on desktop and phone.
 
 ## Engineering highlights
 

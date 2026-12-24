@@ -12,23 +12,18 @@ set -euo pipefail
 command -v curl >/dev/null || { echo "curl is required." >&2; exit 1; }
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends \
+# A guest that has just started may still hold the package lists for its own check.
+apt-get update || { sleep 45; apt-get update; }
+apt-get install -y -o DPkg::Lock::Timeout=180 --no-install-recommends \
   age ca-certificates curl gnupg nginx postgresql redis-server rclone \
   python3 python3-venv python3-dev build-essential libpq-dev
 
-# Node 20 is intentionally installed from its vendor repository, rather than
-# accepting Ubuntu's changing default Node release.
-install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
-  | gpg --batch --yes --dearmor -o /etc/apt/keyrings/nodesource.gpg
-printf '%s\n' 'deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main' \
-  > /etc/apt/sources.list.d/nodesource.list
-cat > /etc/apt/preferences.d/nodesource-node20 <<'EOF'
-Package: nodejs
-Pin: origin deb.nodesource.com
-Pin-Priority: 1001
-EOF
+repo_root="${NESTFIND_REPO_ROOT:-/root/Nestfind}"
+[[ -d "$repo_root/deploy/qemu" ]] || {
+  echo "Set NESTFIND_REPO_ROOT to a checked-out Nestfind source tree." >&2
+  exit 1
+}
+bash "$repo_root/deploy/qemu/install-node.sh"
 
 # cloudflared must be recent enough to support --allowed-mail. Its repository
 # key is scoped to this one package source.
@@ -37,12 +32,7 @@ curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg \
 printf '%s\n' 'deb [signed-by=/etc/apt/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
   > /etc/apt/sources.list.d/cloudflared.list
 apt-get update
-apt-get install -y --allow-downgrades --no-install-recommends nodejs cloudflared
-node --version | grep -Eq '^v20\.' || {
-  echo "NodeSource Node 20 installation did not take effect." >&2
-  exit 1
-}
-npm --version >/dev/null
+apt-get install -y --no-install-recommends cloudflared
 cloudflared tunnel --help | grep -q -- '--allowed-mail' || {
   echo "Installed cloudflared does not support protected Quick Tunnels." >&2
   exit 1
@@ -84,11 +74,8 @@ redis_conf=/etc/redis/redis.conf
 sed -ri 's/^bind .*/bind 127.0.0.1 ::1/' "$redis_conf"
 sed -ri 's/^protected-mode .*/protected-mode yes/' "$redis_conf"
 
-repo_root="${NESTFIND_REPO_ROOT:-/root/Nestfind}"
-[[ -d "$repo_root/deploy/qemu" ]] || {
-  echo "Set NESTFIND_REPO_ROOT to a checked-out Nestfind source tree." >&2
-  exit 1
-}
+install -D -m 0644 "$repo_root/deploy/nginx/security-headers.conf.template" \
+  /etc/nginx/snippets/nestfind-security-headers.conf
 install -m 0644 "$repo_root/deploy/qemu/nginx/nestfind-quick-tunnel.conf.template" \
   /etc/nginx/sites-available/nestfind-quick-tunnel.conf
 ln -sfn /etc/nginx/sites-available/nestfind-quick-tunnel.conf /etc/nginx/sites-enabled/nestfind-quick-tunnel.conf

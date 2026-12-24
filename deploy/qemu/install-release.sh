@@ -30,19 +30,12 @@ if [[ ! -f "$release_dir/.nestfind-release-ready" ]]; then
   [[ -f "$stage_dir/backend/requirements.lock" && -f "$stage_dir/frontend/package-lock.json" ]] || {
     echo "Archive is not the expected Nestfind release layout." >&2; exit 1;
   }
+  bash "$stage_dir/deploy/qemu/install-node.sh"
   chown -R nestfind:nestfind "$stage_dir"
   # The release contains no secrets. Keep its root traversable so the
   # unprivileged staging operator can run the tunnel/boundary helpers while
   # services retain ownership of the application tree.
   chmod 0755 "$stage_dir"
-  runuser --user=nestfind -- node --version | grep -Eq '^v20\.' || {
-    echo "The rehearsal guest must provide Node 20." >&2
-    exit 1
-  }
-  runuser --user=nestfind -- npm --version >/dev/null || {
-    echo "The rehearsal guest must provide npm." >&2
-    exit 1
-  }
   runuser --user=nestfind -- npm --prefix "$stage_dir/frontend" ci
   runuser --user=nestfind -- env NODE_ENV=production API_ORIGIN=http://127.0.0.1:8000 \
     NESTFIND_EDGE_CLIENT_IP_HEADER=X-Nestfind-Client-IP \

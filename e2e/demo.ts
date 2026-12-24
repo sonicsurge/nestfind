@@ -18,6 +18,11 @@ export function demoLogins(): Record<string, string> {
     ["compose", "exec", "-T", "backend", "cat", "/var/lib/nestfind/demo-credentials"],
     { cwd: ROOT, encoding: "utf8" },
   );
+  return parseLogins(file);
+}
+
+/** Read the NAME=value lines of a demo login file. */
+export function parseLogins(file: string): Record<string, string> {
   return Object.fromEntries(
     file
       .trim()
