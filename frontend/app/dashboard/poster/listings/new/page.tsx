@@ -10,7 +10,8 @@ import { RequireAuth } from "@/lib/require-auth";
 import { useUtilityOptions } from "@/lib/content-hooks";
 import {
   createListing,
-  fetchPropertyTypes,
+  fetchPosterPropertyTypes,
+  propertyTypeLabel,
   fetchUniversities,
   uploadListingPhoto,
   type PropertyType,
@@ -51,7 +52,7 @@ function NewListingBody() {
     void (async () => {
       try {
         const [t, u] = await Promise.all([
-          fetchPropertyTypes(),
+          fetchPosterPropertyTypes(),
           fetchUniversities(),
         ]);
         setTypes(t);
@@ -107,7 +108,7 @@ function NewListingBody() {
         university_id:
           visibility === "general" ? null : universityId || null,
       });
-      if (photo) {
+      if (photo && user?.is_verified_poster) {
         await uploadListingPhoto(listing.id, photo);
       }
       router.push(`/dashboard/poster/listings/${listing.id}`);
@@ -168,8 +169,7 @@ function NewListingBody() {
           >
             {types.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name}
-                {t.is_system ? "" : " (custom)"}
+                {propertyTypeLabel(t)}
               </option>
             ))}
           </select>
@@ -311,8 +311,15 @@ function NewListingBody() {
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
+            disabled={!user?.is_verified_poster}
             onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
           />
+          {!user?.is_verified_poster ? (
+            <span className="text-xs text-[var(--muted)]" data-testid="photos-locked">
+              Photos unlock after your account is verified. You can draft the
+              listing text now.
+            </span>
+          ) : null}
         </label>
         {error ? <p className="text-sm text-red-700">{error}</p> : null}
         <button

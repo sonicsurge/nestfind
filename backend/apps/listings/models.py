@@ -24,11 +24,40 @@ def listing_photo_published_upload_to(instance, filename):
     return f"listing-media/{uuid.uuid4().hex}/published/{uuid.uuid4().hex}.jpg"
 
 
+def normalize_property_type_name(name: str) -> str:
+    """Case-folded, whitespace-collapsed key used to deduplicate type names."""
+    return " ".join((name or "").split()).casefold()
+
+
+class PropertyTypeStatus(models.TextChoices):
+    SYSTEM = "system", "System"
+    APPROVED = "approved", "Approved"
+    PENDING = "pending", "Pending review"
+    REJECTED = "rejected", "Rejected"
+
+
+PUBLIC_PROPERTY_TYPE_STATUSES = (
+    PropertyTypeStatus.SYSTEM,
+    PropertyTypeStatus.APPROVED,
+)
+
+
 class PropertyType(models.Model):
+    # Custom names are public text: moderated like listing copy (PR-9.41, ADR-007).
+    MAX_PENDING_PER_ACCOUNT = 3
+    PUBLIC_LIST_CAP = 200
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=100)
+    normalized_name = models.CharField(max_length=100, editable=False)
     slug = models.SlugField(max_length=120, unique=True)
     is_system = models.BooleanField(default=False)
+    status = models.CharField(
+        max_length=16,
+        choices=PropertyTypeStatus.choices,
+        default=PropertyTypeStatus.APPROVED,
+        db_index=True,
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -40,11 +69,20 @@ class PropertyType(models.Model):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["normalized_name"], name="uniq_property_type_normalized_name"
+            )
+        ]
 
     def __str__(self) -> str:
         return self.name
 
     def save(self, *args, **kwargs):
+        self.name = " ".join((self.name or "").split())
+        self.normalized_name = normalize_property_type_name(self.name)
+        if self.is_system:
+            self.status = PropertyTypeStatus.SYSTEM
         if not self.slug:
             base = slugify(self.name) or "property-type"
             slug = base
@@ -76,13 +114,23 @@ class VerificationBadge(models.TextChoices):
     STUDENT_VERIFIED = "student_verified", "Student Verified"
 
 
+class ModerationHoldSource(models.TextChoices):
+    REPORT_TAKEDOWN = "report_takedown", "Report take-down"
+    VERIFICATION_REVOKED = "verification_revoked", "Verification revoked"
+    ELIGIBILITY_LOST = "eligibility_lost", "Student eligibility lost"
+    TRUST_RECONCILIATION = "trust_reconciliation", "Trust reconciliation"
+
+
 class Listing(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     poster = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="listings",
     )
+    # ADR-017: set when the poster erased their account; the row stays as a
+    # non-public shell that reports, moderation events and viewings reference.
+    poster_tombstone_digest = models.CharField(max_length=64, blank=True, default="")
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     property_type = models.ForeignKey(
@@ -138,6 +186,13 @@ class Listing(models.Model):
     rejection_reason = models.TextField(blank=True)
     # Pre-edit snapshot when withdrawing published/archived → draft (Cancel edit).
     edit_snapshot = models.JSONField(null=True, blank=True)
+    # Moderation hold (PR-9.37, ADR-012/014): set by report take-down and
+    # verification/eligibility quarantine; only staff paths clear it. Reason and
+    # actor live in the immutable ListingModerationEvent, never on this row.
+    moderation_hold_at = models.DateTimeField(null=True, blank=True)
+    moderation_hold_source = models.CharField(
+        max_length=32, choices=ModerationHoldSource.choices, blank=True, default=""
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     published_at = models.DateTimeField(null=True, blank=True)
@@ -161,8 +216,20 @@ class DisclosureAccessDecision(models.TextChoices):
     THROTTLED = "throttled", "Throttled"
 
 
+class GrantParty(models.TextChoices):
+    SEEKER = "seeker", "Seeker"
+    SCOUT = "scout", "Scout"
+
+
 class ListingDisclosureGrant(models.Model):
-    """Staff-issued, revocable contact disclosure for one viewing party."""
+    """Staff-issued, revocable contact disclosure for ONE viewing party.
+
+    PR-9.75: each staff action issues a pair of rows sharing ``pair_id``: one
+    ``party=seeker`` and one ``party=scout``. ``seeker`` and ``assigned_scout``
+    are the viewing context on both rows; the holder is ``seeker`` for the
+    seeker row and ``assigned_scout`` for the scout row. Rows expire and are
+    revoked independently.
+    """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     listing = models.ForeignKey(
@@ -195,12 +262,28 @@ class ListingDisclosureGrant(models.Model):
         related_name="revoked_listing_disclosure_grants",
     )
     revocation_reason = models.TextField(blank=True)
+    party = models.CharField(
+        max_length=8, choices=GrantParty.choices, default=GrantParty.SEEKER
+    )
+    pair_id = models.UUIDField(default=uuid.uuid4, db_index=True)
 
     class Meta:
         ordering = ["-issued_at"]
         indexes = [
-            models.Index(fields=["listing", "seeker", "expires_at"]),
-            models.Index(fields=["listing", "assigned_scout", "expires_at"]),
+            models.Index(
+                fields=["listing", "party", "seeker", "expires_at"],
+                name="listings_ld_grant_seeker_idx",
+            ),
+            models.Index(
+                fields=["listing", "party", "assigned_scout", "expires_at"],
+                name="listings_ld_grant_scout_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(party__in=["seeker", "scout"]),
+                name="listings_ld_grant_party_valid",
+            ),
         ]
 
     @property
@@ -244,6 +327,8 @@ class ListingModerationAction(models.TextChoices):
     REJECTED = "rejected", "Rejected"
     VERIFICATION_REVOKED = "verification_revoked", "Verification revoked"
     STUDENT_ELIGIBILITY_LOST = "student_eligibility_lost", "Student eligibility lost"
+    HOLD_SET = "hold_set", "Moderation hold set"
+    HOLD_CLEARED = "hold_cleared", "Moderation hold cleared"
 
 
 class ListingModerationEvent(models.Model):
@@ -251,7 +336,7 @@ class ListingModerationEvent(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     listing = models.ForeignKey(
-        Listing, on_delete=models.CASCADE, related_name="moderation_events"
+        Listing, on_delete=models.PROTECT, related_name="moderation_events"
     )
     reviewer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -333,14 +418,18 @@ class Report(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     listing = models.ForeignKey(
         Listing,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="reports",
     )
+    # ADR-017: a reporter's erasure detaches them but keeps the report.
     reporter = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="listing_reports",
     )
+    reporter_tombstone_digest = models.CharField(max_length=64, blank=True, default="")
     reason = models.CharField(max_length=32, choices=ReportReason.choices)
     details = models.TextField(blank=True)
     status = models.CharField(

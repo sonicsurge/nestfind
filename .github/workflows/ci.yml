@@ -104,6 +104,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Proxy-boundary regressions (PR-9.58 / NF-SEC-008 016 027)
+        run: node ../docs/security/pre-pr10/repro/proxy-boundary.mjs
+
+      - name: Finding-map closure check (PR-9.58 / NF-SEC-023)
+        run: node ../docs/security/pre-pr10/repro/validate-finding-map.mjs
+
       - name: Lint
         run: npm run lint
 
@@ -112,6 +118,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Security tests (including CSP nonce hydration check — PR-9.52)
+        run: npm run test:security
 
       - name: Runtime dependency audit
         run: npm audit --omit=dev

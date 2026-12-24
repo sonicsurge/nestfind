@@ -279,3 +279,136 @@ class TestAssignAndPipeline:
             format="json",
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+# ---------------------------------------------------------------------------
+# PR-9.46 — Bounded scout stage notes (ported from test_E in the fresh review)
+# ---------------------------------------------------------------------------
+
+
+def _create_assigned_brief(api_client, seeker, scout, staff):
+    """Helper: create a brief and assign the scout, returning the brief id."""
+    _auth_as(api_client, seeker)
+    created = api_client.post(
+        reverse("seeker-brief-list-create"),
+        _brief_payload(),
+        format="json",
+    )
+    assert created.status_code == status.HTTP_201_CREATED
+    brief_id = created.data["id"]
+    _auth_as(api_client, staff)
+    assign = api_client.post(
+        reverse("admin-brief-assign-scout", kwargs={"brief_id": brief_id}),
+        {"scout_id": str(scout.id)},
+        format="json",
+    )
+    assert assign.status_code == status.HTTP_200_OK
+    return brief_id
+
+
+@pytest.mark.django_db
+class TestScoutNoteBounds:
+    """PR-9.46 — stage notes must be bounded and must not carry payment instructions."""
+
+    def test_E_scout_stage_notes_unbounded(
+        self, api_client, seeker, scout, staff
+    ):
+        """Reproducing test: a 2,000,000-char note must be rejected with 400."""
+        brief_id = _create_assigned_brief(api_client, seeker, scout, staff)
+        _auth_as(api_client, scout)
+        response = api_client.patch(
+            reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
+            {"stage": "scouting", "notes": "N" * 2_000_000},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_note_at_limit_accepted(self, api_client, seeker, scout, staff):
+        """A 2,000-character note is exactly within the bound and must be accepted."""
+        brief_id = _create_assigned_brief(api_client, seeker, scout, staff)
+        _auth_as(api_client, scout)
+        response = api_client.patch(
+            reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
+            {"stage": "scouting", "notes": "X" * 2000},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+    def test_note_over_limit_rejected(self, api_client, seeker, scout, staff):
+        """A 2,001-character note must be rejected with 400."""
+        brief_id = _create_assigned_brief(api_client, seeker, scout, staff)
+        _auth_as(api_client, scout)
+        response = api_client.patch(
+            reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
+            {"stage": "scouting", "notes": "X" * 2001},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_payment_instruction_note_rejected(
+        self, api_client, seeker, scout, staff
+    ):
+        """A note containing an M-Pesa payment instruction must be rejected with 400."""
+        brief_id = _create_assigned_brief(api_client, seeker, scout, staff)
+        _auth_as(api_client, scout)
+        response = api_client.patch(
+            reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
+            {"stage": "scouting", "notes": "Please send money to M-Pesa 0712345678"},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_paybill_note_rejected(self, api_client, seeker, scout, staff):
+        """A note containing a paybill instruction must be rejected with 400."""
+        brief_id = _create_assigned_brief(api_client, seeker, scout, staff)
+        _auth_as(api_client, scout)
+        response = api_client.patch(
+            reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
+            {"stage": "scouting", "notes": "Deposit via paybill 123456"},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.django_db(transaction=True)
+def test_stage_advance_email_no_note_body(
+    api_client, seeker, scout, staff, mailoutbox
+):
+    """Stage-advanced client email must not carry the scout note text (PR-9.46)."""
+    brief_id = _create_assigned_brief(api_client, seeker, scout, staff)
+    _auth_as(api_client, scout)
+    note_text = "Vetted 3 units near UoN — advancing to viewings."
+    response = api_client.patch(
+        reverse("scout-brief-stage", kwargs={"brief_id": brief_id}),
+        {"stage": "viewings", "notes": note_text},
+        format="json",
+    )
+    assert response.status_code == status.HTTP_200_OK
+    # The scout-note text must not appear in any outbound email body.
+    client_emails = [m for m in mailoutbox if seeker.email in m.to]
+    assert client_emails, "Expected a stage-advance email to the client."
+    for mail in client_emails:
+        assert note_text not in mail.body
+
+
+
+@pytest.mark.django_db
+def test_assignment_note_is_literal_and_ignored_by_scouting_gate(seeker, scout, staff):
+    """PR-9.72: no scout email in the assignment line; gate ignores it and redactions."""
+    from apps.scouts.models import ScoutBrief, ScoutStageLog
+    from apps.scouts.services import _has_substantive_scouting_note, assign_scout
+
+    brief = ScoutBrief.objects.create(
+        client=seeker, budget_min_ksh=1, budget_max_ksh=2, preferred_areas="x",
+        current_stage=ScoutStage.BRIEF,
+    )
+    assign_scout(brief, scout=scout, assigned_by=staff)
+    logs = ScoutStageLog.objects.filter(brief=brief, stage=ScoutStage.SCOUTING)
+    assert [log.notes for log in logs] == ["Scout assigned."]
+    assert scout.email not in "".join(log.notes for log in logs)
+    assert not _has_substantive_scouting_note(brief)
+    for text in ("Scout assigned: legacy@example.com", "[Removed: account erased]"):
+        ScoutStageLog.objects.create(
+            brief=brief, stage=ScoutStage.SCOUTING, notes=text, updated_by=staff
+        )
+    assert not _has_substantive_scouting_note(brief)

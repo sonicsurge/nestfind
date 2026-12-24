@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
+import shutil
 import warnings
 import zipfile
 from xml.etree import ElementTree
@@ -14,6 +16,9 @@ from django.http import FileResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
+from rest_framework.exceptions import APIException
+
+logger = logging.getLogger(__name__)
 
 
 def _restore_gate_open() -> bool:
@@ -25,6 +30,71 @@ def _restore_gate_open() -> bool:
 
 class MediaValidationError(ValueError):
     """An upload is not safe for the requested media route."""
+
+
+class MediaVolumeFull(APIException):
+    """The media volume is below its free-space floor (PR-9.42, ADR-011)."""
+
+    status_code = 503
+    default_detail = "Uploads are temporarily unavailable. Please try again later."
+    default_code = "media_volume_low"
+
+
+def _probe_for_root(root: str) -> str:
+    """Return the nearest existing ancestor of *root* (or '/' if none found)."""
+    probe = os.path.abspath(root)
+    while not os.path.isdir(probe):
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return "/"
+        probe = parent
+    return probe
+
+
+def ensure_disk_headroom() -> None:
+    """Refuse a new upload before any write when free space is below the floor.
+
+    Checks the minimum free space across every media volume the app writes
+    uploads to: ``MEDIA_ROOT`` and ``PRIVATE_MEDIA_ROOT``.  When both roots
+    resolve to the same directory (e.g. a symlink target), the volume is
+    measured only once.  Fails closed: raises ``MediaVolumeFull`` when any
+    root cannot be measured, or when the minimum free bytes is below the floor.
+    """
+    floor = int(getattr(settings, "NESTFIND_MEDIA_MIN_FREE_BYTES", 0) or 0)
+    if floor <= 0:
+        return
+
+    roots: list[str] = []
+    for attr in ("MEDIA_ROOT", "PRIVATE_MEDIA_ROOT"):
+        value = getattr(settings, attr, None)
+        if value:
+            roots.append(str(value))
+    if not roots:
+        raise MediaVolumeFull()
+
+    seen_probes: set[str] = set()
+    any_measured = False
+
+    for root in roots:
+        probe = _probe_for_root(root)
+        # Deduplicate: skip if this exact probe path was already measured.
+        try:
+            real = os.path.realpath(probe)
+        except OSError as exc:
+            raise MediaVolumeFull() from exc
+        if real in seen_probes:
+            continue
+        seen_probes.add(real)
+        try:
+            free = shutil.disk_usage(probe).free
+        except OSError as exc:
+            raise MediaVolumeFull() from exc
+        any_measured = True
+        if free < floor:
+            raise MediaVolumeFull()
+
+    if not any_measured:
+        raise MediaVolumeFull()
 
 
 # Verification identity documents: JPEG/PNG/PDF only (ADR-011 / PR-9.23).
@@ -123,7 +193,7 @@ def _read_upload(upload) -> bytes:
 
 
 def _validate_image(data: bytes) -> None:
-    max_pixels = getattr(settings, "MEDIA_MAX_IMAGE_PIXELS", 30_000_000)
+    max_pixels = getattr(settings, "MEDIA_MAX_IMAGE_PIXELS", 16_000_000)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -144,6 +214,107 @@ def _validate_image(data: bytes) -> None:
         ValueError,
     ) as exc:
         raise MediaValidationError("Image content is malformed or unsafe.") from exc
+
+
+def _strip_exif(data: bytes) -> bytes:
+    """Return image bytes with EXIF and text metadata removed.
+
+    Applies ``ImageOps.exif_transpose`` first so that the physical orientation
+    encoded in the EXIF block is preserved after the block itself is stripped.
+    Supports JPEG, PNG and WebP.  PNG text chunks (iTXt, tEXt, zTXt) are
+    removed by re-saving without ``pnginfo``.
+
+    For true JPEG inputs that do not require orientation correction, the source
+    quantisation tables are preserved (``quality="keep"``) to avoid inflating
+    low-quality or high-entropy files.  When orientation is corrected the image
+    is re-encoded at quality 92.  ``quality="keep"`` must be applied to the
+    still-open JPEG source (which carries quantisation tables); it cannot be
+    applied to the image returned by ``exif_transpose``, which is a plain
+    in-memory copy without format attributes, and Pillow refuses it for any
+    source whose format is not ``JPEG``.
+
+    Multi-picture JPEGs (Pillow format ``MPO``: Ultra HDR gain maps, depth or
+    stereo captures) are reduced to their first frame and re-encoded at quality
+    92 as a single-frame baseline JPEG.  Later frames and the MPF APP2 segment
+    are dropped (PR-9.64 / NF-SEC-067).
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as source:
+            fmt = source.format or "JPEG"
+            output = io.BytesIO()
+            if fmt in ("JPEG", "MPO"):
+                # Read EXIF orientation before transposing so we know whether
+                # a rotation or flip is actually needed.
+                try:
+                    orig_orientation = int(source.getexif().get(274, 1) or 1)
+                except Exception:
+                    orig_orientation = 1
+                transposed = orig_orientation not in (None, 1)
+                if fmt == "MPO":
+                    # Keep only the first frame; quality="keep" is invalid for MPO.
+                    source.seek(0)
+                    image = ImageOps.exif_transpose(source) if transposed else source
+                    image.save(
+                        output, format="JPEG", exif=b"", quality=92, optimize=True, comment=b""
+                    )
+                elif transposed:
+                    # Orientation must be baked in; re-encode to embed the new
+                    # geometry.  exif=b"" removes the EXIF APP1 marker.
+                    # comment=b"" prevents the JPEG COM segment from being copied.
+                    image = ImageOps.exif_transpose(source)
+                    image.save(
+                        output, format="JPEG", exif=b"", quality=92, optimize=True, comment=b""
+                    )
+                else:
+                    # No rotation needed.  Save from the still-open JPEG source
+                    # (which carries quantisation tables) so quality="keep"
+                    # preserves the source quantisation and does not inflate
+                    # low-quality or high-entropy files.
+                    # comment=b"" prevents the JPEG COM segment from being copied.
+                    source.save(output, format="JPEG", exif=b"", quality="keep", comment=b"")
+            elif fmt == "WEBP":
+                image = ImageOps.exif_transpose(source)
+                image.save(output, format="WEBP", exif=b"")
+            else:
+                # PNG and others: save without pnginfo to strip
+                # iTXt / tEXt / zTXt / EXIF chunks.
+                image = ImageOps.exif_transpose(source)
+                image.save(output, format=fmt)
+        return output.getvalue()
+    except MediaValidationError:
+        raise
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+        raise MediaValidationError("Image could not be sanitised.") from exc
+
+
+def sanitise_private_image(upload) -> ContentFile:
+    """Validate a private image upload and return sanitised bytes as a ContentFile.
+
+    Strips EXIF metadata (GPS coordinates, device info, timestamps) and applies
+    any embedded orientation so stored images are upright without an EXIF block.
+    Preserves the original image format.
+
+    For JPEG inputs that require no orientation correction the source
+    quantisation tables are preserved (``quality="keep"``) to prevent inflating
+    low-quality or high-entropy files.  When orientation is corrected the image
+    is re-encoded at quality 92.
+
+    The sanitised output is bounded by the per-file upload limit
+    (``MEDIA_MAX_UPLOAD_BYTES``, default 5 MB).  An oversized output raises
+    ``MediaValidationError("Image is too large after processing.")``.
+
+    Callers must call this function *before* reserving quota and use the
+    returned ``ContentFile.size`` as the reservation amount.  The sanitised
+    file is not necessarily the same size as the original.
+    """
+    validate_upload(upload, allowed_types=VERIFICATION_IMAGE_TYPES | IMAGE_TYPES)
+    data = _read_upload(upload)
+    sanitised = _strip_exif(data)
+    max_bytes = getattr(settings, "MEDIA_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+    if len(sanitised) > max_bytes:
+        raise MediaValidationError("Image is too large after processing.")
+    name = getattr(upload, "name", None) or "sanitised"
+    return ContentFile(sanitised, name=name)
 
 
 def _pdf_is_polyglot(data: bytes) -> bool:
@@ -247,6 +418,26 @@ def _validate_ooxml(data: bytes, *, content_type: str) -> None:
         raise MediaValidationError("Document archive is malformed or unsafe.") from exc
 
 
+def coerce_mpo_content_type(upload) -> None:
+    """Treat a sniffed-JPEG ``image/mpo`` upload as ``image/jpeg`` (PR-9.64).
+
+    Django's ``forms.ImageField`` rewrites ``content_type`` from the Pillow
+    format, so a multi-picture JPEG arrives as ``image/mpo``.  Only the in-memory
+    upload attribute changes; ``image/mpo`` is never accepted or served.
+    """
+    declared = (getattr(upload, "content_type", "") or "").lower().strip()
+    if declared != "image/mpo":
+        return
+    try:
+        upload.seek(0)
+        head = upload.read(3)
+        upload.seek(0)
+    except (AttributeError, OSError):
+        return
+    if head == b"\xff\xd8\xff":
+        upload.content_type = "image/jpeg"
+
+
 def validate_upload(upload, *, allowed_types: frozenset[str]) -> str:
     """Require declared type, extension, signature, and parser agreement."""
     content_type = (getattr(upload, "content_type", "") or "").lower().strip()
@@ -343,7 +534,21 @@ def safe_image_response(file_field) -> FileResponse:
         from django.http import Http404
 
         raise Http404("Media serving is disabled pending restore reconciliation.")
-    response = FileResponse(file_field.open("rb"), content_type="image/jpeg")
+    try:
+        fh = file_field.open("rb")
+    except FileNotFoundError:
+        # The blob was deleted out-of-band (e.g. a revoked derivative whose
+        # on_commit cleanup ran between the DB read and this open).  Return 404
+        # so callers see a recoverable error rather than a 500 (PR-9.44).
+        # Log at warning without the storage key to avoid leaking internal paths.
+        logger.warning(
+            "Public media blob missing at response boundary (field=%s).",
+            file_field.field.name,
+        )
+        from django.http import Http404
+
+        raise Http404("Image not found.")
+    response = FileResponse(fh, content_type="image/jpeg")
     # Both authenticated previews and public derivatives are state-bound URLs.
     # Do not let an intermediary continue serving a photo after revocation.
     response["Cache-Control"] = "private, no-store"

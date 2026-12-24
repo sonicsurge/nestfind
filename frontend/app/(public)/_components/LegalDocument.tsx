@@ -289,6 +289,11 @@ export function PrivacyDocument({ email }: { email: string }) {
           <code className="mx-1">POST /api/v1/auth/erasure/</code> with your
           password. Erasure anonymises account data and retains only an
           expiry-dated legal hold or a minimal tombstone where required.
+          Safety reports about an account, moderation decisions, viewing
+          records and fee audit records are kept, pseudonymised, for two
+          years after erasure. Staff accounts may also be erased. The reasons
+          staff write for fee, override, assignment and lease actions are
+          organisational records and are kept for the same two years.
         </p>
       </div>
       <SectionBlock section={cookies} />

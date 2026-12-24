@@ -182,7 +182,9 @@ def _has_substantive_scouting_note(brief: ScoutBrief) -> bool:
         text = (log.notes or "").strip()
         if not text:
             continue
-        if text.startswith("Scout assigned:"):
+        # New literal, legacy "Scout assigned: <email>" rows and the PR-9.72
+        # erasure redaction label never count as the scout's own note.
+        if text.startswith("Scout assigned") or text == "[Removed: account erased]":
             continue
         return True
     return False
@@ -236,15 +238,32 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
     was_reassign = brief.assigned_scout_id is not None
     if was_reassign:
         _cancel_future_scheduled_viewings(brief, actor=assigned_by)
+        # PR-9.75 / ADR-004: de-designation ends the old scout's scout-party grant rows
+        # unless that scout still serves another brief of the same client.
+        from apps.listings.services import revoke_scout_held_grants
+
+        if not ScoutBrief.objects.filter(
+            client_id=brief.client_id, assigned_scout_id=brief.assigned_scout_id
+        ).exclude(pk=brief.pk).exists():
+            revoke_scout_held_grants(
+                scout_id=brief.assigned_scout_id,
+                seeker_id=brief.client_id,
+                revoked_by=assigned_by,
+                reason="System: scout reassigned.",
+            )
 
     brief.assigned_scout = scout
+    # PR-9.60: stamp the assignment time so list_messages can cap the scout's view.
+    brief.scout_assigned_at = timezone.now()
     if brief.current_stage == ScoutStage.BRIEF:
         brief.current_stage = ScoutStage.SCOUTING
-        brief.save(update_fields=["assigned_scout", "current_stage", "updated_at"])
+        brief.save(
+            update_fields=["assigned_scout", "scout_assigned_at", "current_stage", "updated_at"]
+        )
         ScoutStageLog.objects.create(
             brief=brief,
             stage=ScoutStage.SCOUTING,
-            notes=f"Scout assigned: {scout.email}",
+            notes="Scout assigned.",
             updated_by=assigned_by,
         )
         transaction.on_commit(lambda: send_scout_assigned_email(brief))
@@ -254,7 +273,7 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
             )
         )
     else:
-        brief.save(update_fields=["assigned_scout", "updated_at"])
+        brief.save(update_fields=["assigned_scout", "scout_assigned_at", "updated_at"])
         transaction.on_commit(lambda: send_scout_assigned_email(brief))
     ScoutAuditEvent.objects.create(
         brief=brief,

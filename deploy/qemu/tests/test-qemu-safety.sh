@@ -212,4 +212,59 @@ if grep -Fq 'fake-passphrase' "$askpass_output" "${askpass_output}.err"; then
   exit 1
 fi
 
+
+# PR-9.43 (FE-07): lifecycle and reservation jobs must be scheduled.
+for dir in deploy/systemd deploy/qemu/systemd; do
+  for job in lifecycle:run_data_lifecycle:hourly reservations:reconcile_byte_reservations:'*:0/15'; do
+    name="${job%%:*}"; rest="${job#*:}"; cmd="${rest%%:*}"; cal="${rest#*:}"
+    svc="$dir/nestfind-$name.service.template"; tmr="$dir/nestfind-$name.timer.template"
+    [[ -f "$svc" && -f "$tmr" ]] || { echo "missing $name unit templates in $dir" >&2; exit 1; }
+    grep -Fq "manage.py $cmd" "$svc"
+    grep -Fq 'Type=oneshot' "$svc"
+    grep -Fq 'User=nestfind' "$svc"
+    grep -Fq 'EnvironmentFile=/etc/nestfind/backend.env' "$svc"
+    grep -Fq 'flock -n' "$svc"
+    grep -Fq 'systemd-cat' "$svc"
+    grep -Fq 'NoNewPrivileges=true' "$svc"
+    grep -Fq 'ProtectSystem=strict' "$svc"
+    grep -Fq 'Persistent=true' "$tmr"
+    grep -Fxq "OnCalendar=$cal" "$tmr"
+  done
+done
+for script in deploy/qemu/vm-bootstrap.sh deploy/qemu/install-release.sh; do
+  for unit in lifecycle reservations; do
+    grep -Fq "nestfind-$unit" "$script"
+    grep -Fq ".timer.template" "$script"
+  done
+done
+
+# PR-9.49 (FE-13): rehearsal marker created by vm-bootstrap.sh; seed_demo refuses
+# production settings without it; credentials file mode rules.
+
+# 1. vm-bootstrap.sh must create /etc/nestfind/rehearsal.marker.
+grep -Fq '/etc/nestfind/rehearsal.marker' deploy/qemu/vm-bootstrap.sh
+
+# 2. seed_demo.py must not contain any hardcoded fixture password literals.
+for literal in DemoAdmin123 DemoPoster123 DemoScout123 DemoSeeker123 DemoStudent123 DemoPending123 DemoLetter123; do
+  if grep -Fq "$literal" backend/apps/listings/management/commands/seed_demo.py; then
+    echo "Hardcoded password literal ${literal} found in seed_demo.py" >&2
+    exit 1
+  fi
+done
+
+# 3. seed_demo.py must check for the rehearsal marker under production settings.
+grep -Fq 'rehearsal marker' backend/apps/listings/management/commands/seed_demo.py \
+  || grep -Fq 'rehearsal.marker' backend/apps/listings/management/commands/seed_demo.py
+
+# 4. configure-rehearsal-env.sh must pass --credentials-out when seeding.
+grep -Fq 'credentials-out' deploy/qemu/configure-rehearsal-env.sh
+
+# 5. After seeding, configure-rehearsal-env.sh must enforce mode 0600 on the
+#    credentials file.
+grep -Eq 'chmod (0?600)' deploy/qemu/configure-rehearsal-env.sh
+
+# 6. staging.sh must retrieve the credentials file and chmod 0600 on the host.
+grep -Fq 'demo-credentials' deploy/qemu/staging.sh
+grep -Eq 'chmod (0?600)' deploy/qemu/staging.sh
+
 printf '%s\n' 'QEMU safety helpers passed.'

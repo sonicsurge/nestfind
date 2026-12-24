@@ -402,3 +402,21 @@ def test_reconcile_expired_reservation_keeps_referenced_blob_only():
     assert not private_media_storage.exists(orphan)
     assert ByteReservation.objects.filter(pk=fresh.pk).exists()
     assert not ByteReservation.objects.filter(pk__in=[referenced_hold.pk, orphan_hold.pk]).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_reconcile_byte_reservations_command_is_idempotent():
+    """PR-9.43: the 15-minute timer may re-run; a second run releases nothing."""
+    from django.core.management import call_command
+
+    user = _user("quota-reconcile-cmd@example.com", Role.POSTER)
+    hold = ByteReservation.objects.create(
+        scope="verification", user=user, byte_count=10, storage_keys=[]
+    )
+    ByteReservation.objects.filter(pk=hold.pk).update(
+        created_at=timezone.now() - timedelta(hours=1)
+    )
+    call_command("reconcile_byte_reservations")
+    assert not ByteReservation.objects.filter(pk=hold.pk).exists()
+    call_command("reconcile_byte_reservations")
+    assert ByteReservation.objects.count() == 0

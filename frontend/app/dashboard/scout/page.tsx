@@ -304,7 +304,11 @@ function ScoutDashboardBody() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Operational notes for authorized staff and the client…"
+                  maxLength={2000}
                 />
+                <span className="mt-0.5 block text-right font-[family-name:var(--font-sans)] text-xs text-[var(--muted)]">
+                  {notes.length}/2000
+                </span>
               </label>
               <label className="block font-[family-name:var(--font-sans)] text-sm">
                 Guardian update (public share)

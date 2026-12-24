@@ -262,11 +262,233 @@ def _queue_field(
         )
 
 
+RETAINED_EVIDENCE_DAYS = 365 * 2  # ADR-017: same two-year audit retention.
+
+
+SCOUT_REDACTION_LABEL = "[Removed: account erased]"
+SCOUT_ASSIGNED_LITERAL = "Scout assigned."
+
+
+def _participant_brief_ids(user) -> set:
+    """Briefs the user took part in: as client, current scout or former scout."""
+    from django.db.models import Q
+
+    from apps.scouts.models import ScoutAuditEvent, ScoutBrief
+
+    uid = str(user.id)
+    ids = set(
+        ScoutBrief.objects.filter(Q(client=user) | Q(assigned_scout=user)).values_list(
+            "id", flat=True
+        )
+    )
+    events = ScoutAuditEvent.objects.filter(
+        action__in=("assign_scout", "reassign_scout")
+    ).values_list("brief_id", "old_value", "new_value")
+    for brief_id, old, new in events:
+        if (old or {}).get("assigned_scout") == uid or (new or {}).get(
+            "assigned_scout"
+        ) == uid:
+            ids.add(brief_id)
+    return ids
+
+
+def _email_token_pattern(email: str) -> str:
+    """Whole-address regex: not embedded in a longer address (escaped input)."""
+    import re
+
+    boundary = r"[A-Za-z0-9._%+\-]"
+    # A sentence-ending "." after the address still matches; "." followed by
+    # another address character (a longer domain) does not.
+    after = r"(?![A-Za-z0-9_%+\-]|\.[A-Za-z0-9_%+\-])"
+    return rf"(?<!{boundary}){re.escape(email)}{after}"
+
+
+# ADR-017 PR-9.74 (NF-SEC-078, option b): ScoutAuditEvent actions only staff can
+# write. Their reasons are organisational evidence (ADR-016) and survive the
+# author's erasure. The rule keys on the action, not on the actor's current role.
+STAFF_ONLY_EVIDENCE_ACTIONS = (
+    "assign_scout",
+    "reassign_scout",
+    "viewing_cancelled_on_reassign",
+    "viewing_staff_override_completed",
+    "service_fee_quote",
+    "service_fee_paid",
+    "service_fee_paid_reversed",
+    "lease_confirmed",
+    "lease_reversed",
+    "commission_amount_set",
+    "commission_amount_cleared",
+    "commission_paid",
+    "commission_paid_reversed",
+)
+
+
+def _redact_scout_authored_text(user, email: str) -> None:
+    """ADR-017 section 2 (PR-9.72 / NF-SEC-076, scoped by PR-9.73 / NF-SEC-077).
+
+    Stage, timestamps, viewing status and finance gates stay as pseudonymised
+    evidence. Text written by the erased user is replaced everywhere; text that
+    merely names them is replaced only on briefs they took part in, matching the
+    whole address. Text others wrote on other briefs is kept as written.
+    """
+    import re
+
+    from django.db.models import Q
+
+    from apps.scouts.models import ScoutAuditEvent, ScoutStageLog, ViewingRecord
+
+    participant = _participant_brief_ids(user)
+    ScoutStageLog.objects.filter(updated_by=user).update(notes=SCOUT_REDACTION_LABEL)
+    email = (email or "").strip()
+    pattern = re.compile(_email_token_pattern(email), re.IGNORECASE) if email else None
+    named_logs, named_events = [], []
+    if pattern and participant:
+        named_logs = [
+            (pk, notes)
+            for pk, notes in ScoutStageLog.objects.filter(
+                brief_id__in=participant, notes__icontains=email
+            ).values_list("pk", "notes")
+            if pattern.search(notes)
+        ]
+        named_events = [
+            pk
+            for pk, reason in ScoutAuditEvent.objects.filter(
+                brief_id__in=participant, reason__icontains=email
+            ).values_list("pk", "reason")
+            if pattern.search(reason)
+        ]
+    for pk, notes in named_logs:
+        label = (
+            SCOUT_ASSIGNED_LITERAL
+            if notes.lower().startswith("scout assigned")
+            else SCOUT_REDACTION_LABEL
+        )
+        ScoutStageLog.objects.filter(pk=pk).update(notes=label)
+    audit = (Q(actor=user) & ~Q(action__in=STAFF_ONLY_EVIDENCE_ACTIONS)) | Q(
+        pk__in=named_events
+    )
+    # ScoutAuditEvent.save()/delete() are immutable by design; this privileged
+    # erasure path (ADR-017, same pattern as the PR-9.43 purge job) uses a
+    # queryset update and keeps action, values, timestamps and actor.
+    ScoutAuditEvent.objects.filter(audit).exclude(reason="").update(
+        reason=SCOUT_REDACTION_LABEL
+    )
+    ViewingRecord.objects.filter(attended_by=user).exclude(evidence_note="").update(
+        evidence_note=SCOUT_REDACTION_LABEL
+    )
+
+
+def _retain_evidence_pseudonymised(user, digest: str) -> None:
+    """ADR-017: keep reports, moderation, viewing and finance evidence.
+
+    Rows other people or staff depend on stay, tied to the tombstone digest.
+    Only the erased user's own free text, contact data and media are removed.
+    """
+    from apps.listings.models import Listing, ListingPhoto, ListingStatus, Report
+    from apps.scouts.models import ChatThread, ScoutBrief
+
+    _redact_scout_authored_text(user, user.email)
+    for listing in Listing.objects.select_for_update().filter(poster=user):
+        # Per-instance deletes fire the lifecycle signals that queue blob removal.
+        for photo in ListingPhoto.objects.filter(listing=listing):
+            photo.delete()
+    Listing.objects.filter(poster=user).update(
+        poster_tombstone_digest=digest,
+        status=ListingStatus.ARCHIVED,
+        title="",
+        description="",
+        location_text="",
+        lat=None,
+        lng=None,
+        caretaker_name="",
+        caretaker_phone="",
+        utilities={},
+        edit_snapshot=None,
+        viewing_scheduled_at=None,
+    )
+    Report.objects.filter(reporter=user).update(
+        reporter=None, reporter_tombstone_digest=digest, details=""
+    )
+    # Chat is client/scout conversation, not evidence: remove it (and attachments).
+    ChatThread.objects.filter(brief__client=user).delete()
+    ScoutBrief.objects.filter(client=user).update(
+        client_tombstone_digest=digest,
+        preferred_areas="",
+        must_haves={},
+        move_in_date=None,
+        guardian_safe_note="",
+        share_token_prefix="",
+        share_token_hash="",
+        share_created_at=None,
+        share_expires_at=None,
+    )
+
+
+def record_blocked_erasure(user) -> None:
+    """Staff queue item for an erasure that could not complete (409 path)."""
+    AccountErasureRequest.objects.get_or_create(
+        user_id=user.pk, outcome="blocked", completed_at=None
+    )
+
+
+def expire_retained_evidence(*, now=None) -> int:
+    """Purge ADR-017 retained evidence two years after the subject's erasure."""
+    from apps.listings.models import (
+        Listing,
+        ListingModerationEvent,
+        Report,
+        ReportEnforcementEvent,
+    )
+    from apps.scouts.models import (
+        ScoutAuditEvent,
+        ScoutBrief,
+        ScoutStageLog,
+        ViewingRecord,
+    )
+
+    now = now or timezone.now()
+    digests = list(
+        ErasureTombstone.objects.filter(
+            completed_at__lt=now - timedelta(days=RETAINED_EVIDENCE_DAYS)
+        ).values_list("subject_digest", flat=True)
+    )
+    if not digests:
+        return 0
+    purged = 0
+    with transaction.atomic():
+        # Querysets bypass the immutable model-level delete() on purpose: this
+        # privileged job is the only expiry path for retained evidence.
+        briefs = ScoutBrief.objects.filter(client_tombstone_digest__in=digests)
+        brief_ids = list(briefs.values_list("pk", flat=True))
+        purged += ScoutAuditEvent.objects.filter(brief_id__in=brief_ids).delete()[0]
+        purged += ViewingRecord.objects.filter(brief_id__in=brief_ids).delete()[0]
+        purged += ScoutStageLog.objects.filter(brief_id__in=brief_ids).delete()[0]
+        purged += ScoutBrief.objects.filter(pk__in=brief_ids).delete()[0]
+        reports = Report.objects.filter(
+            reporter_tombstone_digest__in=digests
+        ) | Report.objects.filter(listing__poster_tombstone_digest__in=digests)
+        report_ids = list(reports.values_list("pk", flat=True))
+        purged += ReportEnforcementEvent.objects.filter(
+            report_id__in=report_ids
+        ).delete()[0]
+        purged += Report.objects.filter(pk__in=report_ids).delete()[0]
+        # A shell still referenced by another client's viewing stays until that
+        # brief's own retention ends.
+        shells = Listing.objects.filter(
+            poster_tombstone_digest__in=digests, viewingrecord__isnull=True
+        )
+        shell_ids = list(shells.values_list("pk", flat=True))
+        purged += ListingModerationEvent.objects.filter(
+            listing_id__in=shell_ids
+        ).delete()[0]
+        purged += Listing.objects.filter(pk__in=shell_ids).delete()[0]
+    return purged
+
+
 def erase_account(user) -> AccountErasureRequest:
     """Irreversibly de-identify an authenticated account and remove owned content."""
     from apps.accounts.models import Role, User
-    from apps.listings.models import Listing
-    from apps.scouts.models import ChatMessage, ScoutBrief
+    from apps.scouts.models import ChatMessage
     from apps.verification.models import VerificationApplication
 
     with transaction.atomic():
@@ -304,9 +526,13 @@ def erase_account(user) -> AccountErasureRequest:
                     "updated_at",
                 ]
             )
-        # Cascades invoke lifecycle signals for photos and chat attachments.
-        Listing.objects.filter(poster=user).delete()
-        ScoutBrief.objects.filter(client=user).delete()
+        _retain_evidence_pseudonymised(user, digest)
+        # PR-9.75 / ADR-004: an erased scout keeps no scout-party grant row (also on replay).
+        from apps.listings.services import revoke_scout_held_grants
+
+        revoke_scout_held_grants(
+            scout_id=user.pk, revoked_by=None, reason="System: scout account erased."
+        )
         ChatMessage.objects.filter(quote_from=user.email).update(
             quote_body="", quote_from=""
         )

@@ -1,4 +1,5 @@
 from django.contrib import admin, messages
+from django.db.models import Count, Q
 
 from apps.listings.models import (
     Listing,
@@ -10,6 +11,7 @@ from apps.listings.models import (
     PropertyType,
     Report,
     ReportEnforcementEvent,
+    ReportStatus,
 )
 from apps.listings.services import reject_listing
 
@@ -51,11 +53,11 @@ class ListingPhotoInline(admin.TabularInline):
 
 @admin.register(PropertyType)
 class PropertyTypeAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "is_system", "created_by", "created_at")
-    list_filter = ("is_system",)
+    list_display = ("name", "slug", "status", "is_system", "created_by", "created_at")
+    list_filter = ("status", "is_system")
     search_fields = ("name", "slug")
     prepopulated_fields = {"slug": ("name",)}
-    readonly_fields = ("id", "created_at")
+    readonly_fields = ("id", "normalized_name", "created_at")
 
 
 @admin.register(Listing)
@@ -72,8 +74,22 @@ class ListingAdmin(admin.ModelAdmin):
         "viewing_scheduled_at",
         "published_at",
         "created_at",
+        "open_report_count",
     )
     list_filter = ("status", "visibility", "is_furnished")
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return qs.annotate(
+            open_report_count=Count(
+                "reports",
+                filter=Q(reports__status=ReportStatus.OPEN),
+            )
+        )
+
+    @admin.display(description="Open reports", ordering="open_report_count")
+    def open_report_count(self, obj):
+        return obj.open_report_count
     search_fields = ("title", "location_text", "poster__email", "caretaker_name")
     readonly_fields = (
         "id",
@@ -250,6 +266,7 @@ class ListingPhotoAdmin(admin.ModelAdmin):
 class ListingDisclosureGrantAdmin(ReadOnlyAdmin):
     list_display = (
         "listing",
+        "party",
         "seeker",
         "assigned_scout",
         "expires_at",
@@ -257,6 +274,8 @@ class ListingDisclosureGrantAdmin(ReadOnlyAdmin):
     )
     readonly_fields = (
         "id",
+        "party",
+        "pair_id",
         "listing",
         "seeker",
         "assigned_scout",

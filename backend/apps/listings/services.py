@@ -7,14 +7,17 @@ from decimal import ROUND_FLOOR, Decimal, InvalidOperation
 
 from django.core.files.base import ContentFile
 from django.db import transaction
-from django.db.models import Q, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from apps.accounts.models import Role, User
+from apps.content.models import UtilityOption
 from apps.core.media import MediaValidationError
 from apps.core.reservations import ensure_listing_quota
 from apps.listings.models import (
+    PUBLIC_PROPERTY_TYPE_STATUSES,
+    GrantParty,
     Listing,
     ListingDisclosureAccessEvent,
     ListingDisclosureGrant,
@@ -23,11 +26,14 @@ from apps.listings.models import (
     ListingPhoto,
     ListingStatus,
     ListingVisibility,
+    ModerationHoldSource,
     PropertyType,
+    PropertyTypeStatus,
     Report,
     ReportEnforcementEvent,
     ReportStatus,
     VerificationBadge,
+    normalize_property_type_name,
 )
 from apps.universities.models import University
 
@@ -61,6 +67,56 @@ def assert_student_eligibility_for_publication(listing: Listing) -> None:
             "Student visibility requires a Student Verified poster or an active "
             "admin eligibility mark with a reason of at least 10 characters."
         )
+
+
+class ModerationHeldError(ValueError):
+    """Raised when a poster path tries to republish a moderation-held listing."""
+
+
+MODERATION_HOLD_MESSAGE = "This listing is under moderation review."
+
+
+def apply_moderation_hold(listing: Listing, *, reviewer, source: str, reason: str) -> None:
+    """
+    Set the hold and record an immutable event. Caller owns the transaction and
+    the row lock on the listing (PR-9.37, ADR-012/014).
+    """
+    listing.moderation_hold_at = timezone.now()
+    listing.moderation_hold_source = source
+    listing.save(
+        update_fields=["moderation_hold_at", "moderation_hold_source", "updated_at"]
+    )
+    ListingModerationEvent.objects.create(
+        listing=listing,
+        reviewer=reviewer,
+        action=ListingModerationAction.HOLD_SET,
+        checklist={},
+        finding_categories=[],
+        finding_fields=[],
+        content_fingerprint=public_text_fingerprint(listing),
+        override_reason=reason,
+    )
+
+
+def clear_moderation_hold(listing: Listing, *, reviewer, reason: str) -> None:
+    """Clear the hold (staff paths only) and record an immutable event."""
+    if listing.moderation_hold_at is None:
+        return
+    listing.moderation_hold_at = None
+    listing.moderation_hold_source = ""
+    listing.save(
+        update_fields=["moderation_hold_at", "moderation_hold_source", "updated_at"]
+    )
+    ListingModerationEvent.objects.create(
+        listing=listing,
+        reviewer=reviewer,
+        action=ListingModerationAction.HOLD_CLEARED,
+        checklist={},
+        finding_categories=[],
+        finding_fields=[],
+        content_fingerprint=public_text_fingerprint(listing),
+        override_reason=reason,
+    )
 
 
 def assert_listing_publication_allowed(listing: Listing) -> None:
@@ -113,6 +169,7 @@ def apply_student_eligibility_loss(
             return listing
 
         prior_visibility = listing.visibility
+        quarantined = False
         update_fields = [
             "visibility",
             "student_eligible_override",
@@ -130,6 +187,7 @@ def apply_student_eligibility_loss(
                 listing.status = ListingStatus.ARCHIVED
                 listing.rejection_reason = reason
                 update_fields.extend(["status", "rejection_reason"])
+                quarantined = True
             listing.visibility = ListingVisibility.GENERAL
         else:
             listing.visibility = ListingVisibility.GENERAL
@@ -146,6 +204,13 @@ def apply_student_eligibility_loss(
             content_fingerprint=public_text_fingerprint(listing),
             override_reason=reason,
         )
+        if quarantined:
+            apply_moderation_hold(
+                listing,
+                reviewer=reviewer,
+                source=ModerationHoldSource.ELIGIBILITY_LOST,
+                reason=reason,
+            )
     return listing
 
 
@@ -225,14 +290,17 @@ def _restore_photos_from_snapshot(listing: Listing, photo_snaps: list) -> None:
         photo.image.name = entry.get("image") or ""
         photo.quarantine_image.name = entry.get("quarantine_image") or ""
         photo.normalized_image.name = entry.get("normalized_image") or ""
-        photo.published_image.name = entry.get("published_image") or ""
+        # published_image is intentionally NOT restored here (PR-9.44 / ADR-012).
+        # cancel_listing_edit calls publish_listing_media after this function to
+        # regenerate the derivative from normalized_image, so a stale blob name
+        # (whose underlying file may have been deleted by revoke_listing_media's
+        # on_commit callback) is never written back to the DB.
         photo.sort_order = int(entry.get("sort_order") or 0)
         photo.save(
             update_fields=[
                 "image",
                 "quarantine_image",
                 "normalized_image",
-                "published_image",
                 "sort_order",
             ]
         )
@@ -308,6 +376,8 @@ def cancel_listing_edit(listing: Listing) -> Listing:
         )
         if listing.status != ListingStatus.DRAFT:
             raise ValueError("Only draft listings can cancel an edit.")
+        if listing.moderation_hold_at is not None:
+            raise ModerationHeldError(MODERATION_HOLD_MESSAGE)
         snapshot = listing.edit_snapshot
         if not snapshot or not isinstance(snapshot, dict):
             raise ValueError("This listing has no cancelable edit session.")
@@ -360,6 +430,12 @@ def cancel_listing_edit(listing: Listing) -> Listing:
         listing.edit_snapshot = None
         listing.save()
         _restore_photos_from_snapshot(listing, snapshot.get("photos") or [])
+        if from_status == ListingStatus.PUBLISHED:
+            # Regenerate the public derivative from normalized_image (PR-9.44,
+            # ADR-012).  _restore_photos_from_snapshot never writes published_image,
+            # so publish_listing_media always regenerates from scratch here rather
+            # than finding an existing derivative and skipping the photo.
+            publish_listing_media(listing)
     return listing
 
 
@@ -405,14 +481,9 @@ def _normalise_public_text(value: str) -> str:
     return re.sub(r"[^a-z0-9@.]+", "", value)
 
 
-def public_text_disclosure_findings(listing: Listing) -> list[dict[str, str]]:
-    """Return non-PII categories/fields that require moderator review."""
+def text_disclosure_findings(fields: dict[str, str]) -> list[dict[str, str]]:
+    """Scan named public text fields; return non-PII categories and field names."""
     findings: list[dict[str, str]] = []
-    fields = {
-        "title": listing.title,
-        "description": listing.description,
-        "location_text": listing.location_text,
-    }
     phone = re.compile(r"(?<!\d)(?:\+?254|0)?[\s().-]*7\d(?:[\s().-]*\d){7}(?!\d)")
     email = re.compile(r"[\w.+-]+\s*@\s*[\w-]+\s*(?:\.|\[dot\]|\(dot\))\s*[a-z]{2,}", re.I)
     url = re.compile(r"(?:https?://|www\.|[\w-]+\s*(?:\.|\[dot\]|\(dot\))\s*(?:com|co\.ke|ke|org|net))", re.I)
@@ -433,6 +504,17 @@ def public_text_disclosure_findings(listing: Listing) -> list[dict[str, str]]:
             ):
                 findings.append({"field": field, "category": category})
     return findings
+
+
+def public_text_disclosure_findings(listing: Listing) -> list[dict[str, str]]:
+    """Return non-PII categories/fields that require moderator review."""
+    return text_disclosure_findings(
+        {
+            "title": listing.title,
+            "description": listing.description,
+            "location_text": listing.location_text,
+        }
+    )
 
 
 def public_text_fingerprint(listing: Listing) -> str:
@@ -466,6 +548,13 @@ def approve_listing(
             raise ValueError("Only pending listings can be approved.")
         if not listing.poster.is_verified_poster:
             raise ValueError("Current poster verification is required for publication.")
+        if (
+            listing.property_type_id
+            and listing.property_type.status not in PUBLIC_PROPERTY_TYPE_STATUSES
+        ):
+            raise ValueError(
+                "Approve the custom property type before approving the listing."
+            )
         checked = _validated_checklist(checklist)
         findings = public_text_disclosure_findings(listing)
         override_reason = (override_reason or "").strip()
@@ -520,6 +609,12 @@ def approve_listing(
             content_fingerprint=public_text_fingerprint(listing),
             override_reason=override_reason,
         )
+        # Staff re-approval is the only submit-path way to lift a hold.
+        clear_moderation_hold(
+            listing,
+            reviewer=reviewer,
+            reason=override_reason or "Cleared by staff re-approval.",
+        )
     return listing
 
 
@@ -546,24 +641,38 @@ def reject_listing(listing: Listing, *, reviewer, reason: str) -> Listing:
     return listing
 
 
-def restore_listing_publication(listing: Listing) -> Listing:
+def restore_listing_publication(
+    listing: Listing, *, clear_hold_by=None, clear_hold_reason: str = ""
+) -> Listing:
     """
     Sole locked path that republishes an archived listing and its media.
 
     Used by poster restore, report restore, and any Admin-facing restore action.
+    A moderation hold blocks it unless a staff caller passes ``clear_hold_by``,
+    which clears the hold in the same transaction (PR-9.37).
     """
     with transaction.atomic():
-        User.objects.select_for_update().get(pk=listing.poster_id)
-        listing = Listing.objects.select_for_update().select_related("poster").get(
-            pk=listing.pk
+        # Lock order (PR-9.37): Listing, then poster User, then Report rows.
+        # ``of=("self",)`` keeps the join from taking the User lock early.
+        listing = (
+            Listing.objects.select_for_update(of=("self",))
+            .select_related("poster")
+            .get(pk=listing.pk)
         )
+        User.objects.select_for_update().get(pk=listing.poster_id)
         if listing.status != ListingStatus.ARCHIVED:
             raise ValueError("Only archived listings can be restored.")
+        if listing.moderation_hold_at is not None and clear_hold_by is None:
+            raise ModerationHeldError(MODERATION_HOLD_MESSAGE)
         assert_listing_publication_allowed(listing)
         listing.status = ListingStatus.PUBLISHED
         listing.rejection_reason = ""
         listing.save(update_fields=["status", "rejection_reason", "updated_at"])
         publish_listing_media(listing)
+        if clear_hold_by is not None:
+            clear_moderation_hold(
+                listing, reviewer=clear_hold_by, reason=clear_hold_reason
+            )
     return listing
 
 
@@ -610,27 +719,68 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
     if len(reason) < 10:
         raise ValueError("An enforcement reason of at least 10 characters is required.")
     with transaction.atomic():
-        report = Report.objects.select_for_update().select_related("listing").get(pk=report.pk)
-        # Reports against the same listing must serialize so a take-down and a
-        # restore cannot publish/revoke media out of order.
-        listing = Listing.objects.select_for_update().get(pk=report.listing_id)
+        # Lock order (PR-9.37): Listing first, then Report, matching
+        # restore_listing_publication (Listing, poster User). Reports against the
+        # same listing serialize on the Listing row, so a take-down and a restore
+        # cannot publish/revoke media out of order or deadlock.
+        listing_id = Report.objects.values_list("listing_id", flat=True).get(pk=report.pk)
+        listing = Listing.objects.select_for_update().get(pk=listing_id)
+        report = Report.objects.select_for_update().get(pk=report.pk)
         if report.status != ReportStatus.OPEN and status != ReportStatus.RESTORED:
             raise ValueError("This report has already been resolved.")
+        if listing.poster_tombstone_digest and status in (
+            ReportStatus.TAKEN_DOWN,
+            ReportStatus.RESTORED,
+        ):
+            # ADR-017: an erased poster's shell is never public again.
+            raise ValueError("The listing subject has erased their account.")
         if status == ReportStatus.TAKEN_DOWN:
-            if listing.status != ListingStatus.PUBLISHED:
-                raise ValueError("Only a published listing can be taken down.")
+            # ADR-012 (amended PR-9.57): take-down accepts every non-archived
+            # state so a reported poster cannot evade enforcement by withdrawing
+            # and resubmitting. Allowed transitions:
+            #   published     → archived  (revoke media; remove from browse)
+            #   pending_review→ draft     (remove from approval queue; hold blocks
+            #                              cancel-edit and republish)
+            #   draft         → draft     (hold blocks cancel-edit and republish)
+            _TAKEDOWN_ALLOWED = frozenset({
+                ListingStatus.PUBLISHED,
+                ListingStatus.DRAFT,
+                ListingStatus.PENDING_REVIEW,
+            })
+            if listing.status not in _TAKEDOWN_ALLOWED:
+                raise ValueError("Only a non-archived listing can be taken down.")
             revoke_listing_media(listing)
-            listing.status = ListingStatus.ARCHIVED
-            listing.save(update_fields=["status", "updated_at"])
+            if listing.status == ListingStatus.PUBLISHED:
+                listing.status = ListingStatus.ARCHIVED
+                listing.save(update_fields=["status", "updated_at"])
+            elif listing.status == ListingStatus.PENDING_REVIEW:
+                # Remove from the approval queue; the hold set below blocks
+                # the poster from republishing without staff review.
+                listing.status = ListingStatus.DRAFT
+                listing.save(update_fields=["status", "updated_at"])
+            # DRAFT stays DRAFT; the hold set below blocks cancel-edit and
+            # any direct republish attempt.
+            apply_moderation_hold(
+                listing,
+                reviewer=reviewer,
+                source=ModerationHoldSource.REPORT_TAKEDOWN,
+                reason=reason,
+            )
         if status == ReportStatus.RESTORED:
             if report.status != ReportStatus.TAKEN_DOWN:
                 raise ValueError("Only a taken-down report can be restored.")
             # Shared publication primitive re-locks the listing and rechecks trust.
-            try:
-                listing = restore_listing_publication(listing)
-            except ValueError as exc:
-                # Keep the listing archived when verification/eligibility fails.
-                raise ValueError(str(exc)) from exc
+            if listing.status == ListingStatus.DRAFT and listing.moderation_hold_at:
+                # Withdrawn draft: lifting the hold lets the poster cancel-edit.
+                clear_moderation_hold(listing, reviewer=reviewer, reason=reason)
+            else:
+                try:
+                    listing = restore_listing_publication(
+                        listing, clear_hold_by=reviewer, clear_hold_reason=reason
+                    )
+                except ValueError as exc:
+                    # Keep the listing archived when verification/eligibility fails.
+                    raise ValueError(str(exc)) from exc
         report.status = status
         report.resolved_by = reviewer
         report.save(update_fields=["status", "resolved_by"])
@@ -722,6 +872,11 @@ def validate_public_listing_filters(params) -> None:
         not re.fullmatch(r"[a-z_]{1,40}", value or "") for value in utilities
     ):
         raise ValueError("Invalid utilities filter.")
+    if utilities:
+        # Allowlist: only keys in the admin-managed utility catalogue (NF-SEC-069).
+        known = set(UtilityOption.objects.filter(key__in=utilities).values_list("key", flat=True))
+        if not set(utilities) <= known:
+            raise ValueError("Invalid utilities filter.")
     for key in ("budget_min", "budget_max", "bedrooms", "page", "page_size"):
         raw = params.get(key)
         if raw not in (None, "") and _parse_int(raw) is None:
@@ -786,7 +941,8 @@ def filter_public_listings(qs: QuerySet[Listing], params) -> QuerySet[Listing]:
     for key in utilities:
         key = (key or "").strip()
         if key:
-            qs = qs.filter(**{f"utilities__{key}": True})
+            # Containment treats ``key`` as data, never as a JSONField lookup name.
+            qs = qs.filter(utilities__contains={key: True})
 
     badge = (params.get("verification_badge") or "").strip()
     if badge:
@@ -858,36 +1014,81 @@ def contact_allowed(user, listing: Listing) -> bool:
 
 
 def active_disclosure_grant(user, listing: Listing) -> ListingDisclosureGrant | None:
+    """Newest active grant row held by ``user`` for ``listing``.
+
+    PR-9.75 / ADR-004: the holder of a ``seeker`` row is ``seeker``; the holder
+    of a ``scout`` row is ``assigned_scout``. A scout row counts only while two
+    read-time locks hold: the user is an active account with the scout role, and
+    the user is still the assigned scout of a brief of that row's seeker.
+    """
     if user is None or not getattr(user, "is_authenticated", False):
         return None
-    now = timezone.now()
+    from apps.scouts.models import ScoutBrief
+
+    holder = Q(party=GrantParty.SEEKER, seeker=user)
+    if user.is_active and getattr(user, "role", None) == Role.SCOUT:
+        holder |= (
+            Q(party=GrantParty.SCOUT, assigned_scout=user)
+            & Exists(
+                ScoutBrief.objects.filter(
+                    assigned_scout=user, client_id=OuterRef("seeker_id")
+                )
+            )
+        )
     return (
         ListingDisclosureGrant.objects.filter(
             listing=listing,
             revoked_at__isnull=True,
-            expires_at__gt=now,
+            expires_at__gt=timezone.now(),
         )
-        .filter(Q(seeker=user) | Q(assigned_scout=user))
+        .filter(holder)
         .order_by("-issued_at")
         .first()
     )
 
 
-def create_disclosure_grant(*, listing: Listing, seeker, assigned_scout, issuer, scheduled_for):
+def revoke_scout_held_grants(*, scout_id, seeker_id=None, revoked_by, reason: str) -> int:
+    """PR-9.75: bulk-revoke active scout rows held by ``scout_id``.
+
+    Seeker rows are never touched, even when they name the same scout as
+    viewing context.
+    """
+    grants = ListingDisclosureGrant.objects.filter(
+        party=GrantParty.SCOUT, assigned_scout_id=scout_id, revoked_at__isnull=True
+    )
+    if seeker_id is not None:
+        grants = grants.filter(seeker_id=seeker_id)
+    return grants.update(
+        revoked_at=timezone.now(), revoked_by=revoked_by, revocation_reason=reason
+    )
+
+
+def create_disclosure_grant(
+    *, listing: Listing, seeker, assigned_scout, issuer, scheduled_for
+) -> list[ListingDisclosureGrant]:
+    """Issue one seeker row and one scout row sharing ``pair_id`` (seeker first)."""
     if listing.status != ListingStatus.PUBLISHED:
         raise ValueError("Disclosure grants can only be issued for published listings.")
     if seeker.role not in (Role.SEEKER, Role.STUDENT) or not seeker.is_active:
         raise ValueError("Disclosure recipient must be an active Seeker or Student account.")
     if assigned_scout.role != Role.SCOUT or not assigned_scout.is_active:
         raise ValueError("Assigned viewing contact must be an active Scout account.")
-    return ListingDisclosureGrant.objects.create(
-        listing=listing,
-        seeker=seeker,
-        assigned_scout=assigned_scout,
-        issued_by=issuer,
-        scheduled_for=scheduled_for,
-        expires_at=timezone.now() + timedelta(days=7),
-    )
+    pair_id = uuid.uuid4()
+    expires_at = timezone.now() + timedelta(days=7)
+    with transaction.atomic():
+        return [
+            ListingDisclosureGrant.objects.create(
+                listing=listing,
+                seeker=seeker,
+                assigned_scout=assigned_scout,
+                issued_by=issuer,
+                scheduled_for=scheduled_for,
+                expires_at=expires_at,
+                party=party,
+                pair_id=pair_id,
+            )
+            for party in (GrantParty.SEEKER, GrantParty.SCOUT)
+        ]
 
 
 def revoke_disclosure_grant(grant: ListingDisclosureGrant, *, reviewer, reason: str):
@@ -961,3 +1162,84 @@ def public_pin_payload(listing: Listing, viewer) -> dict:
         "lng": fuzzed_lng,
         "pin_precision": "approximate",
     }
+
+
+class PropertyTypeNameError(ValueError):
+    """A custom property type name cannot be accepted (shown to the poster)."""
+
+
+def validate_custom_property_type_name(name: str) -> str:
+    name = " ".join((name or "").split())
+    if not name:
+        raise PropertyTypeNameError("Property type name is required.")
+    if text_disclosure_findings({"custom_property_type_name": name}):
+        raise PropertyTypeNameError(
+            "Property type names cannot contain contact details, links, or "
+            "payment instructions."
+        )
+    return name
+
+
+def discard_unused_pending_types(user) -> None:
+    """Drop a poster's pending names that no listing uses any more."""
+    PropertyType.objects.filter(
+        created_by=user,
+        status=PropertyTypeStatus.PENDING,
+        listings__isnull=True,
+    ).delete()
+
+
+def resolve_custom_property_type(
+    user, name: str, *, replacing: PropertyType | None = None
+) -> PropertyType:
+    """Return the type for a poster-supplied name; new names start pending."""
+    name = validate_custom_property_type_name(name)
+    key = normalize_property_type_name(name)
+    with transaction.atomic():
+        # Serialise per account so the pending cap cannot be raced.
+        User.objects.select_for_update().get(pk=user.pk)
+        existing = PropertyType.objects.filter(normalized_name=key).first()
+        if existing is not None:
+            if existing.status in PUBLIC_PROPERTY_TYPE_STATUSES:
+                return existing
+            if (
+                existing.status == PropertyTypeStatus.PENDING
+                and existing.created_by_id == user.pk
+            ):
+                return existing
+            raise PropertyTypeNameError("This property type name is not available.")
+        discard_unused_pending_types(user)
+        pending = PropertyType.objects.filter(
+            created_by=user, status=PropertyTypeStatus.PENDING
+        ).count()
+        if (
+            replacing is not None
+            and replacing.status == PropertyTypeStatus.PENDING
+            and replacing.created_by_id == user.pk
+            and replacing.listings.count() == 1
+        ):
+            # The listing's own pending name is discarded after the swap.
+            pending -= 1
+        if pending >= PropertyType.MAX_PENDING_PER_ACCOUNT:
+            raise PropertyTypeNameError(
+                "You already have the maximum number of custom property types "
+                "awaiting review."
+            )
+        return PropertyType.objects.create(
+            name=name,
+            is_system=False,
+            status=PropertyTypeStatus.PENDING,
+            created_by=user,
+        )
+
+
+def moderate_property_type(property_type: PropertyType, *, approve: bool) -> PropertyType:
+    with transaction.atomic():
+        locked = PropertyType.objects.select_for_update().get(pk=property_type.pk)
+        if locked.status != PropertyTypeStatus.PENDING:
+            raise ValueError("Only pending property types can be moderated.")
+        locked.status = (
+            PropertyTypeStatus.APPROVED if approve else PropertyTypeStatus.REJECTED
+        )
+        locked.save(update_fields=["status"])
+    return locked

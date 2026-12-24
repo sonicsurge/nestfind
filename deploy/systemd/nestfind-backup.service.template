@@ -1,0 +1,31 @@
+[Unit]
+Description=Nestfind encrypted streaming backup
+Documentation=file:deploy/backup/RESTORE-DRILL.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nestfind
+Group=nestfind
+UMask=0077
+# Source both the application env (DATABASE_URL, MEDIA_ROOT, PRIVATE_MEDIA_ROOT)
+# and the backup-specific env (BACKUP_AGE_RECIPIENT, BACKUP_DESTINATION,
+# NESTFIND_BACKUP_CONFIRMED, NESTFIND_ENCRYPTED_DATA_VOL).
+EnvironmentFile=/etc/nestfind/backend.env
+EnvironmentFile=/etc/nestfind/backup.env
+# flock -n exits 75 (treated as success) when a previous run is still holding
+# the lock, so a slow backup does not queue a concurrent second run.
+ExecStart=/usr/bin/flock -n -E 75 /var/nestfind/logs/backup.lock \
+    /usr/bin/bash /usr/local/lib/nestfind/backup.sh
+SuccessExitStatus=75
+# 4 hours: allow time for large private-media archives on slow uplinks.
+TimeoutStartSec=14400
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/nestfind/backups /var/nestfind/logs
+
+[Install]
+WantedBy=multi-user.target

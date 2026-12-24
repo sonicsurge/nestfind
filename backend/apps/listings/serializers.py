@@ -1,9 +1,15 @@
 from django.db import transaction
 from django.urls import reverse
 from rest_framework import serializers
+from rest_framework.exceptions import APIException
 
 from apps.accounts.models import Role, User
-from apps.core.media import MediaValidationError, normalize_public_image
+from apps.core.media import (
+    MediaValidationError,
+    coerce_mpo_content_type,
+    normalize_public_image,
+    sanitise_private_image,
+)
 from apps.core.reservations import (
     listing_byte_reservation,
     persistence_checkpoint,
@@ -21,21 +27,34 @@ from apps.listings.models import (
     ReportStatus,
 )
 from apps.listings.services import (
+    MODERATION_HOLD_MESSAGE,
+    ModerationHeldError,
+    PropertyTypeNameError,
     build_edit_snapshot,
+    discard_unused_pending_types,
     move_in_total,
     public_pin_payload,
     public_text_disclosure_findings,
     publish_listing_media,
+    resolve_custom_property_type,
     restore_listing_publication,
     revoke_listing_media,
+    validate_custom_property_type_name,
 )
 from apps.universities.models import University
+
+
+class ModerationHoldConflict(APIException):
+    status_code = 409
+    default_detail = MODERATION_HOLD_MESSAGE
+    default_code = "moderation_hold"
 
 
 class PropertyTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = PropertyType
-        fields = ("id", "name", "slug", "is_system", "created_by", "created_at")
+        # No created_by: creator identity never reaches public or poster lists.
+        fields = ("id", "name", "slug", "is_system", "status", "created_at")
         read_only_fields = fields
 
 
@@ -79,6 +98,7 @@ class ListingSerializer(serializers.ModelSerializer):
     move_in_total = serializers.SerializerMethodField()
     pin_precision = serializers.SerializerMethodField()
     can_cancel_edit = serializers.SerializerMethodField()
+    moderation_hold = serializers.SerializerMethodField()
     public_text_findings = serializers.SerializerMethodField()
 
     class Meta:
@@ -113,6 +133,7 @@ class ListingSerializer(serializers.ModelSerializer):
             "status",
             "rejection_reason",
             "can_cancel_edit",
+            "moderation_hold",
             "public_text_findings",
             "photos",
             "created_at",
@@ -129,7 +150,13 @@ class ListingSerializer(serializers.ModelSerializer):
             return "none"
         return "exact"
 
+    def get_moderation_hold(self, obj: Listing) -> bool:
+        # Boolean only: no staff identity, source, or internal reason text.
+        return obj.moderation_hold_at is not None
+
     def get_can_cancel_edit(self, obj: Listing) -> bool:
+        if obj.moderation_hold_at is not None:
+            return False
         return (
             obj.status == ListingStatus.DRAFT
             and bool(obj.edit_snapshot)
@@ -140,6 +167,21 @@ class ListingSerializer(serializers.ModelSerializer):
 
     def get_public_text_findings(self, obj: Listing) -> list[dict[str, str]]:
         return public_text_disclosure_findings(obj)
+
+
+class AdminListingSerializer(ListingSerializer):
+    """Staff-only extension of ListingSerializer.
+
+    Adds ``open_report_count`` sourced from a queryset annotation.  This field
+    must NEVER appear on ``ListingSerializer`` itself, so poster and public
+    responses never carry it (PR-9.57 scope contract).
+    """
+
+    open_report_count = serializers.IntegerField(read_only=True)
+
+    class Meta(ListingSerializer.Meta):
+        fields = ListingSerializer.Meta.fields + ("open_report_count",)
+        read_only_fields = fields
 
 
 class PublicListingSerializer(serializers.ModelSerializer):
@@ -275,6 +317,8 @@ class DisclosureGrantSerializer(serializers.ModelSerializer):
         model = ListingDisclosureGrant
         fields = (
             "id",
+            "party",
+            "pair_id",
             "seeker",
             "seeker_email",
             "assigned_scout",
@@ -342,9 +386,10 @@ class ReportCreateSerializer(serializers.Serializer):
 
 class ReportSerializer(serializers.ModelSerializer):
     listing_id = serializers.UUIDField(read_only=True)
-    listing_title = serializers.CharField(source="listing.title", read_only=True)
-    reporter_id = serializers.UUIDField(read_only=True)
-    reporter_email = serializers.EmailField(source="reporter.email", read_only=True)
+    listing_title = serializers.SerializerMethodField()
+    reporter_id = serializers.SerializerMethodField()
+    reporter_email = serializers.SerializerMethodField()
+    subject_erased = serializers.SerializerMethodField()
     resolved_by_id = serializers.UUIDField(allow_null=True, read_only=True)
     prior_enforcement = serializers.SerializerMethodField()
 
@@ -356,6 +401,7 @@ class ReportSerializer(serializers.ModelSerializer):
             "listing_title",
             "reporter_id",
             "reporter_email",
+            "subject_erased",
             "reason",
             "details",
             "status",
@@ -364,6 +410,19 @@ class ReportSerializer(serializers.ModelSerializer):
             "prior_enforcement",
         )
         read_only_fields = fields
+
+    def get_listing_title(self, obj):
+        return "Subject erased" if obj.listing.poster_tombstone_digest else obj.listing.title
+
+    def get_reporter_id(self, obj):
+        return str(obj.reporter_id) if obj.reporter_id else None
+
+    def get_reporter_email(self, obj):
+        # ADR-017: an erased reporter is shown as a tombstone label only.
+        return obj.reporter.email if obj.reporter_id else "Reporter erased"
+
+    def get_subject_erased(self, obj):
+        return bool(obj.listing.poster_tombstone_digest)
 
     def get_prior_enforcement(self, obj):
         """Moderator context only: no reporter or report-detail disclosure."""
@@ -487,6 +546,12 @@ class ListingWriteSerializer(serializers.Serializer):
             "property_type_id" in attrs or "custom_property_type_name" in attrs
         )
         if custom_name:
+            try:
+                custom_name = validate_custom_property_type_name(custom_name)
+            except PropertyTypeNameError as exc:
+                raise serializers.ValidationError(
+                    {"custom_property_type_name": str(exc)}
+                ) from exc
             attrs["property_type"] = None
             attrs["custom_property_type_name"] = custom_name
         elif property_type_id:
@@ -539,7 +604,7 @@ class ListingWriteSerializer(serializers.Serializer):
                 )
         return attrs
 
-    def _resolve_property_type(self, validated_data, user):
+    def _resolve_property_type(self, validated_data, user, replacing=None):
         custom_name = (
             validated_data.pop("custom_property_type_name", None) or ""
         ).strip()
@@ -547,14 +612,23 @@ class ListingWriteSerializer(serializers.Serializer):
         validated_data.pop("property_type_id", None)
         validated_data.pop("university_id", None)
         if custom_name:
-            return PropertyType.objects.create(
-                name=custom_name,
-                is_system=False,
-                created_by=user,
-            )
+            try:
+                return resolve_custom_property_type(
+                    user, custom_name, replacing=replacing
+                )
+            except PropertyTypeNameError as exc:
+                raise serializers.ValidationError(
+                    {"custom_property_type_name": str(exc)}
+                ) from exc
         return property_type
 
     def create(self, validated_data):
+        # status is always DRAFT on create; reject any client-supplied value so
+        # we return 400 instead of a TypeError from a duplicate keyword argument.
+        if "status" in validated_data:
+            raise serializers.ValidationError(
+                {"status": "Status cannot be set on create."}
+            )
         user = self.context["request"].user
         university = validated_data.pop("university", None)
         property_type = self._resolve_property_type(validated_data, user)
@@ -636,6 +710,8 @@ class ListingWriteSerializer(serializers.Serializer):
                     if next_status == ListingStatus.PUBLISHED:
                         try:
                             return restore_listing_publication(instance)
+                        except ModerationHeldError as exc:
+                            raise ModerationHoldConflict(MODERATION_HOLD_MESSAGE) from exc
                         except ValueError as exc:
                             raise serializers.ValidationError({"status": str(exc)}) from exc
                     instance.status = next_status
@@ -665,7 +741,9 @@ class ListingWriteSerializer(serializers.Serializer):
             or "custom_property_type_name" in self.initial_data
         )
         if has_type_change:
-            instance.property_type = self._resolve_property_type(validated_data, user)
+            instance.property_type = self._resolve_property_type(
+                validated_data, user, replacing=instance.property_type
+            )
         else:
             validated_data.pop("property_type", None)
             validated_data.pop("property_type_id", None)
@@ -695,6 +773,8 @@ class ListingWriteSerializer(serializers.Serializer):
             instance.status = ListingStatus.DRAFT
             instance.rejection_reason = ""
         instance.save()
+        if has_type_change:
+            discard_unused_pending_types(user)
         return instance
 
 
@@ -704,6 +784,11 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         try:
+            # DRF/Django ImageField labels multi-picture JPEGs image/mpo (PR-9.64).
+            coerce_mpo_content_type(attrs["image"])
+            # Sanitise the original before storage so quarantine_image is free of
+            # EXIF, GPS, XMP and JPEG COM metadata (ADR-011 PR-9.63 / NF-SEC-066).
+            attrs["sanitised_original"] = sanitise_private_image(attrs["image"])
             attrs["normalized_image"] = normalize_public_image(attrs["image"])
         except MediaValidationError as exc:
             raise serializers.ValidationError({"image": str(exc)}) from exc
@@ -711,15 +796,18 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         listing: Listing = self.context["listing"]
-        image = validated_data["image"]
+        sanitised = validated_data["sanitised_original"]
         normalized = validated_data["normalized_image"]
-        additional = int(getattr(image, "size", 0) or 0) + int(
+        # Reserve against the sanitised original + normalized derivative sizes
+        # (ADR-011 PR-9.62 / PR-9.63): the sanitised file is not necessarily
+        # the same size as the raw upload.
+        additional = int(getattr(sanitised, "size", 0) or 0) + int(
             getattr(normalized, "size", 0) or 0
         )
         try:
             with listing_byte_reservation(listing.poster, additional) as session:
                 photo = ListingPhoto(listing=listing)
-                store_reserved_upload(session, photo, "quarantine_image", image)
+                store_reserved_upload(session, photo, "quarantine_image", sanitised)
                 store_reserved_upload(session, photo, "normalized_image", normalized)
                 with transaction.atomic():
                     User.objects.select_for_update().get(pk=listing.poster_id)

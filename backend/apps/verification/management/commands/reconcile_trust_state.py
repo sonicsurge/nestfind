@@ -7,8 +7,10 @@ from apps.listings.models import (
     ListingModerationAction,
     ListingModerationEvent,
     ListingStatus,
+    ModerationHoldSource,
 )
 from apps.listings.services import (
+    apply_moderation_hold,
     public_text_disclosure_findings,
     public_text_fingerprint,
     revoke_listing_media,
@@ -93,6 +95,12 @@ class Command(BaseCommand):
                         finding_fields=sorted({item["field"] for item in findings}),
                         content_fingerprint=public_text_fingerprint(locked),
                         override_reason="Trust-state reconciliation",
+                    )
+                    apply_moderation_hold(
+                        locked,
+                        reviewer=actor,
+                        source=ModerationHoldSource.TRUST_RECONCILIATION,
+                        reason="Trust-state reconciliation",
                     )
 
         mode = "applied" if apply else "dry-run"

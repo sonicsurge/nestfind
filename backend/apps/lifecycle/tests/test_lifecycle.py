@@ -241,3 +241,22 @@ def test_verification_quota_blocks_oversized_account(user, settings):
     _application(user)
     with pytest.raises(MediaValidationError, match="quota"):
         assert_verification_quota(user, additional_bytes=50)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_run_data_lifecycle_is_idempotent_for_91_day_old_application(user):
+    """PR-9.43: the timed job may re-run; a second run changes nothing."""
+    from django.core.management import call_command
+
+    application = _application(user, status=VerificationStatus.APPROVED)
+    application.reviewed_at = timezone.now() - timedelta(days=91)
+    application.save(update_fields=["reviewed_at"])
+    key = application.id_front.name
+    call_command("run_data_lifecycle", limit=10)
+    application.refresh_from_db()
+    assert not application.id_front
+    assert not private_media_storage.exists(key)
+    events = BlobDeletionEvent.objects.count()
+    call_command("run_data_lifecycle", limit=10)
+    assert BlobDeletionEvent.objects.count() == events
+    assert not BlobDeletionTask.objects.filter(state=DeletionState.DEAD_LETTER).exists()

@@ -5,7 +5,11 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.media import open_private_file, private_file_response
+from apps.core.media import (
+    ensure_disk_headroom,
+    open_private_file,
+    private_file_response,
+)
 from apps.core.throttles import ChatPollThrottle, ChatWriteThrottle
 from apps.scouts.chat_serializers import (
     ChatAttachmentCreateSerializer,
@@ -56,6 +60,8 @@ class BriefChatView(APIView):
             limit = clamp_poll_limit(request.query_params.get("limit"))
             messages = list_messages(
                 thread,
+                brief=brief,
+                caller=request.user,
                 after_id=request.query_params.get("after"),
                 limit=limit,
             )
@@ -79,6 +85,7 @@ class BriefChatView(APIView):
             )
 
         if request.content_type and "multipart" in request.content_type:
+            ensure_disk_headroom()
             serializer = ChatAttachmentCreateSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             data = serializer.validated_data

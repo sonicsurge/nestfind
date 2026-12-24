@@ -72,6 +72,18 @@ function DisclosureAccessBody() {
     }
   }
 
+  // PR-9.75: rows issued together share a pair_id; show them side by side, seeker first.
+  const grantPairs = (() => {
+    const groups = new Map<string, DisclosureGrant[]>();
+    for (const grant of grants) {
+      groups.set(grant.pair_id, [...(groups.get(grant.pair_id) ?? []), grant]);
+    }
+    return Array.from(groups.entries()).map(([pairId, rows]) => ({
+      pairId,
+      rows: [...rows].sort((a, b) => (a.party === b.party ? 0 : a.party === "seeker" ? -1 : 1)),
+    }));
+  })();
+
   async function issue() {
     if (!listing || !seeker || !scout || !scheduledFor) {
       setError("Choose a listing, seeker, assigned scout, and viewing time.");
@@ -85,7 +97,7 @@ function DisclosureAccessBody() {
         assigned_scout_id: scout.id,
         scheduled_for: new Date(scheduledFor).toISOString(),
       });
-      setMessage("Disclosure grant issued for seven days.");
+      setMessage("Seeker access and scout access issued for seven days.");
       await refreshGrants(listing.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not issue disclosure grant.");
@@ -105,7 +117,7 @@ function DisclosureAccessBody() {
     setError(null);
     try {
       await revokeDisclosureGrant(listing.id, grant.id, reason);
-      setMessage("Disclosure grant revoked.");
+      setMessage("Disclosure access revoked for that row.");
       await refreshGrants(listing.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not revoke disclosure grant.");
@@ -155,16 +167,24 @@ function DisclosureAccessBody() {
 
             <h3 className="mt-10 font-[family-name:var(--font-display)] text-lg">Grant history</h3>
             <div className="mt-3 space-y-3">
-              {grants.length === 0 ? <p className="text-sm text-[var(--muted)]">No disclosure grants for this listing.</p> : grants.map((grant) => (
-                <div key={grant.id} className="rounded border border-[var(--muted)]/20 p-3 font-[family-name:var(--font-sans)] text-sm">
-                  <p><strong>{grant.seeker_email}</strong> with {grant.assigned_scout_email}</p>
-                  <p className="mt-1 text-[var(--muted)]">Viewing: {new Date(grant.scheduled_for).toLocaleString()} · Expires: {new Date(grant.expires_at).toLocaleString()}</p>
-                  {grant.active ? (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <input className="min-w-[15rem] rounded border border-[var(--muted)]/30 bg-transparent px-3 py-1.5" value={revokeReason[grant.id] || ""} onChange={(event) => setRevokeReason((current) => ({ ...current, [grant.id]: event.target.value }))} placeholder="Reason to revoke" />
-                      <button type="button" disabled={busy} onClick={() => void revoke(grant)} className="rounded border border-red-700 px-3 py-1.5 text-red-700 disabled:opacity-60">Revoke</button>
+              {grants.length === 0 ? <p className="text-sm text-[var(--muted)]">No disclosure grants for this listing.</p> : grantPairs.map((pair) => (
+                <div key={pair.pairId} className="space-y-2 rounded border border-[var(--muted)]/30 p-2" data-testid="grant-pair">
+                  {pair.rows.map((grant) => (
+                    <div key={grant.id} className="rounded border border-[var(--muted)]/20 p-3 font-[family-name:var(--font-sans)] text-sm">
+                      <p>
+                        <strong>{grant.party === "scout" ? "Scout access" : "Seeker access"}</strong>
+                        {" "}
+                        {grant.party === "scout" ? grant.assigned_scout_email : grant.seeker_email}
+                      </p>
+                      <p className="mt-1 text-[var(--muted)]">Viewing: {new Date(grant.scheduled_for).toLocaleString()} · Expires: {new Date(grant.expires_at).toLocaleString()}</p>
+                      {grant.active ? (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <input className="min-w-[15rem] rounded border border-[var(--muted)]/30 bg-transparent px-3 py-1.5" value={revokeReason[grant.id] || ""} onChange={(event) => setRevokeReason((current) => ({ ...current, [grant.id]: event.target.value }))} placeholder="Reason to revoke" />
+                          <button type="button" disabled={busy} onClick={() => void revoke(grant)} className="rounded border border-red-700 px-3 py-1.5 text-red-700 disabled:opacity-60">Revoke</button>
+                        </div>
+                      ) : <p className="mt-2 text-[var(--muted)]">{grant.revoked_at ? `Revoked: ${grant.revocation_reason}` : "Expired"}</p>}
                     </div>
-                  ) : <p className="mt-2 text-[var(--muted)]">{grant.revoked_at ? `Revoked: ${grant.revocation_reason}` : "Expired"}</p>}
+                  ))}
                 </div>
               ))}
             </div>

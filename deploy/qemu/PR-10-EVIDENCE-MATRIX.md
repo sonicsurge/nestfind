@@ -15,6 +15,7 @@ flag documented in the QEMU README; it remains prohibited on a direct VPS.
 | Disclosure/location | Two synthetic roles/listings and an expired/revoked exact PIN | Contact/exact grant is issued only to the authorized viewer and expires/revokes; public map stays coarsened |
 | Restricted operations | Synthetic staff, poster, scout, and seeker fixtures | Vault/media deny unauthorized users; reports, financial/viewing rules work; direct Django Admin mutation is denied unless staff |
 | Proxy and limits | Two-worker throttle replay, spoofed browser forwarding headers, over-limit body | Redis behavior is shared across workers; adapter-derived CF address wins; limits reject; static/public media route and private media is 404 |
+| Scheduled jobs (PR-9.43 / FE-07) | `systemctl list-timers 'nestfind-*'`; a synthetic application backdated 91 days; an expired synthetic reservation | Both timers active and run at least once with exit 0; the 91-day application's ID blobs are deleted with a lifecycle event; the expired reservation is released; excerpts redacted, kept outside the repo |
 | Operations | Redacted Nginx/Django/cloudflared excerpts; synthetic backup; isolated staged restore | No URL token, cookie, identity/media/chat/exact location data; encryption/checksum and restore gate recorded |
 
 The Cloudflare URL, email addresses, temporary hostnames, passwords, reset

@@ -232,11 +232,15 @@ export async function register(input: {
   };
 }
 
-export async function login(email: string, password: string): Promise<AuthTokens> {
+export async function login(
+  email: string,
+  password: string,
+  oneTimeToken?: string,
+): Promise<AuthTokens> {
   const res = await fetch(apiUrl(`/api/v1/auth/login/`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(oneTimeToken ? { email, password, one_time_token: oneTimeToken } : { email, password }),
   });
   const body = await parseJson(res);
   if (!res.ok) {
