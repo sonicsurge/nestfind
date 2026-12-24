@@ -1,8 +1,6 @@
-"""Login lockout resilience (PR-9.61 / NF-SEC-065, ADR-018 options 1 + 4).
+"""Login lockout resilience (NF-SEC-065, ADR-018 options 1 + 4).
 
-Ported from the 2026-11-27 autopilot round-2 audit
-(docs/security/pre-pr10/reaudits/2026-11-27-autopilot-round-2/audit_tests/).
-The ``_open`` audit tests asserted the insecure behaviour; here they assert
+Based on security-audit tests of 2026-11-27. The audit versions asserted the insecure behaviour; here they assert
 the safe behaviour:
 
 * a successful password reset clears the per-account back-off, so the owner
@@ -145,7 +143,7 @@ def test_NFSEC065_cap_alert_logged_once_per_window_without_email(seeker, monkeyp
     c = APIClient()
     login = reverse("auth-login")
     caplog.set_level(logging.WARNING, logger="nestfind.auth")
-    # PR-9.67: nestfind.auth no longer propagates to root, so attach caplog's
+    # ADR-018: nestfind.auth no longer propagates to root, so attach caplog's
     # handler to the logger itself (harness only; assertions are unchanged).
     logging.getLogger("nestfind.auth").addHandler(caplog.handler)
 

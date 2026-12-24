@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * PR-9.26 BASE_URL-driven security harness (Node fetch; no Playwright).
+ * BASE_URL-driven security harness (Node fetch; no Playwright).
  *
  * Credentials and tunnel hostnames stay outside source — supply BASE_URL only.
  *

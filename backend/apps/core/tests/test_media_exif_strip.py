@@ -1,4 +1,4 @@
-"""EXIF-strip-on-ingest tests (PR-9.59).
+"""EXIF-strip-on-ingest tests (ADR-011).
 
 Verifies that private image uploads (verification photos, chat images) are
 stored without EXIF metadata.  GPS coordinates, device fingerprints and
@@ -257,7 +257,7 @@ def test_NFSEC064_reservation_size_matches_sanitised_contentfile():
 
 
 # ---------------------------------------------------------------------------
-# PR-9.63 / NF-SEC-066 (COM hardening): _strip_exif must remove JPEG COM
+# NF-SEC-066 (COM hardening): _strip_exif must remove JPEG COM
 # ---------------------------------------------------------------------------
 
 
@@ -272,7 +272,7 @@ def _jpeg_with_com(comment: bytes = b"COMMENTMARKR2") -> bytes:
 
 
 def test_I03a_com_comment_stripped():
-    """PR-9.63 (reproducing): JPEG COM comment must not survive sanitise_private_image.
+    """A JPEG COM comment must not survive sanitise_private_image.
 
     Before the fix, _strip_exif preserved the COM segment when saving with
     quality='keep', so COMMENTMARKR2 remained in stored chat and verification
@@ -314,7 +314,7 @@ def test_com_stripped_on_orientation_corrected_jpeg():
 
 
 # ---------------------------------------------------------------------------
-# PR-9.64 (NF-SEC-067): multi-picture JPEG (MPO) compatibility
+# NF-SEC-067: multi-picture JPEG (MPO) compatibility
 # ---------------------------------------------------------------------------
 
 

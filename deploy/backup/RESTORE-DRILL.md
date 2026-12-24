@@ -1,10 +1,10 @@
 # Encrypted backup and isolated restore drill
 
-This runbook is for the **authorized no-real-data staging** drill in PR-10.
+This runbook is for the **authorized no-real-data staging** drill.
 It does not authorize a production restore, real-user data, or copying a
 production secret to another host.
 
-## Streaming archive format (PR-9.51)
+## Streaming archive format
 
 Each backup archive contains only ciphertext objects; no plaintext file is
 written to disk at any point during backup creation:
@@ -33,7 +33,7 @@ lands on disk.
   with the new recovery process.
 - Configure the off-host object-store lifecycle to expire every backup object,
   including media and tombstone ledger objects, after 30 days. Capture that
-  policy and a post-expiry deletion result for PR-10.
+  policy and a post-expiry deletion result.
 - `BACKUP_DESTINATION` must be an approved separate account/service. It is an
   rclone destination path, for example `approved-remote:nestfind-staging`; do
   not place credentials in the value.
@@ -94,5 +94,5 @@ required retention control.
    follow the approved disposal process for its temporary database/media. Do
    not turn a successful drill into a production admission decision.
 
-PR-10 must attach redacted evidence of this drill and verify the live remote
-retention policy. This runbook is preparation only.
+Before real data is allowed, someone must review redacted evidence of this drill
+and check the live remote retention policy. This runbook is preparation only.

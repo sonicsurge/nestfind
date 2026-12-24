@@ -1,5 +1,5 @@
 /**
- * Nonce-based Content-Security-Policy builder (PR-9.50).
+ * Nonce-based Content-Security-Policy builder.
  *
  * Generates a per-request nonce and embeds it in script-src,
  * replacing 'unsafe-inline'. Style-src keeps 'unsafe-inline' because

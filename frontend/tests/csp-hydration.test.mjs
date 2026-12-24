@@ -1,14 +1,14 @@
 /**
- * PR-9.52 — CSP nonce hydration check
+ * CSP nonce hydration check
  *
- * Reproducing test for NF-SEC-058 / FE-14 (re-opened):
+ * Reproducing test for NF-SEC-058:
  * On a production Next.js build, every inline <script> tag emitted by
  * Next.js must carry a nonce= attribute matching the nonce in the per-request
  * Content-Security-Policy response header.
  *
- * The root cause (before PR-9.52): Next.js reads the nonce from the *request*
- * header `Content-Security-Policy` (app-render.js:108), but the PR-9.50
- * middleware only set that header on the *response*. So Next's bootstrap
+ * The root cause: Next.js reads the nonce from the *request*
+ * header `Content-Security-Policy` (app-render.js:108), but the
+ * first middleware only set that header on the *response*. So Next's bootstrap
  * scripts never received a nonce, triggering 7 CSP violations on /login and
  * leaving the page blank in Chromium.
  *

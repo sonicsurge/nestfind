@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 def clear_legacy_public_guardian_notes(apps, schema_editor):
     ScoutBrief = apps.get_model("scouts", "ScoutBrief")
-    # Free-text public notes must leave the share projection (PR-9.25).
+    # Free-text public notes must leave the share projection (ADR-008).
     ScoutBrief.objects.exclude(guardian_safe_note="").update(guardian_safe_note="")
 
 

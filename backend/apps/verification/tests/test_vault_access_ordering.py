@@ -1,4 +1,4 @@
-"""Vault SERVED is recorded only after storage open succeeds (PR-9.23)."""
+"""Vault SERVED is recorded only after storage open succeeds (ADR-011)."""
 
 from __future__ import annotations
 

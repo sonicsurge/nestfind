@@ -1,7 +1,5 @@
 """NF-SEC-064 integration tests: chat image sanitiser size bound.
 
-PR-9.62 — sanitiser-size-bound.
-
 Verifies that:
 1. A high-entropy low-quality JPEG uploaded as a chat image is either refused
    with 400 (if still oversized after quality="keep") or accepted with
@@ -9,9 +7,8 @@ Verifies that:
 2. The ByteReservation.bytes committed for a chat image upload equals the
    attachment field's stored blob size.
 
-Ported from docs/security/pre-pr10/reaudits/2026-11-27-autopilot-round-2/
-audit_tests/test_autopilot_round2.py::test_NFSEC064_sanitised_image_exceeds_reserved_and_per_file_bound_open
-(inverted: now asserts the safe behaviour).
+Based on a security-audit test of 2026-11-27, inverted to assert the safe
+behaviour (ADR-011).
 """
 
 from __future__ import annotations

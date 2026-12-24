@@ -1,4 +1,4 @@
-"""PR-9.75: migration 0013 splits each grant into a seeker row and a scout row."""
+"""ADR-004: migration 0013 splits each grant into a seeker row and a scout row."""
 
 from datetime import timedelta
 

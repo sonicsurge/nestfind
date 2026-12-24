@@ -1,4 +1,4 @@
-"""PR-9.66: the public ``utilities`` filter accepts only catalogue keys (NF-SEC-069)."""
+"""The public ``utilities`` filter accepts only catalogue keys (NF-SEC-069)."""
 
 import pytest
 from django.urls import reverse

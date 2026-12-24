@@ -1,4 +1,4 @@
-# Shared security response headers (PR-9.50).
+# Shared security response headers.
 #
 # USAGE: include this file in every location block that adds its own
 # add_header directives.  Nginx drops all headers inherited from the

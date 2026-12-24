@@ -136,7 +136,7 @@ LISTING_MAX_UPLOAD_BYTES = int(
 MEDIA_MAX_UPLOAD_BYTES = int(
     os.getenv("MEDIA_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))
 )
-# PR-9.42 / ADR-011: lower decode ceiling and global free-disk floor.
+# ADR-011: lower decode ceiling and global free-disk floor.
 MEDIA_MAX_IMAGE_PIXELS = int(os.getenv("MEDIA_MAX_IMAGE_PIXELS", "16000000"))
 NESTFIND_MEDIA_MIN_FREE_BYTES = int(
     os.getenv("NESTFIND_MEDIA_MIN_FREE_BYTES", str(512 * 1024 * 1024))
@@ -147,7 +147,7 @@ MEDIA_MAX_OOXML_UNCOMPRESSED_BYTES = int(
     os.getenv("MEDIA_MAX_OOXML_UNCOMPRESSED_BYTES", str(25 * 1024 * 1024))
 )
 MEDIA_MAX_OOXML_ENTRIES = int(os.getenv("MEDIA_MAX_OOXML_ENTRIES", "2000"))
-# Stored-byte quotas (PR-9.23 / ADR-011).
+# Stored-byte quotas (ADR-011).
 NESTFIND_QUOTA_VERIFICATION_BYTES = int(
     os.getenv("NESTFIND_QUOTA_VERIFICATION_BYTES", str(100 * 1024 * 1024))
 )
@@ -282,7 +282,7 @@ LOGGING = {
             "level": "INFO",
             "propagate": False,
         },
-        # PR-9.67 / NF-SEC-071: auth throttle warnings (login_account_at_cap)
+        # NF-SEC-071: auth throttle warnings (login_account_at_cap)
         # reach the journal as redacted JSON, not via Python's lastResort handler.
         "nestfind.auth": {
             "handlers": ["console"],

@@ -88,7 +88,7 @@ class VerificationApplySerializer(serializers.Serializer):
         fields = ("id_front", "id_back", "selfie", "approval_letter")
         # Sanitise image uploads before computing the quota reservation so that
         # the reservation reflects the bytes that will actually be stored
-        # (ADR-011 amendment PR-9.62).  The sanitised output is bounded by the
+        # (ADR-011 amendment).  The sanitised output is bounded by the
         # per-file limit; an oversized output raises MediaValidationError here.
         sanitised: dict[str, object] = {}
         for key in fields:

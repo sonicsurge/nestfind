@@ -39,7 +39,7 @@ set +a
 # Synthetic staging: NESTFIND_BACKUP_CONFIRMED=synthetic-staging
 # Real data (requires explicit dated approval):
 #   NESTFIND_BACKUP_CONFIRMED=real-data-approved-YYYY-MM-DD
-# Real-data enablement is a PR-10 admission decision; see key-custody runbook
+# Allow real data only after the security review; see the key-custody runbook
 # in docs/sdlc/10-Deployment-Operations.md section 7.
 if [[ "$NESTFIND_BACKUP_CONFIRMED" == "synthetic-staging" ]]; then
   :  # allowed

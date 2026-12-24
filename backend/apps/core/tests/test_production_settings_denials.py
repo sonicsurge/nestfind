@@ -116,7 +116,7 @@ def test_production_rejects_noncanonical_origins(origin):
 
 
 # ---------------------------------------------------------------------------
-# FE-12: BFF upstream host must be in ALLOWED_HOSTS (PR-9.48)
+# BFF upstream host must be in ALLOWED_HOSTS 
 # ---------------------------------------------------------------------------
 
 _HEALTH_PROBE_SCRIPT = """
@@ -149,12 +149,12 @@ def _run_health_probe(env: dict[str, str], http_host: str) -> subprocess.Complet
 
 
 def test_bff_loopback_host_disallowed_in_production():
-    """Reproducing check for FE-12.
+    """A loopback API_ORIGIN must be refused in production.
 
     .env.production.example formerly set API_ORIGIN=http://127.0.0.1:8000.
     The Next BFF then sent every upstream request with Host: 127.0.0.1:8000.
     Django rejects this with 400 DisallowedHost because ALLOWED_HOSTS never
-    contains loopback addresses in production settings (PR-9.30).
+    contains loopback addresses in production settings.
     """
     env = _base_env()
     result = _run_health_probe(env, "127.0.0.1:8000")
@@ -166,7 +166,7 @@ def test_bff_loopback_host_disallowed_in_production():
 
 
 def test_bff_public_hostname_accepted_in_production():
-    """Documented fix for FE-12.
+    """The documented API_ORIGIN works in production.
 
     When API_ORIGIN uses the public hostname (the documented approach), the
     BFF sends requests with Host: <public-hostname>. Django accepts this

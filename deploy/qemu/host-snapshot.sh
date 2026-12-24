@@ -17,7 +17,7 @@ case "$action" in
       exit 1
     fi
     virsh -c qemu:///system snapshot-create-as "$vm_name" "$snapshot_name" \
-      --description "Clean OS-hardened PR-10 rehearsal baseline; no fixtures or tunnel URL" \
+      --description "Clean OS-hardened rehearsal baseline; no fixtures or tunnel URL" \
       --atomic
     ;;
   revert)

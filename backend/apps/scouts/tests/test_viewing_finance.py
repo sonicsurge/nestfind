@@ -1,4 +1,4 @@
-"""PR-9.24 viewing attendance and audited finance action matrix."""
+"""ADR-016: viewing attendance and audited finance action matrix."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""PR-9.40 / ADR-017: erasure keeps trust-and-safety and finance evidence."""
+"""ADR-017: erasure keeps trust-and-safety and finance evidence."""
 
 from datetime import timedelta
 
@@ -292,7 +292,7 @@ def test_evidence_foreign_keys_never_cascade():
 
 
 # ---------------------------------------------------------------------------
-# PR-9.72 / NF-SEC-076 / ADR-017 section 2: scout-authored text is redacted.
+# NF-SEC-076, ADR-017 section 2: scout-authored text is redacted.
 # ---------------------------------------------------------------------------
 
 SCOUT_EMAIL = "r6.erasable.scout@audit.invalid"
@@ -466,7 +466,7 @@ def test_nfsec076_restore_reapplies_redaction(seeker, staff, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# PR-9.73 / NF-SEC-077: erasure redacts only the erased user's own briefs
+# NF-SEC-077: erasure redacts only the erased user's own briefs
 # ---------------------------------------------------------------------------
 
 VICTIM = "john.r7victim@audit.invalid"
@@ -645,7 +645,7 @@ def test_nfsec077_restore_replays_scoped_rule(seeker, staff, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# PR-9.74 / NF-SEC-078 (ADR-017 PR-9.74 amendment, option b): staff may
+# NF-SEC-078 (ADR-017 amendment, option b): staff may
 # self-erase; reasons on staff-only evidence actions are kept.
 # ---------------------------------------------------------------------------
 

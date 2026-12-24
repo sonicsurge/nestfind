@@ -8,7 +8,7 @@ from apps.verification.storage import private_media_storage
 
 
 def listing_photo_upload_to(instance, filename):
-    # Random names only; keep allowlisted prefix without original filenames (PR-9.23).
+    # Random names only; keep allowlisted prefix without original filenames (ADR-011).
     return f"listings/{uuid.uuid4().hex}/{uuid.uuid4().hex}.upload"
 
 
@@ -43,7 +43,7 @@ PUBLIC_PROPERTY_TYPE_STATUSES = (
 
 
 class PropertyType(models.Model):
-    # Custom names are public text: moderated like listing copy (PR-9.41, ADR-007).
+    # Custom names are public text: moderated like listing copy (ADR-007).
     MAX_PENDING_PER_ACCOUNT = 3
     PUBLIC_LIST_CAP = 200
 
@@ -186,7 +186,7 @@ class Listing(models.Model):
     rejection_reason = models.TextField(blank=True)
     # Pre-edit snapshot when withdrawing published/archived → draft (Cancel edit).
     edit_snapshot = models.JSONField(null=True, blank=True)
-    # Moderation hold (PR-9.37, ADR-012/014): set by report take-down and
+    # Moderation hold (ADR-012/014): set by report take-down and
     # verification/eligibility quarantine; only staff paths clear it. Reason and
     # actor live in the immutable ListingModerationEvent, never on this row.
     moderation_hold_at = models.DateTimeField(null=True, blank=True)
@@ -224,7 +224,7 @@ class GrantParty(models.TextChoices):
 class ListingDisclosureGrant(models.Model):
     """Staff-issued, revocable contact disclosure for ONE viewing party.
 
-    PR-9.75: each staff action issues a pair of rows sharing ``pair_id``: one
+    ADR-004: each staff action issues a pair of rows sharing ``pair_id``: one
     ``party=seeker`` and one ``party=scout``. ``seeker`` and ``assigned_scout``
     are the viewing context on both rows; the holder is ``seeker`` for the
     seeker row and ``assigned_scout`` for the scout row. Rows expire and are
@@ -373,7 +373,7 @@ class ListingPhoto(models.Model):
         related_name="photos",
     )
     # Kept temporarily as an unserved legacy source for the explicit migration
-    # command. New rows never write it; PR-9.11 owns later disposal.
+    # command. New rows never write it; the data lifecycle job disposes of it later.
     image = models.ImageField(upload_to=listing_photo_upload_to, blank=True)
     quarantine_image = models.FileField(
         upload_to=listing_photo_quarantine_upload_to,

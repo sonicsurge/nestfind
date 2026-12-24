@@ -1,4 +1,4 @@
-"""PR-9.41: custom property types are moderated public text (FE-05)."""
+"""ADR-007: custom property types are moderated public text ."""
 
 import pytest
 from django.urls import reverse

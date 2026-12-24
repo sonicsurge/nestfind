@@ -182,7 +182,7 @@ def _has_substantive_scouting_note(brief: ScoutBrief) -> bool:
         text = (log.notes or "").strip()
         if not text:
             continue
-        # New literal, legacy "Scout assigned: <email>" rows and the PR-9.72
+        # New literal, legacy "Scout assigned: <email>" rows and the
         # erasure redaction label never count as the scout's own note.
         if text.startswith("Scout assigned") or text == "[Removed: account erased]":
             continue
@@ -238,7 +238,7 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
     was_reassign = brief.assigned_scout_id is not None
     if was_reassign:
         _cancel_future_scheduled_viewings(brief, actor=assigned_by)
-        # PR-9.75 / ADR-004: de-designation ends the old scout's scout-party grant rows
+        # ADR-004: de-designation ends the old scout's scout-party grant rows
         # unless that scout still serves another brief of the same client.
         from apps.listings.services import revoke_scout_held_grants
 
@@ -253,7 +253,7 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
             )
 
     brief.assigned_scout = scout
-    # PR-9.60: stamp the assignment time so list_messages can cap the scout's view.
+    # ADR-009: stamp the assignment time so list_messages can cap the scout's view.
     brief.scout_assigned_at = timezone.now()
     if brief.current_stage == ScoutStage.BRIEF:
         brief.current_stage = ScoutStage.SCOUTING

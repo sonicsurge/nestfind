@@ -1,6 +1,6 @@
-"""Login, registration, and report throttles share the security cache (PR-9.32).
+"""Login, registration, and report throttles share the security cache (ADR-006).
 
-PR-9.47 adds: per-account failed-login back-off (FE-11).
+Also covers the per-account failed-login back-off.
 """
 
 import pytest
@@ -51,8 +51,8 @@ def test_security_cache_outage_fails_closed(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# PR-9.47 — per-account failed-login back-off (ports test_H from the
-# 2026-11-26 fresh-eyes audit).  Tests are written *before* the fix so the
+# ADR-006: per-account failed-login back-off, from the security
+# audit of 2026-11-26.  Tests are written *before* the fix so the
 # first run documents the failing state; the fix makes them pass.
 # ---------------------------------------------------------------------------
 

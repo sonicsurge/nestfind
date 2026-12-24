@@ -1,11 +1,10 @@
-"""PR-9.54: ensure_disk_headroom measures the private media volume.
+"""ADR-011: ensure_disk_headroom measures the private media volume.
 
 Finding NF-SEC-059 (Low, conditional): the guard called shutil.disk_usage on
 MEDIA_ROOT only.  Every upload is written to PRIVATE_MEDIA_ROOT; a full private
 vault was never measured, so an upload could return 201 and then fail at write.
 
-Port of the round-1 reproducing test (test_NFSEC059_disk_guard_ignores_private_
-vault_volume_open), inverted to assert the secure behaviour.
+Based on a security-audit test, inverted to assert the secure behaviour.
 """
 
 from __future__ import annotations
@@ -142,7 +141,7 @@ def assigned_brief(seeker, scout):
 
 
 # ---------------------------------------------------------------------------
-# Reproducing test (ported from round-1 open test, inverted)
+# Reproducing test (from the security audit, inverted)
 #
 # Original audit assertion: r.status_code == 201
 # Secure assertion: r.status_code == 503

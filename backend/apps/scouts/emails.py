@@ -71,7 +71,7 @@ def send_scout_assigned_email(brief: ScoutBrief) -> None:
 
 
 def send_stage_advanced_email(brief: ScoutBrief, *, notes: str = "") -> None:
-    # PR-9.46: fixed email body only — scout notes are never included in outbound
+    # Fixed email body only — scout notes are never included in outbound
     # email to prevent free-text payment instructions reaching the client from the
     # Nestfind mail domain.  The `notes` parameter is accepted for call-site
     # compatibility but intentionally unused here.

@@ -2,7 +2,7 @@
 
 `nestfind-pr10-rehearsal` is Nestfind's active synthetic staging environment.
 It is disposable, contains no real data, and is not a production deployment or
-replacement for the PR-10 re-audit. The future direct-VPS templates remain in
+replacement for the security review on a real server. The future direct-VPS templates remain in
 [`../README.md`](../README.md). This staging environment creates the chain:
 
 ```text
@@ -188,7 +188,7 @@ accounts and listings in QEMU staging. It runs `seed_demo` once with its
 testing override scoped to that management command; neither flag is saved in a
 service environment file. Use no demo seed on a direct VPS.
 
-**Generated credentials (PR-9.49).** `seed_demo` generates a unique random
+**Generated credentials.** `seed_demo` generates a unique random
 password for every fixture on each run. No password is printed to stdout or
 logs. After `staging.sh start` completes, read the generated credentials from
 the host-local file `~/.config/nestfind/demo-credentials` (mode 0600, never
@@ -209,7 +209,7 @@ synthetic reset mail there.
 
 ## 4. Test, evidence, and teardown
 
-Use [PR-10-EVIDENCE-MATRIX.md](PR-10-EVIDENCE-MATRIX.md) for the named
+Use [EVIDENCE-MATRIX.md](EVIDENCE-MATRIX.md) for the named
 synthetic fixture and manual-browser work. Capture only safe protocol evidence:
 
 ```bash
@@ -229,4 +229,4 @@ Passing this QEMU staging run proves the protected public edge, browser behavior
 service boundary, and production-shaped app topology. It does **not** prove a
 VPS's public-IP firewall or port scan, direct Nginx 80/443 behavior and origin
 certificates, off-host encrypted-backup custody, production monitoring, or
-real SMTP delivery. Those remain PR-10 evidence gaps.
+real SMTP delivery. Those stay open until the review on a real server.

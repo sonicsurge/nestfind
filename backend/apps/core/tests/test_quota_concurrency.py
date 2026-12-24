@@ -1,4 +1,4 @@
-"""Concurrent quota, rollback, and derivative accounting (PR-9.27 / NF-SEC-036)."""
+"""Concurrent quota, rollback, and derivative accounting (NF-SEC-036)."""
 
 from __future__ import annotations
 
@@ -406,7 +406,7 @@ def test_reconcile_expired_reservation_keeps_referenced_blob_only():
 
 @pytest.mark.django_db(transaction=True)
 def test_reconcile_byte_reservations_command_is_idempotent():
-    """PR-9.43: the 15-minute timer may re-run; a second run releases nothing."""
+    """The 15-minute timer may re-run; a second run releases nothing."""
     from django.core.management import call_command
 
     user = _user("quota-reconcile-cmd@example.com", Role.POSTER)

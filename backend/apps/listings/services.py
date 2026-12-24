@@ -79,7 +79,7 @@ MODERATION_HOLD_MESSAGE = "This listing is under moderation review."
 def apply_moderation_hold(listing: Listing, *, reviewer, source: str, reason: str) -> None:
     """
     Set the hold and record an immutable event. Caller owns the transaction and
-    the row lock on the listing (PR-9.37, ADR-012/014).
+    the row lock on the listing (ADR-012/014).
     """
     listing.moderation_hold_at = timezone.now()
     listing.moderation_hold_source = source
@@ -285,12 +285,12 @@ def _restore_photos_from_snapshot(listing: Listing, photo_snaps: list) -> None:
         photo = existing.get(entry["id"])
         if photo is None:
             # The snapshot only restores rows that still exist. Keeping the
-            # private blob means PR-9.11 can later reconcile any orphan safely.
+            # private blob means the clean-up job can later reconcile any orphan safely.
             continue
         photo.image.name = entry.get("image") or ""
         photo.quarantine_image.name = entry.get("quarantine_image") or ""
         photo.normalized_image.name = entry.get("normalized_image") or ""
-        # published_image is intentionally NOT restored here (PR-9.44 / ADR-012).
+        # published_image is intentionally NOT restored here (ADR-012).
         # cancel_listing_edit calls publish_listing_media after this function to
         # regenerate the derivative from normalized_image, so a stale blob name
         # (whose underlying file may have been deleted by revoke_listing_media's
@@ -431,8 +431,8 @@ def cancel_listing_edit(listing: Listing) -> Listing:
         listing.save()
         _restore_photos_from_snapshot(listing, snapshot.get("photos") or [])
         if from_status == ListingStatus.PUBLISHED:
-            # Regenerate the public derivative from normalized_image (PR-9.44,
-            # ADR-012).  _restore_photos_from_snapshot never writes published_image,
+            # Regenerate the public derivative from normalized_image
+            # (ADR-012).  _restore_photos_from_snapshot never writes published_image,
             # so publish_listing_media always regenerates from scratch here rather
             # than finding an existing derivative and skipping the photo.
             publish_listing_media(listing)
@@ -649,10 +649,10 @@ def restore_listing_publication(
 
     Used by poster restore, report restore, and any Admin-facing restore action.
     A moderation hold blocks it unless a staff caller passes ``clear_hold_by``,
-    which clears the hold in the same transaction (PR-9.37).
+    which clears the hold in the same transaction (ADR-012).
     """
     with transaction.atomic():
-        # Lock order (PR-9.37): Listing, then poster User, then Report rows.
+        # Lock order (ADR-012): Listing, then poster User, then Report rows.
         # ``of=("self",)`` keeps the join from taking the User lock early.
         listing = (
             Listing.objects.select_for_update(of=("self",))
@@ -719,7 +719,7 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
     if len(reason) < 10:
         raise ValueError("An enforcement reason of at least 10 characters is required.")
     with transaction.atomic():
-        # Lock order (PR-9.37): Listing first, then Report, matching
+        # Lock order (ADR-012): Listing first, then Report, matching
         # restore_listing_publication (Listing, poster User). Reports against the
         # same listing serialize on the Listing row, so a take-down and a restore
         # cannot publish/revoke media out of order or deadlock.
@@ -735,7 +735,7 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
             # ADR-017: an erased poster's shell is never public again.
             raise ValueError("The listing subject has erased their account.")
         if status == ReportStatus.TAKEN_DOWN:
-            # ADR-012 (amended PR-9.57): take-down accepts every non-archived
+            # ADR-012: take-down accepts every non-archived
             # state so a reported poster cannot evade enforcement by withdrawing
             # and resubmitting. Allowed transitions:
             #   published     → archived  (revoke media; remove from browse)
@@ -1005,7 +1005,7 @@ _PIN_GRID_DEG = Decimal("0.0036")
 
 
 def contact_allowed(user, listing: Listing) -> bool:
-    """PR-9.1: contact requires an explicitly authorised viewing party."""
+    """ADR-004: contact requires an explicitly authorised viewing party."""
     if user is None or not getattr(user, "is_authenticated", False):
         return False
     if getattr(user, "is_staff", False) or listing.poster_id == getattr(user, "id", None):
@@ -1016,7 +1016,7 @@ def contact_allowed(user, listing: Listing) -> bool:
 def active_disclosure_grant(user, listing: Listing) -> ListingDisclosureGrant | None:
     """Newest active grant row held by ``user`` for ``listing``.
 
-    PR-9.75 / ADR-004: the holder of a ``seeker`` row is ``seeker``; the holder
+    ADR-004: the holder of a ``seeker`` row is ``seeker``; the holder
     of a ``scout`` row is ``assigned_scout``. A scout row counts only while two
     read-time locks hold: the user is an active account with the scout role, and
     the user is still the assigned scout of a brief of that row's seeker.
@@ -1048,7 +1048,7 @@ def active_disclosure_grant(user, listing: Listing) -> ListingDisclosureGrant | 
 
 
 def revoke_scout_held_grants(*, scout_id, seeker_id=None, revoked_by, reason: str) -> int:
-    """PR-9.75: bulk-revoke active scout rows held by ``scout_id``.
+    """ADR-004: bulk-revoke active scout rows held by ``scout_id``.
 
     Seeker rows are never touched, even when they name the same scout as
     viewing context.

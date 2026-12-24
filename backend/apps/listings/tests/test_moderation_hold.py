@@ -1,4 +1,4 @@
-"""PR-9.37: a moderation hold blocks poster republication (FE-01)."""
+"""ADR-012: a moderation hold blocks poster republication ."""
 
 from io import BytesIO
 
@@ -322,7 +322,7 @@ def test_concurrent_poster_restore_and_takedown_end_held():
 
 
 # ---------------------------------------------------------------------------
-# NF-SEC-062: take-down works after withdraw-and-resubmit (PR-9.57)
+# NF-SEC-062: take-down works after withdraw-and-resubmit (ADR-012)
 # ---------------------------------------------------------------------------
 
 

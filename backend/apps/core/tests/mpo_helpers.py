@@ -1,4 +1,4 @@
-"""Shared synthetic multi-picture JPEG (MPO) helpers for PR-9.64 tests."""
+"""Shared synthetic multi-picture JPEG (MPO) test helpers."""
 
 from __future__ import annotations
 

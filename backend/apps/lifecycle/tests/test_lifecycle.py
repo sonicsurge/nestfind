@@ -245,7 +245,7 @@ def test_verification_quota_blocks_oversized_account(user, settings):
 
 @pytest.mark.django_db(transaction=True)
 def test_run_data_lifecycle_is_idempotent_for_91_day_old_application(user):
-    """PR-9.43: the timed job may re-run; a second run changes nothing."""
+    """The timed job may re-run; a second run changes nothing."""
     from django.core.management import call_command
 
     application = _application(user, status=VerificationStatus.APPROVED)

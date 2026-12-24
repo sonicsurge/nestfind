@@ -8,7 +8,7 @@ and a temporary test URL, then `./deploy/qemu/staging.sh stop` to revoke it.
 This directory's templates instead prepare a future **direct-public VPS**.
 They are not a production admission decision and remain inert until an operator
 replaces placeholders, installs certificates, provisions secret files, and
-performs the PR-10 re-audit.
+repeats the security review on the real server.
 
 ## Trust boundary
 
@@ -29,7 +29,7 @@ and do not permit a second proxy to send these headers unless the design and
 2. Install locked backend dependencies, including Gunicorn, from
    `backend/requirements.lock`; build the frontend with its lockfile. Copy the
    systemd templates to `/etc/systemd/system/` without the `.template` suffix.
-   Also install and enable the scheduled jobs (PR-9.43): copy
+   Also install and enable the scheduled jobs: copy
    `nestfind-lifecycle.{service,timer}.template` (hourly `run_data_lifecycle`)
    and `nestfind-reservations.{service,timer}.template` (every 15 minutes
    `reconcile_byte_reservations`) the same way, then
@@ -44,7 +44,7 @@ and do not permit a second proxy to send these headers unless the design and
    history. `API_ORIGIN` and `NESTFIND_EDGE_CLIENT_IP_HEADER` belong only in
    the frontend file; Django settings belong in the backend file.
 
-   **BFF upstream host rule (ADR-010 / FE-12):** `API_ORIGIN` in
+   **BFF upstream host rule (ADR-010):** `API_ORIGIN` in
    `frontend.env` must use the public hostname (the same value as
    `ALLOWED_HOSTS`), not `127.0.0.1`. Django's production settings reject any
    request whose `Host` header is not in `ALLOWED_HOSTS`; a loopback origin
@@ -69,15 +69,15 @@ and do not permit a second proxy to send these headers unless the design and
    listener.
 5. Start both services, run migrations and `collectstatic` as the service user,
    then prove two Gunicorn workers use the shared Redis throttle. Do not run
-   `seed_demo` on a direct VPS. PR-10 supplies the authorized test matrix and
-   the evidence contract.
+   `seed_demo` on a direct VPS. The security review on the real
+   server uses its own test accounts.
 
 The Nginx template serves `/static/` from disk and returns 404 for `/media/`.
 Public listing photos are released only through state-checked Nestfind API
-responses (ADR-012). Verify that during PR-10; a successful config test does
+responses (ADR-012). Verify that on the real server; a successful config test does
 not prove an object is authorized for public delivery.
 
-## Backup timer (PR-9.51 / PR-9.55)
+## Backup timer
 
 The backup script (`deploy/backup/backup.sh.template`) writes no plaintext to
 disk at any point; `pg_dump` and `tar` pipe directly through `age`.
@@ -113,4 +113,4 @@ existing files or directories; the script exits non-zero and names the variable
 if either check fails.
 
 See `docs/sdlc/10-Deployment-Operations.md` §7 for the full key-custody
-runbook and first-run PR-10 evidence requirement.
+runbook and the evidence to keep from the first run.

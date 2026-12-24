@@ -1,8 +1,8 @@
 """Dry-run inventory: count listing-photo originals that still contain EXIF or XMP.
 
-PR-9.63 / NF-SEC-066: listing originals uploaded before this PR were stored raw
+NF-SEC-066: listing originals uploaded before 2026-11-28 were stored raw
 and may still contain EXIF, GPS or XMP metadata.  This read-only command counts
-them so PR-10 can decide on a backfill.  It never writes to the database or
+them so staff can decide on a backfill.  It never writes to the database or
 modifies any stored blob.
 
 Usage::
@@ -38,7 +38,7 @@ class Command(BaseCommand):
     help = (
         "Dry-run: count ListingPhoto quarantine_image blobs that still contain "
         "EXIF, GPS or XMP metadata.  Reads only; never modifies any data. "
-        "(PR-9.63 / NF-SEC-066)"
+        "(NF-SEC-066)"
     )
 
     def add_arguments(self, parser):

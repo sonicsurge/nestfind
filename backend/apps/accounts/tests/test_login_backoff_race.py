@@ -1,7 +1,7 @@
-"""Race-condition test for per-account login back-off atomicity (PR-9.56 / NF-SEC-061).
+"""Race-condition test for per-account login back-off atomicity (NF-SEC-061).
 
-Port of ``test_NFSEC061_backoff_check_then_record_race_open`` from the
-2026-11-27 round-1 audit (docs/security/pre-pr10/reaudits/2026-11-27-autopilot-round-1/).
+The security audit of 2026-11-27 first showed this race with a test that
+asserted the unsafe behaviour. This version asserts the safe one.
 
 Before the fix the throttle only checks the back-off *key* (set by
 ``record_login_failure`` after the response is already sent); 15 concurrent
@@ -18,8 +18,8 @@ production, ADR-010).  Django's ``LocMemCache`` has a get-then-set race for
 concurrent threads; the live-server HTTP overhead (parsing, middleware,
 DB queries via the ORM) naturally staggers the 15 request-handler threads
 enough for the test to be reliable in CI.  An independent re-test with Redis
-on the QEMU rehearsal VM is required before closing NF-SEC-061 (see ticket
-PR-9.56 and ADR-006).
+on the QEMU rehearsal VM is required before closing NF-SEC-061 (see
+ADR-006).
 """
 
 from __future__ import annotations
@@ -115,7 +115,7 @@ def test_NFSEC073_owner_grace_is_single_use_under_race(live_server):
     exactly one password evaluation (one 400), the other 19 are refused (429).
 
     A wrong password is used on purpose: a correct login lifts the window
-    (reset_login_counter, PR-9.61), so later arrivals would legitimately pass
+    (reset_login_counter), so later arrivals would legitimately pass
     without any grant and the count of 200s would not measure grant spending.
     """
 

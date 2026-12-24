@@ -32,7 +32,7 @@ export function LoginForm({ mode = "page" }: Props) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  // PR-9.68 (B-3): one-time sign-in link token from the email. It only skips the
+  // ADR-018 (B-3): one-time sign-in link token from the email. It only skips the
   // back-off; the password is still required. Strip it from the address bar at once.
   const [oneTimeToken] = useState<string | undefined>(
     () => searchParams.get("one_time")?.slice(0, 128) || undefined,

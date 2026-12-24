@@ -1,6 +1,6 @@
 /**
  * BFF upstream helpers shared by the proxy path and the token refresh call
- * (PR-9.39, FE-03). Pure and dependency-free so node --test can import it.
+ * (ADR-010). Pure and dependency-free so node --test can import it.
  */
 
 /** One place that sets the validated forwarding headers, so refresh cannot drift. */

@@ -68,7 +68,7 @@ export function storeAuth(payload: AuthTokens): void {
 export function clearAuth(): void {
   currentUser = null;
   if (isBrowser()) {
-    // Remove credentials retained by pre-PR-9.3 releases.
+    // Remove credentials kept in browser storage by the earliest versions.
     localStorage.removeItem("nestfind_access");
     localStorage.removeItem("nestfind_refresh");
     localStorage.removeItem("nestfind_user");

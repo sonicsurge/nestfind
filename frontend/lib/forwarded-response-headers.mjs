@@ -5,7 +5,7 @@
  * This module exists as .mjs so unit tests can import it without TypeScript
  * compilation.
  *
- * PR-9.50 adds content-security-policy (for Django's sandbox on private
+ * Includes content-security-policy (for Django's sandbox on private
  * media streams) and x-content-type-options (nosniff).
  */
 export const FORWARDED_RESPONSE_HEADER_NAMES = Object.freeze([

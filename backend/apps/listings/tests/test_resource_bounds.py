@@ -1,4 +1,4 @@
-"""Database and queue bounds that sit beside the atomic media quota (PR-9.33)."""
+"""Database and queue bounds that sit beside the atomic media quota (ADR-010)."""
 
 import pytest
 from django.urls import reverse

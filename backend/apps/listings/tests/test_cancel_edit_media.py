@@ -1,6 +1,6 @@
-"""PR-9.44: cancel-edit must regenerate the published derivative from normalized_image (FE-08).
+"""ADR-012: cancel-edit must regenerate the published derivative from normalized_image.
 
-Reproducing test for the scenario described in the ticket:
+Reproducing test for the scenario found in a security review:
 
   Withdraw-to-draft clears published_image (revoke_listing_media) and queues
   the blob for deletion on transaction commit.  cancel_listing_edit used to
@@ -12,7 +12,7 @@ Reproducing test for the scenario described in the ticket:
   1. _restore_photos_from_snapshot never restores published_image.
   2. cancel_listing_edit calls publish_listing_media for a PUBLISHED restore,
      regenerating the derivative from normalized_image inside the same lock
-     (ADR-012, PR-9.44).
+     (ADR-012).
   3. safe_image_response catches FileNotFoundError and returns 404 instead of
      propagating a 500.
 """
@@ -110,7 +110,7 @@ def published_listing(db, poster):
 @pytest.mark.django_db
 def test_cancel_edit_restores_deleted_public_blob(published_listing, poster):
     """
-    Reproducing test for FE-08 (PR-9.44).
+    A withdrawn photo comes back when the edit is cancelled (ADR-012).
 
     Withdraw sets published_image="" in the DB (revoke_listing_media) and queues
     the blob for deletion on commit.  We simulate production by manually deleting

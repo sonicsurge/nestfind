@@ -1,4 +1,4 @@
-"""PR-9.26 closure registry: map integrity + dependency pin smoke assertions."""
+"""Finding map integrity, and checks on pinned dependency versions."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def test_requirements_lock_pins_pillow():
 def test_frontend_next_version_is_patched():
     pkg = json.loads((REPO_ROOT / "frontend/package.json").read_text(encoding="utf-8"))
     version = pkg["dependencies"]["next"]
-    # Patched line from PR-9.19 remediation plan.
+    # First patched release for the advisories found in the security review.
     assert version.startswith("15.5.")
     patch = int(version.split(".")[2])
     assert patch >= 29

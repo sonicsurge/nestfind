@@ -1,4 +1,4 @@
-// PR-9.68 (ADR-018 amendment, B-1): the owner-grace value returned by
+// ADR-018 amendment, B-1: the owner-grace value returned by
 // password-reset confirm is for the BFF only. It is moved into an httpOnly,
 // SameSite=Strict cookie scoped to the login route and never reaches page JS.
 
@@ -26,7 +26,7 @@ export function splitLoginGrace(payload) {
 }
 
 /**
- * PR-9.69 (NF-SEC-073): the grace cookie is spent only when the upstream
+ * NF-SEC-073: the grace cookie is spent only when the upstream
  * evaluated the password (200 success, 400 wrong password).  A throttle refusal
  * (429) or a server fault (5xx) leaves the cookie so the owner can retry.
  */

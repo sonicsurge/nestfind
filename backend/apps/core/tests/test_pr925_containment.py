@@ -1,4 +1,4 @@
-"""PR-9.25 containment: Nginx share-path log maps + production privacy mailbox."""
+"""ADR-008 containment: Nginx share-path log maps + production privacy mailbox."""
 
 import os
 import subprocess

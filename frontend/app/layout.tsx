@@ -1,5 +1,5 @@
 /**
- * PR-9.52 — Force dynamic rendering for all routes matched by middleware.
+ * Force dynamic rendering for all routes matched by middleware.
  *
  * Next.js only injects the per-request nonce onto inline bootstrap scripts
  * when the route is rendered dynamically (server-rendered on demand), because

@@ -5,7 +5,7 @@
 # It verifies the SHA-256 of each ciphertext (.age) file before decrypting, so
 # a corrupted or tampered archive is detected before any plaintext lands on disk.
 # The checksums.sha256 file contains hashes of the .age ciphertext objects
-# (produced by the streaming backup.sh.template from PR-9.51 onward).
+# (produced by the streaming backup.sh.template from onward).
 set -euo pipefail
 umask 077
 

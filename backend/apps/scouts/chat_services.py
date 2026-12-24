@@ -97,7 +97,7 @@ def list_messages(
 ):
     """Return messages for the thread, filtered by caller role.
 
-    PR-9.60: when the caller is the currently assigned scout (not the client),
+    ADR-009: when the caller is the currently assigned scout (not the client),
     messages are capped to those created on or after brief.scout_assigned_at.
     The client always sees the full history.  Pass ``brief`` explicitly so the
     caller can supply the already-loaded ScoutBrief and avoid a second DB hit.
@@ -294,7 +294,7 @@ def post_attachment_message(
     default_body = "image" if kind == ChatMessageKind.IMAGE else "attachment"
     # Sanitise image attachments before computing the quota reservation so that
     # the reservation reflects the bytes that will actually be stored (ADR-011
-    # amendment PR-9.62).  The sanitised output is bounded by the per-file limit;
+    # amendment).  The sanitised output is bounded by the per-file limit;
     # oversized output is refused here with MediaValidationError.
     if kind == ChatMessageKind.IMAGE:
         try:

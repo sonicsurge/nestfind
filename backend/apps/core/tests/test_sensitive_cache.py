@@ -1,4 +1,4 @@
-"""Sensitive response cache headers (PR-9.28 / NF-SEC-023)."""
+"""Sensitive response cache headers (NF-SEC-023)."""
 
 from __future__ import annotations
 

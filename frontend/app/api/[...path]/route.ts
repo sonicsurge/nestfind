@@ -31,7 +31,7 @@ const SESSION_UNSAFE_PATHS = new Set(["auth/logout"]);
 const CLEAR_SESSION_ON_SUCCESS_PATHS = new Set(["auth/erasure"]);
 // Registration returns a generic 202 without tokens and must not mint cookies.
 const REGISTER_PATH = "auth/register";
-// PR-9.68: reset-confirm hands the BFF a single-use login grace value.
+// ADR-018: reset-confirm hands the BFF a single-use login grace value.
 const RESET_CONFIRM_PATH = "auth/password-reset/confirm";
 
 function isUnsafe(method: string): boolean {
@@ -108,7 +108,7 @@ function forwardingFor(req: Request): Forwarding {
   // Nginx overwrites x-forwarded-proto at the TLS edge. Only its tightly
   // constrained value is forwarded so SECURE_SSL_REDIRECT can tell the
   // production HTTPS path apart without trusting a browser. Shared by the
-  // proxy and refresh calls so they cannot drift (PR-9.39).
+  // proxy and refresh calls so they cannot drift (ADR-010).
   return {
     forwardedProto: trustedForwardedProto(req.headers.get("x-forwarded-proto")),
     clientIp: edgeClientIp(req),
@@ -265,7 +265,7 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
     const response = NextResponse.json(user ? { user } : safePayload, { status: upstream.status });
     if (upstream.ok) setSessionCookies(response, payload, csrf);
     // The grace value is single-use, but only an evaluated attempt (200 or 400)
-    // consumes it; a 429 or 5xx leaves it for a retry (PR-9.69, NF-SEC-073).
+    // consumes it; a 429 or 5xx leaves it for a retry (NF-SEC-073).
     if (graceCookie && shouldClearLoginGrace(upstream.status)) {
       response.cookies.set(LOGIN_GRACE_COOKIE, "", {
         ...loginGraceCookieOptions(process.env.NODE_ENV === "production"),

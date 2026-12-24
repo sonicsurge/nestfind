@@ -1,4 +1,4 @@
-"""PR-9.75 / ADR-004 / NF-SEC-079: scout de-designation ends scout-held disclosure."""
+"""ADR-004, NF-SEC-079: scout de-designation ends scout-held disclosure."""
 
 import json
 from datetime import timedelta

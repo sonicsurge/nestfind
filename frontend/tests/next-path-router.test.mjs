@@ -1,12 +1,12 @@
 /**
- * Router-resolution check for safeNextPath (PR-9.53 / FE-02).
+ * Router-resolution check for safeNextPath.
  *
- * Ported from the round-1 audit's next_redirect_probe.mjs.  Exercises every
+ * Based on a probe from the security audit.  Exercises every
  * payload through safeNextPath and, when a value is accepted, verifies that
  * resolving addBasePath(value) against the app origin still stays on-origin —
  * the same check Next.js's router performs internally.
  *
- * Before PR-9.53 the three dot-segment payloads returned "//evil.example/…"
+ * Before the fix, the three dot-segment payloads returned "//evil.example/…"
  * which addBasePath preserved, and new URL("//evil.example/…", loginHref)
  * resolved to https://evil.example (external).
  */

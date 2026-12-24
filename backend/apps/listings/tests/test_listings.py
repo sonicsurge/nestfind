@@ -177,7 +177,7 @@ class TestListingsFlow:
     def test_create_with_status_field_returns_400(
         self, api_client, verified_poster, property_type
     ):
-        """PR-9.45 / FE-09: POSTing status on create must return 400, not 500."""
+        """POSTing status on create must return 400, not 500."""
         _auth_as(api_client, verified_poster)
         count_before = Listing.objects.count()
         response = api_client.post(
@@ -198,7 +198,7 @@ class TestListingsFlow:
     def test_create_without_status_still_draft(
         self, api_client, verified_poster, property_type
     ):
-        """PR-9.45: Create without status still returns 201 as a draft."""
+        """Create without status still returns 201 as a draft."""
         data = _create_draft(api_client, verified_poster, property_type)
         assert data["status"] == ListingStatus.DRAFT
 

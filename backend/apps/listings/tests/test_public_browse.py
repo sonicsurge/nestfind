@@ -430,7 +430,7 @@ class TestContactAndReport:
             expires_at=timezone.now() + timedelta(days=7),
         )
         ListingDisclosureGrant.objects.create(listing=listing, seeker=seeker, assigned_scout=scout, issued_by=staff, scheduled_for=timezone.now(), expires_at=timezone.now() + timedelta(days=7), party=GrantParty.SCOUT, pair_id=grant.pair_id)
-        # PR-9.75: a scout-held grant needs a current brief assignment for the seeker.
+        # ADR-004: a scout-held grant needs a current brief assignment for the seeker.
         ScoutBrief.objects.create(
             client=seeker, assigned_scout=scout, budget_min_ksh=1, budget_max_ksh=2,
             preferred_areas="x", current_stage=ScoutStage.SCOUTING,

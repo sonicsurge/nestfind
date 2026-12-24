@@ -213,7 +213,7 @@ if grep -Fq 'fake-passphrase' "$askpass_output" "${askpass_output}.err"; then
 fi
 
 
-# PR-9.43 (FE-07): lifecycle and reservation jobs must be scheduled.
+# Lifecycle and reservation jobs must be scheduled.
 for dir in deploy/systemd deploy/qemu/systemd; do
   for job in lifecycle:run_data_lifecycle:hourly reservations:reconcile_byte_reservations:'*:0/15'; do
     name="${job%%:*}"; rest="${job#*:}"; cmd="${rest%%:*}"; cal="${rest#*:}"
@@ -238,7 +238,7 @@ for script in deploy/qemu/vm-bootstrap.sh deploy/qemu/install-release.sh; do
   done
 done
 
-# PR-9.49 (FE-13): rehearsal marker created by vm-bootstrap.sh; seed_demo refuses
+# Rehearsal marker created by vm-bootstrap.sh; seed_demo refuses
 # production settings without it; credentials file mode rules.
 
 # 1. vm-bootstrap.sh must create /etc/nestfind/rehearsal.marker.

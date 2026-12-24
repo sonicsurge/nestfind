@@ -1,11 +1,9 @@
-"""PR-9.63 / NF-SEC-066: listing-photo originals must have metadata stripped.
+"""NF-SEC-066: listing-photo originals must have metadata stripped.
 
-Reproducing test (ported from
-docs/security/pre-pr10/reaudits/2026-11-27-autopilot-round-2/audit_tests/
-test_autopilot_round2.py::test_NFSEC066_listing_quarantine_original_keeps_gps_exif_open):
+Based on a security-audit test of 2026-11-27.
 
-Before this PR, quarantine_image was stored raw — GPS EXIF, XMP and JPEG COM comment
-were all retained in the private vault, contradicting the ADR-011 PR-9.59 amendment
+Before the fix, quarantine_image was stored raw — GPS EXIF, XMP and JPEG COM comment
+were all retained in the private vault, contradicting the ADR-011 amendment
 ("All private image uploads are EXIF-stripped before storage").
 
 After the fix, neither quarantine_image nor normalized_image may contain:
@@ -165,7 +163,7 @@ def test_poster_preview_returns_200_after_upload():
 
 @pytest.mark.django_db
 def test_listing_quota_reservation_uses_sanitised_size():
-    """Quota reservation uses sanitised original size, not raw upload size (PR-9.63).
+    """Quota reservation uses sanitised original size, not raw upload size (ADR-011).
 
     Builds a known JPEG, runs sanitise_private_image to get the expected stored
     size, then uploads that exact JPEG and verifies the stored quarantine_image
