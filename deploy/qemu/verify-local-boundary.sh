@@ -66,10 +66,10 @@ private_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
   --header 'CF-Connecting-IP: 192.0.2.10' http://127.0.0.1:8080/media/private/not-a-file)"
 [[ "$private_status" == "404" ]] || { echo "private media denial failed: $private_status" >&2; exit 1; }
 
-# PR-9.50 — edge-header parity checks.
+# Edge-header parity checks.
 # Verify that all application routes carry the full security-header set,
 # that the /static/ location does not silently drop server-level headers
-# (nginx inheritance bug — FE-14), and that the script-src no longer
+# (nginx inheritance bug), and that the script-src no longer
 # contains 'unsafe-inline'.
 
 check_security_headers() {
@@ -103,7 +103,7 @@ check_security_headers() {
 check_security_headers "http://127.0.0.1:8080/" "home route" || exit 1
 check_security_headers "http://127.0.0.1:8080/_next/static/nonexistent.js" "/static/ location" || exit 1
 
-# PR-9.52 — CSP nonce hydration check.
+# CSP nonce hydration check.
 # Every inline <script> in the served /login HTML must carry a nonce=
 # attribute whose value matches the nonce in the Content-Security-Policy
 # response header. A mismatch or any nonce-less inline script indicates

@@ -1,4 +1,4 @@
-"""Admin password changes revoke JWT families (PR-9.35)."""
+"""Admin password changes revoke JWT families (ADR-006)."""
 
 import pytest
 from django.contrib.auth.password_validation import validate_password

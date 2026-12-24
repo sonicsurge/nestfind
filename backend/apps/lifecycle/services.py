@@ -303,7 +303,7 @@ def _email_token_pattern(email: str) -> str:
     return rf"(?<!{boundary}){re.escape(email)}{after}"
 
 
-# ADR-017 PR-9.74 (NF-SEC-078, option b): ScoutAuditEvent actions only staff can
+# ADR-017 (NF-SEC-078, option b): ScoutAuditEvent actions only staff can
 # write. Their reasons are organisational evidence (ADR-016) and survive the
 # author's erasure. The rule keys on the action, not on the actor's current role.
 STAFF_ONLY_EVIDENCE_ACTIONS = (
@@ -324,7 +324,7 @@ STAFF_ONLY_EVIDENCE_ACTIONS = (
 
 
 def _redact_scout_authored_text(user, email: str) -> None:
-    """ADR-017 section 2 (PR-9.72 / NF-SEC-076, scoped by PR-9.73 / NF-SEC-077).
+    """ADR-017 section 2 (NF-SEC-076, scoped by NF-SEC-077).
 
     Stage, timestamps, viewing status and finance gates stay as pseudonymised
     evidence. Text written by the erased user is replaced everywhere; text that
@@ -368,7 +368,7 @@ def _redact_scout_authored_text(user, email: str) -> None:
         pk__in=named_events
     )
     # ScoutAuditEvent.save()/delete() are immutable by design; this privileged
-    # erasure path (ADR-017, same pattern as the PR-9.43 purge job) uses a
+    # erasure path (ADR-017, same pattern as the purge job) uses a
     # queryset update and keeps action, values, timestamps and actor.
     ScoutAuditEvent.objects.filter(audit).exclude(reason="").update(
         reason=SCOUT_REDACTION_LABEL
@@ -527,7 +527,7 @@ def erase_account(user) -> AccountErasureRequest:
                 ]
             )
         _retain_evidence_pseudonymised(user, digest)
-        # PR-9.75 / ADR-004: an erased scout keeps no scout-party grant row (also on replay).
+        # ADR-004: an erased scout keeps no scout-party grant row (also on replay).
         from apps.listings.services import revoke_scout_held_grants
 
         revoke_scout_held_grants(

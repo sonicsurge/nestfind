@@ -75,13 +75,13 @@ class RegisterView(APIView):
 class LoginView(APIView):
     permission_classes = [AllowAny]
     # LoginAccountThrottle checks for an active per-account back-off window.
-    # LoginIPThrottle limits the overall request rate from one IP (ADR-006 / PR-9.32).
+    # LoginIPThrottle limits the overall request rate from one IP (ADR-006).
     throttle_classes = [LoginIPThrottle, LoginAccountThrottle]
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={"request": request})
         email = str(request.data.get("email", "")).strip().lower()
-        # PR-9.69 / NF-SEC-073: an owner grant that let the request past the
+        # NF-SEC-073: an owner grant that let the request past the
         # back-off is spent here, after every throttle passed and immediately
         # before the password is evaluated.  Losing the race is the same 429.
         grant = getattr(request, "_login_grant", None)
@@ -90,7 +90,7 @@ class LoginView(APIView):
         try:
             serializer.is_valid(raise_exception=True)
         except DRFValidationError:
-            # PR-9.56 / NF-SEC-061: LoginAccountThrottle atomically pre-incremented
+            # NF-SEC-061: LoginAccountThrottle atomically pre-incremented
             # the fail counter before the password was evaluated (request._login_reserved
             # is set).  Calling record_login_failure here would double-count.  Only
             # fall back to it when the throttle did not run (blank email or unexpected

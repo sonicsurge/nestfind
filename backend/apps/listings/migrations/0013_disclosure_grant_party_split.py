@@ -1,4 +1,4 @@
-"""PR-9.75: split each disclosure grant into a seeker row and a scout row.
+"""ADR-004: split each disclosure grant into a seeker row and a scout row.
 
 Forward: every existing row becomes the seeker row (keeps its id, so access
 events that reference it stay valid) and gains a scout row that copies the

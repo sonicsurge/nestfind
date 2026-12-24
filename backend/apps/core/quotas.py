@@ -1,4 +1,4 @@
-"""Stored-byte accounting for verification, listing, and chat media (PR-9.23)."""
+"""Stored-byte accounting for verification, listing, and chat media (ADR-011)."""
 
 from __future__ import annotations
 

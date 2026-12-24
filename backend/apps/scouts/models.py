@@ -43,7 +43,7 @@ class GuardianUpdateCode(models.TextChoices):
     SEARCH_COMPLETED = "search_completed", "Search completed"
 
 
-# Fixed public copy only — never interpolate caller text (ADR-008 / PR-9.25).
+# Fixed public copy only — never interpolate caller text (ADR-008).
 GUARDIAN_UPDATE_COPY = {
     GuardianUpdateCode.SEARCH_STARTED: (
         "The Nestfind housing search has started."
@@ -86,7 +86,7 @@ class ScoutBrief(models.Model):
         blank=True,
         related_name="assigned_briefs",
     )
-    # PR-9.60: timestamp set when assigned_scout is set; cleared on unassign.
+    # ADR-009: timestamp set when assigned_scout is set; cleared on unassign.
     # list_messages caps the scout's view to messages on or after this date.
     scout_assigned_at = models.DateTimeField(null=True, blank=True)
     budget_min_ksh = models.PositiveIntegerField()
@@ -108,7 +108,7 @@ class ScoutBrief(models.Model):
     share_token_hash = models.CharField(max_length=128, blank=True)
     share_created_at = models.DateTimeField(null=True, blank=True)
     share_expires_at = models.DateTimeField(null=True, blank=True)
-    # Legacy free-text field retained empty after PR-9.25; public shares use codes.
+    # Legacy free-text field, always empty now; public shares use codes.
     guardian_safe_note = models.TextField(blank=True, default="")
     guardian_update_code = models.CharField(
         max_length=40,
@@ -157,8 +157,8 @@ class ScoutStageLog(models.Model):
         related_name="stage_logs",
     )
     stage = models.CharField(max_length=20, choices=ScoutStage.choices)
-    # PR-9.46: explicit 2,000-character bound enforced at the serializer layer
-    # (ADR-010 / PR-9.33) and mirrored as a database CHECK constraint added in
+    # Explicit 2,000-character bound enforced at the serializer layer
+    # (ADR-010) and mirrored as a database CHECK constraint added in
     # migration 0010_pr946_scout_stage_notes_bounds via RunSQL.
     notes = models.TextField(blank=True)
     updated_by = models.ForeignKey(
@@ -302,7 +302,7 @@ class ChatQuoteSourceType(models.TextChoices):
 
 
 def chat_attachment_upload_to(instance: "ChatMessage", filename: str) -> str:
-    # Random server path only — never embed brief/user UUIDs or original names (PR-9.23).
+    # Random server path only — never embed brief/user UUIDs or original names (ADR-011).
     ext = ""
     if filename and "." in filename:
         candidate = filename.rsplit(".", 1)[-1].lower()
@@ -350,7 +350,7 @@ class ChatMessage(models.Model):
         related_name="quoted_by_messages",
     )
     # Retained temporarily for a non-destructive migration. Never accept or render
-    # these client-authored legacy fields; SEC-11 owns their retention/disposal.
+    # these client-authored legacy fields; the data lifecycle job disposes of them.
     quote_body = models.TextField(blank=True, default="")
     quote_from = models.CharField(max_length=254, blank=True, default="")
     attachment = models.FileField(

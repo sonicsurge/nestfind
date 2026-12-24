@@ -177,7 +177,7 @@ class AdminListingSerializer(ListingSerializer):
 
     Adds ``open_report_count`` sourced from a queryset annotation.  This field
     must NEVER appear on ``ListingSerializer`` itself, so poster and public
-    responses never carry it (PR-9.57 scope contract).
+    responses never carry it.
     """
 
     open_report_count = serializers.IntegerField(read_only=True)
@@ -794,10 +794,10 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         try:
-            # DRF/Django ImageField labels multi-picture JPEGs image/mpo (PR-9.64).
+            # DRF/Django ImageField labels multi-picture JPEGs image/mpo (ADR-011).
             coerce_mpo_content_type(attrs["image"])
             # Sanitise the original before storage so quarantine_image is free of
-            # EXIF, GPS, XMP and JPEG COM metadata (ADR-011 PR-9.63 / NF-SEC-066).
+            # EXIF, GPS, XMP and JPEG COM metadata (ADR-011, NF-SEC-066).
             attrs["sanitised_original"] = sanitise_private_image(attrs["image"])
             attrs["normalized_image"] = normalize_public_image(attrs["image"])
         except MediaValidationError as exc:
@@ -809,7 +809,7 @@ class ListingPhotoUploadSerializer(serializers.Serializer):
         sanitised = validated_data["sanitised_original"]
         normalized = validated_data["normalized_image"]
         # Reserve against the sanitised original + normalized derivative sizes
-        # (ADR-011 PR-9.62 / PR-9.63): the sanitised file is not necessarily
+        # (ADR-011): the sanitised file is not necessarily
         # the same size as the raw upload.
         additional = int(getattr(sanitised, "size", 0) or 0) + int(
             getattr(normalized, "size", 0) or 0

@@ -2,7 +2,7 @@ import { PrivacyDocument } from "@/app/(public)/_components/LegalDocument";
 
 /**
  * Privacy support mailbox must be an explicit build/runtime configuration
- * (PR-9.25 / NF-SEC-046). Never invent a placeholder address.
+ * (NF-SEC-046). Never invent a placeholder address.
  */
 const privacySupportEmail = (
   process.env.NEXT_PUBLIC_PRIVACY_SUPPORT_EMAIL ?? ""

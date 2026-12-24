@@ -72,7 +72,7 @@ function DisclosureAccessBody() {
     }
   }
 
-  // PR-9.75: rows issued together share a pair_id; show them side by side, seeker first.
+  // ADR-004: rows issued together share a pair_id; show them side by side, seeker first.
   const grantPairs = (() => {
     const groups = new Map<string, DisclosureGrant[]>();
     for (const grant of grants) {

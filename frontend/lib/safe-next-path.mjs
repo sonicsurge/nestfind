@@ -1,10 +1,10 @@
 /**
- * Same-origin post-auth redirect target (PR-9.38, PR-9.53, FE-02).
+ * Same-origin post-auth redirect target.
  *
  * Rejects ASCII control characters (the WHATWG URL parser strips TAB/LF/CR, so
  * "/\t/evil.example" would otherwise become "//evil.example") and backslashes,
  * rejects dot segments (including percent-encoded variants: %2e, %2f, %5c) to
- * prevent open-redirect via URL normalisation (PR-9.53), then resolves against
+ * prevent open-redirect via URL normalisation, then resolves against
  * the app origin and requires both the origin and the resolved pathname to be
  * unambiguous.  Returns null when there is no origin (server render) so callers
  * fall back to the role home.

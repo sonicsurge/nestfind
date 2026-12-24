@@ -1,5 +1,5 @@
 """
-PR-9.49 — seed_demo credential-safety checks.
+seed_demo credential-safety checks.
 
 Reproducing tests:
   - no literal fixture passwords remain in seed_demo.py source
@@ -29,7 +29,7 @@ SEED_DEMO_PATH = (
     / "seed_demo.py"
 )
 
-# Passwords that were hardcoded in seed_demo.py before PR-9.49.
+# Passwords that were hardcoded in early versions of seed_demo.py.
 KNOWN_LITERAL_PASSWORDS = (
     "DemoAdmin123!",
     "DemoPoster123!",

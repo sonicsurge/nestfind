@@ -1,5 +1,5 @@
 """
-PR-9.60 — Scout chat history cap at reassignment date.
+ADR-009: Scout chat history cap at reassignment date.
 
 Tests that a newly assigned scout only sees messages created on or after
 their assignment date, while the client always sees the full history.

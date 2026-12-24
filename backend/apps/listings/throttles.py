@@ -89,7 +89,8 @@ class ContactIPThrottle(_SecurityCacheThrottle):
     scope = "contact_ip"
 
     def get_cache_key(self, request, view):
-        # SEC-04 owns trusted-proxy/X-Forwarded-For handling. Do not trust it here.
+        # TrustedBFFClientIPMiddleware sets the client address. Never read
+        # X-Forwarded-For here.
         ident = request.META.get("REMOTE_ADDR", "")
         return self.cache_format % {"scope": self.scope, "ident": ident}
 

@@ -1,7 +1,7 @@
 /**
- * PR-9.50 — Edge header hardening
+ * Edge header hardening
  *
- * Reproducing checks for FE-14:
+ * What it checks:
  *   1. BFF must forward `content-security-policy` and `x-content-type-options`
  *      from upstream Django for private stream responses.
  *   2. Nginx template configs must include security headers in the /static/

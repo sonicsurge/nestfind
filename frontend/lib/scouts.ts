@@ -426,7 +426,7 @@ export type PublicBriefShare = {
   expires_at: string | null;
 };
 
-/** Fixed enum codes for public guardian updates (ADR-008 / PR-9.25). */
+/** Fixed enum codes for public guardian updates (ADR-008). */
 export type GuardianUpdateCode =
   | "search_started"
   | "homes_shortlisted"

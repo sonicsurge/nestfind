@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * PR-9.26, extended through PR-9.31 — every NF-SEC-001..055 appears exactly once.
+ * Checks that every finding NF-SEC-001..055 appears exactly once in the map.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

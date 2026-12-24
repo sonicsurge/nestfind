@@ -6,7 +6,7 @@ from apps.listings.property_type_backfill import build_plan
 
 class Command(BaseCommand):
     help = (
-        "Print the PR-9.41 property-type backfill plan without changing data. "
+        "Print the property-type backfill plan without changing data. "
         "Reads only legacy columns, so it can run before `migrate`."
     )
 

@@ -8,7 +8,7 @@ from apps.verification.storage import private_media_storage
 
 
 def verification_upload_to(instance, filename):
-    # Random server path only — never embed user UUIDs or original filenames (PR-9.23).
+    # Random server path only — never embed user UUIDs or original filenames (ADR-011).
     ext = ""
     if filename and "." in filename:
         candidate = filename.rsplit(".", 1)[-1].lower()

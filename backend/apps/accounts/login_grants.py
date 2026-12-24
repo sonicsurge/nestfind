@@ -1,4 +1,4 @@
-"""Single-use login grants (PR-9.68, ADR-018 amendment B-1 + B-3).
+"""Single-use login grants (ADR-018 amendment B-1 + B-3).
 
 Two grant kinds let an owner who just reset a password skip the per-account
 login back-off once, and only when the correct password is presented:
@@ -74,7 +74,7 @@ def _valid_record(user, kind: GrantKind, value: object):
 
 
 def peek_grant(user, kind: GrantKind, value: object) -> bool:
-    """Non-destructive validity check (PR-9.69).  Never spends the grant."""
+    """Non-destructive validity check (ADR-018).  Never spends the grant."""
     return _valid_record(user, kind, value) is not None
 
 

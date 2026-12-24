@@ -1,7 +1,6 @@
-"""Login cap staff signal (PR-9.67 / NF-SEC-071, ADR-018 question 3).
+"""Login cap staff signal (NF-SEC-071, ADR-018 question 3).
 
-Ported from the 2026-12-23 autopilot round-4 audit
-(``test_NFSEC071_cap_signal_is_log_only_open``) with the insecure assertions
+Based on a security-audit test of 2026-12-23, with the insecure assertions
 inverted: a capped account is visible to staff through an admin API, and the
 ``nestfind.auth`` logger has its own handler using ``SensitiveJSONFormatter``.
 """
@@ -113,7 +112,7 @@ def test_NFSEC071_cap_signal_reaches_staff_closed(seeker, staff, clock, caplog):
                      "window_ends_at", "registered", "expires_at"}
     assert any(f"key_prefix={entry['key_prefix']}" in rec.getMessage() for rec in cap_records)
     assert entry["key_prefix"] == _prefix(seeker.email)
-    # PR-9.68 (A-b): the cap window doubles per re-arm, so it is 900 s or more.
+    # ADR-018 (A-b): the cap window doubles per re-arm, so it is 900 s or more.
     assert entry["backoff_s"] >= 900 and entry["count"] >= 20
     assert seeker.email not in r.content.decode()
     assert r["Cache-Control"] == "private, no-store"
@@ -263,7 +262,7 @@ def test_cache_failure_in_cap_record_does_not_change_decision(seeker, clock, mon
             statuses.append(
                 c.post(reverse("auth-login"), {"email": seeker.email, "password": BAD}, format="json").status_code
             )
-            # PR-9.68 (A-b): cap windows escalate, so wait out whatever window is armed.
+            # ADR-018 (A-b): cap windows escalate, so wait out whatever window is armed.
             backoff_key, cache = acct_throttles._account_key(seeker.email, "login_backoff")
             clock[0] = max(clock[0] + 1000, (cache.get(backoff_key) or 0) + 1)
     finally:
@@ -274,8 +273,8 @@ def test_cache_failure_in_cap_record_does_not_change_decision(seeker, clock, mon
 
 
 # ---------------------------------------------------------------------------
-# PR-9.70 / NF-SEC-074 -- the staff signal reads live lockout state.
-# Ported from test_autopilot_round5.py (round 5) with the open assertions inverted.
+# NF-SEC-074: the staff signal reads live lockout state.
+# Based on a security-audit test, with the insecure assertions inverted.
 # ---------------------------------------------------------------------------
 
 

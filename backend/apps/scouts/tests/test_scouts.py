@@ -282,7 +282,7 @@ class TestAssignAndPipeline:
 
 
 # ---------------------------------------------------------------------------
-# PR-9.46 — Bounded scout stage notes (ported from test_E in the fresh review)
+# Bounded scout stage notes (from the security review)
 # ---------------------------------------------------------------------------
 
 
@@ -308,7 +308,7 @@ def _create_assigned_brief(api_client, seeker, scout, staff):
 
 @pytest.mark.django_db
 class TestScoutNoteBounds:
-    """PR-9.46 — stage notes must be bounded and must not carry payment instructions."""
+    """Stage notes must be bounded and must not carry payment instructions."""
 
     def test_E_scout_stage_notes_unbounded(
         self, api_client, seeker, scout, staff
@@ -374,7 +374,7 @@ class TestScoutNoteBounds:
 def test_stage_advance_email_no_note_body(
     api_client, seeker, scout, staff, mailoutbox
 ):
-    """Stage-advanced client email must not carry the scout note text (PR-9.46)."""
+    """Stage-advanced client email must not carry the scout note text ."""
     brief_id = _create_assigned_brief(api_client, seeker, scout, staff)
     _auth_as(api_client, scout)
     note_text = "Vetted 3 units near UoN — advancing to viewings."
@@ -394,7 +394,7 @@ def test_stage_advance_email_no_note_body(
 
 @pytest.mark.django_db
 def test_assignment_note_is_literal_and_ignored_by_scouting_gate(seeker, scout, staff):
-    """PR-9.72: no scout email in the assignment line; gate ignores it and redactions."""
+    """ADR-017: no scout email in the assignment line; gate ignores it and redactions."""
     from apps.scouts.models import ScoutBrief, ScoutStageLog
     from apps.scouts.services import _has_substantive_scouting_note, assign_scout
 

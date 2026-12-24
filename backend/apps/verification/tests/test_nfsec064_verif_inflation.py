@@ -1,7 +1,5 @@
 """NF-SEC-064 integration tests: verification image sanitiser size bound.
 
-PR-9.62 — sanitiser-size-bound.
-
 Verifies that:
 1. A high-entropy low-quality JPEG uploaded for ID verification is either
    refused with 400 (if oversized after sanitising) or accepted with every
@@ -9,9 +7,8 @@ Verifies that:
 2. The reservation size equals (or bounds) the actual stored bytes for each
    image field.
 
-Ported from docs/security/pre-pr10/reaudits/2026-11-27-autopilot-round-2/
-audit_tests/test_autopilot_round2.py::test_NFSEC064_sanitised_image_exceeds_reserved_and_per_file_bound_open
-(inverted: now asserts the safe behaviour).
+Based on a security-audit test of 2026-11-27, inverted to assert the safe
+behaviour (ADR-011).
 """
 
 from __future__ import annotations

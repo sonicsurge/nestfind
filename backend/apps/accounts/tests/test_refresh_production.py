@@ -1,4 +1,4 @@
-"""PR-9.39 (FE-03): refresh under production settings needs the forwarded proto.
+"""ADR-010: refresh under production settings needs the forwarded proto.
 
 Ported from the 2026-11-26 fresh-review prod_overlay_probe. The BFF must send
 ``X-Forwarded-Proto: https`` on its refresh call, otherwise SECURE_SSL_REDIRECT

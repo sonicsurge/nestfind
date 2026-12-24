@@ -18,7 +18,7 @@ from apps.scouts.services import (
     sanitize_public_must_haves,
 )
 
-# PR-9.46: categories from text_disclosure_findings that must not appear in notes.
+# Categories from text_disclosure_findings that must not appear in notes.
 _NOTE_BLOCKED_CATEGORIES = {"payment_instruction"}
 
 
@@ -171,7 +171,7 @@ class ScoutBriefCreateSerializer(serializers.Serializer):
 
 class ScoutStageUpdateSerializer(serializers.Serializer):
     stage = serializers.ChoiceField(choices=ScoutStage.choices)
-    # PR-9.46: explicit 2,000-character bound (ADR-010 / PR-9.33).
+    # Explicit 2,000-character bound (ADR-010).
     notes = serializers.CharField(
         required=False, allow_blank=True, default="", max_length=2000
     )
@@ -180,7 +180,7 @@ class ScoutStageUpdateSerializer(serializers.Serializer):
     )
 
     def validate_notes(self, value: str) -> str:
-        # PR-9.46: reject notes that contain payment instructions.
+        # Reject notes that contain payment instructions.
         if value and value.strip():
             findings = text_disclosure_findings({"notes": value})
             blocked = [

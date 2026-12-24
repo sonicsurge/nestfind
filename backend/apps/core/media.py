@@ -33,7 +33,7 @@ class MediaValidationError(ValueError):
 
 
 class MediaVolumeFull(APIException):
-    """The media volume is below its free-space floor (PR-9.42, ADR-011)."""
+    """The media volume is below its free-space floor (ADR-011)."""
 
     status_code = 503
     default_detail = "Uploads are temporarily unavailable. Please try again later."
@@ -97,7 +97,7 @@ def ensure_disk_headroom() -> None:
         raise MediaVolumeFull()
 
 
-# Verification identity documents: JPEG/PNG/PDF only (ADR-011 / PR-9.23).
+# Verification identity documents: JPEG/PNG/PDF only (ADR-011).
 VERIFICATION_IMAGE_TYPES = frozenset({"image/jpeg", "image/png"})
 VERIFICATION_DOCUMENT_TYPES = frozenset({"application/pdf"})
 VERIFICATION_TYPES = VERIFICATION_IMAGE_TYPES | VERIFICATION_DOCUMENT_TYPES
@@ -105,7 +105,7 @@ VERIFICATION_TYPES = VERIFICATION_IMAGE_TYPES | VERIFICATION_DOCUMENT_TYPES
 # Listing public derivatives still allow webp sources before JPEG normalize.
 IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 
-# Chat documents: no legacy OLE .doc/.xls (ADR-011 / PR-9.23).
+# Chat documents: no legacy OLE .doc/.xls (ADR-011).
 CHAT_DOCUMENT_TYPES = frozenset(
     {
         "application/pdf",
@@ -236,7 +236,7 @@ def _strip_exif(data: bytes) -> bytes:
     Multi-picture JPEGs (Pillow format ``MPO``: Ultra HDR gain maps, depth or
     stereo captures) are reduced to their first frame and re-encoded at quality
     92 as a single-frame baseline JPEG.  Later frames and the MPF APP2 segment
-    are dropped (PR-9.64 / NF-SEC-067).
+    are dropped (NF-SEC-067).
     """
     try:
         with Image.open(io.BytesIO(data)) as source:
@@ -419,7 +419,7 @@ def _validate_ooxml(data: bytes, *, content_type: str) -> None:
 
 
 def coerce_mpo_content_type(upload) -> None:
-    """Treat a sniffed-JPEG ``image/mpo`` upload as ``image/jpeg`` (PR-9.64).
+    """Treat a sniffed-JPEG ``image/mpo`` upload as ``image/jpeg`` (ADR-011).
 
     Django's ``forms.ImageField`` rewrites ``content_type`` from the Pillow
     format, so a multi-picture JPEG arrives as ``image/mpo``.  Only the in-memory
@@ -539,7 +539,7 @@ def safe_image_response(file_field) -> FileResponse:
     except FileNotFoundError:
         # The blob was deleted out-of-band (e.g. a revoked derivative whose
         # on_commit cleanup ran between the DB read and this open).  Return 404
-        # so callers see a recoverable error rather than a 500 (PR-9.44).
+        # so callers see a recoverable error rather than a 500 (ADR-012).
         # Log at warning without the storage key to avoid leaking internal paths.
         logger.warning(
             "Public media blob missing at response boundary (field=%s).",

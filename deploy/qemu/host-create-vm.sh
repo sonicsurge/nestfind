@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create the disposable PR-10 rehearsal guest. The Ubuntu installer remains
+# Create the disposable rehearsal guest. The Ubuntu installer remains
 # interactive by design: no account password, SSH key, or secret is accepted
 # by this host-side helper.
 set -euo pipefail

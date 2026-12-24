@@ -1,5 +1,5 @@
-# Generated manually for PR-9.46 — scout stage notes length bound.
-# ADR-010 / PR-9.33: stored text has explicit bounds.
+# Written by hand: a length limit for scout stage notes.
+# ADR-010: stored text has explicit bounds.
 # The model keeps notes as TextField; the database CHECK constraint is added
 # here via RunSQL so the enforcement is at the database layer without requiring
 # a column-type change.

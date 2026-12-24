@@ -4403,7 +4403,7 @@ components:
 
         Adds ``open_report_count`` sourced from a queryset annotation.  This field
         must NEVER appear on ``ListingSerializer`` itself, so poster and public
-        responses never carry it (PR-9.57 scope contract).
+        responses never carry it.
       properties:
         id:
           type: string

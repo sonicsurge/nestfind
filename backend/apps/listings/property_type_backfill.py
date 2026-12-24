@@ -1,4 +1,4 @@
-"""Backfill plan for moderated property types (PR-9.41).
+"""Backfill plan for moderated property types (ADR-007).
 
 Pure planning over the legacy columns only (id, name, is_system, created_at,
 listing.property_type_id, listing.status), so it can run as a dry run before

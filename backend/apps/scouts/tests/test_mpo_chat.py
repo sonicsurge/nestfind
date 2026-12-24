@@ -1,4 +1,4 @@
-"""PR-9.64 (NF-SEC-067): MPO chat images are stored as single-frame JPEG."""
+"""NF-SEC-067: MPO chat images are stored as single-frame JPEG."""
 
 import pytest
 from django.urls import reverse

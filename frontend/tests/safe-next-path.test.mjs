@@ -33,7 +33,7 @@ test("off-origin and malformed next values are rejected", () => {
   }
 });
 
-test("dot-segment payloads are rejected (PR-9.53 / FE-02 reopened)", () => {
+test("dot-segment payloads are rejected", () => {
   // These bypass the origin check by having the URL parser normalise the
   // dot-segment away, leaving a pathname starting with "//".  Next.js then
   // treats "//evil.example/pay" as a protocol-relative URL.

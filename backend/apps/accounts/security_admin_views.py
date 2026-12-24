@@ -1,4 +1,4 @@
-"""Staff view of accounts held at the login back-off cap (PR-9.67 / NF-SEC-071)."""
+"""Staff view of accounts held at the login back-off cap (NF-SEC-071)."""
 
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAdminUser

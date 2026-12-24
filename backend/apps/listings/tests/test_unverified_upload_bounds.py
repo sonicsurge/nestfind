@@ -1,4 +1,4 @@
-"""PR-9.42 / FE-06: upload bounds for unverified posters (ADR-011 amendment)."""
+"""Upload bounds for unverified posters (ADR-011 amendment)."""
 
 from io import BytesIO
 from types import SimpleNamespace

@@ -96,7 +96,7 @@ if [[ "${NESTFIND_QEMU_DEMO_SEED:-}" == "1" ]]; then
 fi
 runuser --user=nestfind -- /var/nestfind/current/.venv/bin/python /var/nestfind/current/backend/manage.py collectstatic --noinput
 systemctl restart nestfind-backend nestfind-frontend
-# Scheduled jobs (PR-9.43): enable after migrations so the first run sees the schema.
+# Scheduled jobs: enable after migrations so the first run sees the schema.
 systemctl enable --now nestfind-lifecycle.timer nestfind-reservations.timer
 for service in nestfind-backend nestfind-frontend; do
   for _ in $(seq 1 30); do
@@ -109,7 +109,7 @@ for service in nestfind-backend nestfind-frontend; do
     exit 1
   fi
 done
-# BFF upstream health probe (ADR-010 / PR-9.48 / FE-12): verify that Django
+# BFF upstream health probe (ADR-010): verify that Django
 # accepts requests from the BFF using the public hostname via the /etc/hosts
 # loopback mapping.  A 400 here means the mapping above did not take effect.
 bff_status="$(curl -s -o /dev/null -w "%{http_code}" \

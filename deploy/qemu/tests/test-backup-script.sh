@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Static regression checks for deploy/backup/backup.sh.template.
-# Reproduces FE-15: plaintext files staged under mktemp -d (usually /tmp)
+# Reproduces an audit finding: plaintext files staged under mktemp -d (usually /tmp)
 # before age encryption, and system python used instead of venv.
 # Also reproduces NF-SEC-060: backup unit and script used QEMU layout paths
 # instead of VPS layout paths (NESTFIND_PYTHON / NESTFIND_BACKEND_DIR).
@@ -19,7 +19,7 @@ failures=0
 check_pass() { echo "PASS: $1"; }
 check_fail() { echo "FAIL: $1" >&2; failures=$(( failures + 1 )); }
 
-echo "=== FE-15 reproducing checks for backup.sh.template ==="
+echo "=== Regression checks for backup.sh.template ==="
 
 # --- Check 1: pg_dump must not write a plaintext --file= inside workdir ---
 echo "--- 1. pg_dump must stream through pipe, not write plaintext --file ---"
@@ -40,7 +40,7 @@ else
 fi
 
 # --- Check 3: NESTFIND_PYTHON env var must be used, not system python ---
-# (Originally FE-15: system vs venv python; updated for NF-SEC-060 to verify
+# (First about system versus venv Python; updated for NF-SEC-060 to verify
 # that the interpreter is supplied via NESTFIND_PYTHON rather than a hardcoded
 # QEMU path.)
 echo "--- 3. NESTFIND_PYTHON env var must be used for export_tombstone_ledger ---"

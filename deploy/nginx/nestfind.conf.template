@@ -81,7 +81,7 @@ server {
         try_files $uri =404;
         # Explicitly re-include the shared headers: nginx drops inherited
         # server-block add_header directives once a location block adds any
-        # of its own (PR-9.50 / FE-14).
+        # of its own.
         include /etc/nginx/snippets/nestfind-security-headers.conf;
         # Static assets (CSS/JS bundles, fonts, images) cannot load anything
         # beyond their own origin; no nonce is needed here because these files
@@ -92,7 +92,7 @@ server {
 
     # No disk-backed /media/ alias. Private vault files and public listing
     # derivatives are released only through state-checked Django responses
-    # (ADR-012 / PR-9.22). Direct URL probes must fail closed.
+    # (ADR-012). Direct URL probes must fail closed.
     location = /media { return 404; }
     location = /media/ { return 404; }
     location ^~ /media/ { return 404; }

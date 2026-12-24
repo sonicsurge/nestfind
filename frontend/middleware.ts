@@ -1,5 +1,5 @@
 /**
- * PR-9.50/9.52 — Nonce-based Content-Security-Policy middleware.
+ * Nonce-based Content-Security-Policy middleware.
  *
  * Generates a per-request nonce and sets the CSP on BOTH the request and
  * response headers:
@@ -8,7 +8,7 @@
  *     this via getScriptNonceFromHeader() (app-render.js:108) and injects
  *     the nonce onto every inline bootstrap <script> it emits. Without this,
  *     the browser refuses all hydration scripts under a strict nonce CSP and
- *     the page stays blank (NF-SEC-058 / PR-9.52).
+ *     the page stays blank (NF-SEC-058).
  *
  *   - Request header `x-nonce`: server components that render their own
  *     inline <script> or next/script tags read the nonce here via

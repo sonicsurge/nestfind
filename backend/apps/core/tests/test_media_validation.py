@@ -1,4 +1,4 @@
-"""PR-9.23 upload parsing corpus for verification and chat documents."""
+"""Upload parsing corpus for verification and chat documents."""
 
 from __future__ import annotations
 

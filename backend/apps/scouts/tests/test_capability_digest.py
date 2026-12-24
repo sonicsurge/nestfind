@@ -1,4 +1,4 @@
-"""Guardian capabilities use a keyed digest and a shared throttle (PR-9.34)."""
+"""Guardian capabilities use a keyed digest and a shared throttle (ADR-008)."""
 
 from unittest.mock import patch
 

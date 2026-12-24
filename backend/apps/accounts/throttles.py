@@ -77,7 +77,7 @@ class RegisterIPThrottle(_SecurityThrottle):
 
 
 # ---------------------------------------------------------------------------
-# PR-9.47 — per-account failed-login back-off (FE-11)
+# ADR-006: per-account failed-login back-off
 # ---------------------------------------------------------------------------
 
 # Backoff table: (failure_count_threshold, backoff_duration_seconds).
@@ -93,12 +93,12 @@ _LOGIN_BACKOFF_TABLE: tuple[tuple[int, int], ...] = (
 # a dormant account is not locked for ever.
 _LOGIN_FAIL_COUNTER_TTL = 86_400
 
-# PR-9.68 / NF-SEC-072 (ADR-018 amendment, A-b): each re-arm at the cap doubles
+# NF-SEC-072 (ADR-018 amendment, A-b): each re-arm at the cap doubles
 # the cap window, up to 24 h, so the sustained evaluated-guess rate falls to a
 # handful per day instead of one per 15 minutes.
 _LOGIN_CAP_WINDOW_MAX = 86_400
 
-# PR-9.71 / NF-SEC-075 (ADR-018 amendment, (b) + (c)): escalation outlives each
+# NF-SEC-075 (ADR-018 amendment, (b) + (c)): escalation outlives each
 # 24 h failure counter, so a new counter lifetime cannot restart the quick
 # evaluations while an account is being attacked.  Every re-arm refreshes it.
 _LOGIN_CAP_N_TTL = 7 * 86_400
@@ -112,7 +112,7 @@ def _account_key(email: str, prefix: str) -> tuple[str, object]:
     """Return (cache_key, security_cache) for a normalised email.
 
     The key uses HMAC-SHA256 keyed by SECRET_KEY so the raw email never
-    appears in cache keys (ADR-006 amendment PR-9.47).
+    appears in cache keys (ADR-006 amendment).
     """
     secret = settings.SECRET_KEY.encode()
     digest = _hmac_mod.new(
@@ -123,7 +123,7 @@ def _account_key(email: str, prefix: str) -> tuple[str, object]:
 
 
 # ---------------------------------------------------------------------------
-# PR-9.67 / NF-SEC-071 -- staff-visible record of accounts held at the cap
+# NF-SEC-071: staff-visible record of accounts held at the cap
 # ---------------------------------------------------------------------------
 
 _CAP_INDEX_KEY = "login_cap_index"
@@ -152,7 +152,7 @@ def _live_cap_index(cache, now: float) -> dict:
 
 @contextmanager
 def _cap_lock(cache):
-    """Short ``cache.add`` lock so concurrent cap writes cannot drop each other (PR-9.70)."""
+    """Short ``cache.add`` lock so concurrent cap writes cannot drop each other ."""
     deadline = time.monotonic() + _CAP_LOCK_WAIT
     while not cache.add(_CAP_LOCK_KEY, 1, timeout=_CAP_LOCK_TTL):
         if time.monotonic() >= deadline:
@@ -278,7 +278,7 @@ def list_cap_entries() -> list[dict]:
 
 
 def lookup_cap(email: str) -> tuple[str, bool]:
-    """Return (key_prefix, at_cap) from the live back-off state (PR-9.70).
+    """Return (key_prefix, at_cap) from the live back-off state.
 
     At the cap means a back-off window still running together with a failure
     count at the cap threshold or an escalation count above zero.  The email is
@@ -316,7 +316,7 @@ def record_login_failure(email: str) -> None:
         if backoff_seconds:
             until = time.time() + backoff_seconds
             cache.set(backoff_key, until, timeout=backoff_seconds + 60)
-            # Log at the exact threshold crossings to aid alerting (PR-9.5.5).
+            # Log at the exact threshold crossings to aid alerting.
             if count in {t for t, _ in _LOGIN_BACKOFF_TABLE}:
                 # Emit only the first 8 hex chars of the HMAC digest — enough for
                 # correlation in logs but not enough to brute-force the email.
@@ -348,13 +348,13 @@ def reset_login_counter(email: str) -> None:
 
 
 class LoginAccountThrottle(BaseThrottle):
-    """Per-account failed-login back-off (PR-9.47 / FE-11, made atomic in PR-9.56 / NF-SEC-061).
+    """Per-account failed-login back-off, counted atomically (NF-SEC-061).
 
     Key: HMAC-SHA256 of the normalised email — no raw email in the cache.
     Returns 429 while the account is in its back-off window.
     A cache outage fails closed (allow_request returns False).
 
-    PR-9.56 amendment (ADR-006): the attempt slot is reserved *atomically
+    ADR-006 amendment: the attempt slot is reserved *atomically
     before* the password is evaluated, using ``cache.add`` + ``cache.incr``.
     Concurrent requests from different IPs are counted before any single
     failure is recorded, so a burst of wrong passwords cannot all bypass the
@@ -381,7 +381,7 @@ class LoginAccountThrottle(BaseThrottle):
             fail_key, _ = _account_key(email, "login_fail")
             eval_key, _ = _account_key(email, "login_eval30")
 
-            # --- PR-9.71 (c): rolling 30-day ceiling on evaluated attempts ---
+            # --- ADR-018 (c): rolling 30-day ceiling on evaluated attempts ---
             now = time.time()
             recent = [t for t in (cache.get(eval_key) or []) if t > now - _LOGIN_EVAL_WINDOW]
             if len(recent) >= _LOGIN_EVAL_CEILING:
@@ -395,7 +395,7 @@ class LoginAccountThrottle(BaseThrottle):
             if backoff_until is not None:
                 remaining = backoff_until - time.time()
                 if remaining > 0:
-                    # PR-9.68 (B-1 + B-3): a single-use owner grant skips the window once.
+                    # ADR-018 (B-1 + B-3): a single-use owner grant skips the window once.
                     if self._grant_bypass(request, email):
                         return True
                     self._remaining_wait = float(remaining)
@@ -419,7 +419,7 @@ class LoginAccountThrottle(BaseThrottle):
                 if count >= threshold:
                     backoff_seconds = duration
 
-            # PR-9.71 (b): while escalated (login_cap_n > 0) no window is active
+            # ADR-018 (b): while escalated (login_cap_n > 0) no window is active
             # here, so arm the escalated cap window directly instead of
             # restarting the quick evaluations of a fresh failure counter.
             cap_n_key, _ = _account_key(email, "login_cap_n")
@@ -428,7 +428,7 @@ class LoginAccountThrottle(BaseThrottle):
                 backoff_seconds = max(backoff_seconds, _LOGIN_BACKOFF_TABLE[-1][1])
 
             if backoff_seconds:
-                # PR-9.61 / NF-SEC-065 (ADR-018): the attempt that arms a window
+                # NF-SEC-065 (ADR-018): the attempt that arms a window
                 # is itself evaluated (so the 5th attempt with the correct
                 # password succeeds) and the back-off applies from the next
                 # request.  A per-window gate keeps the NF-SEC-061 bound: of any
@@ -438,7 +438,7 @@ class LoginAccountThrottle(BaseThrottle):
                 gate_key, _ = _account_key(email, "login_gate")
                 at_cap = backoff_seconds >= _LOGIN_BACKOFF_TABLE[-1][1]
                 if at_cap:
-                    # PR-9.68 / A-b: double the cap window after each re-arm.
+                    # ADR-018 (A-b): double the cap window after each re-arm.
                     backoff_seconds = min(backoff_seconds * (2**cap_n), _LOGIN_CAP_WINDOW_MAX)
                 if not cache.add(gate_key, count, backoff_seconds):
                     if self._grant_bypass(request, email):
@@ -450,7 +450,7 @@ class LoginAccountThrottle(BaseThrottle):
                 until = time.time() + backoff_seconds
                 cache.set(backoff_key, until, timeout=backoff_seconds + 60)
                 key_prefix = fail_key[fail_key.index(":") + 1 :][:8]
-                # Log at exact threshold crossings (PR-9.5.5 observability).
+                # Log at exact threshold crossings.
                 if count in {t for t, _ in _LOGIN_BACKOFF_TABLE}:
                     logger.warning(
                         "login_account_spike key_prefix=%s count=%d backoff_s=%d",
@@ -458,7 +458,7 @@ class LoginAccountThrottle(BaseThrottle):
                         count,
                         backoff_seconds,
                     )
-                # PR-9.61 option 4: staff signal while an account sits at the
+                # ADR-018 option 4: staff signal while an account sits at the
                 # cap.  One win of the window gate = one line per window.  No email.
                 if at_cap:
                     logger.warning(
@@ -479,7 +479,7 @@ class LoginAccountThrottle(BaseThrottle):
 
     @staticmethod
     def _grant_bypass(request, email: str) -> bool:
-        """True when the request carries a valid owner grant (PR-9.68, PR-9.69).
+        """True when the request carries a valid owner grant (ADR-018).
 
         The grant is only peeked here and the request is marked with
         ``request._login_grant``.  ``LoginView.post`` consumes it atomically

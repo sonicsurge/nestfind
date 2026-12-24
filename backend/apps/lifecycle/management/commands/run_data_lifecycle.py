@@ -16,7 +16,7 @@ from apps.verification.models import VerificationApplication, VerificationStatus
 
 
 class Command(BaseCommand):
-    help = "Bounded idempotent expiry/retry job for SEC-11 / PR-9.23 lifecycle controls."
+    help = "Bounded idempotent expiry/retry job for the data lifecycle controls."
 
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=100)

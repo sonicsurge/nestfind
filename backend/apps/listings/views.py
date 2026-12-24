@@ -409,7 +409,7 @@ class PosterListingPhotoView(APIView):
     throttle_classes = [ListingPhotoThrottle]
 
     def post(self, request, listing_id):
-        # PR-9.42 (ADR-011): photos unlock only after poster verification.
+        # ADR-011: photos unlock only after poster verification.
         if not getattr(request.user, "is_verified_poster", False):
             return Response(
                 {"detail": "Verify your account to add photos."},
@@ -615,7 +615,7 @@ class AdminListingDisclosureGrantView(APIView):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        # PR-9.75: one seeker row and one scout row, seeker first.
+        # ADR-004: one seeker row and one scout row, seeker first.
         return Response(
             DisclosureGrantSerializer(grants, many=True).data,
             status=status.HTTP_201_CREATED,

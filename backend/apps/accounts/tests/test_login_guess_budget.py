@@ -1,9 +1,7 @@
-"""Login guess budget and owner grace (PR-9.68 / NF-SEC-072, NF-SEC-070, ADR-018 amendment).
+"""Login guess budget and owner grace (NF-SEC-072, NF-SEC-070, ADR-018 amendment).
 
-Ported from the 2026-12-23 autopilot round-4 audit
-(``test_NEW_NFSEC072_daily_password_guess_budget_rose_open`` and
-``test_NEW_NFSEC070_continuous_attacker_relocks_after_reset_open``) with the
-insecure assertions inverted to the accepted behaviour (A-b escalating cap,
+Based on two security-audit tests of 2026-12-23, with the insecure assertions
+inverted to the accepted behaviour (A-b escalating cap,
 B-1 owner-grace header, B-3 emailed one-time login link).
 """
 
@@ -317,7 +315,7 @@ def test_cache_outage_fails_closed(seeker, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# PR-9.69 / NF-SEC-073: a grant is spent only on an evaluated password
+# NF-SEC-073: a grant is spent only on an evaluated password
 # ---------------------------------------------------------------------------
 
 
@@ -389,7 +387,7 @@ def test_peek_grant_binding_and_non_destructive(seeker, clock):
 
 
 # ---------------------------------------------------------------------------
-# PR-9.71 / NF-SEC-075: multi-day guess bound (ADR-018 amendment, (b) + (c))
+# NF-SEC-075: multi-day guess bound (ADR-018 amendment, (b) + (c))
 # ---------------------------------------------------------------------------
 
 # Measured with the fake clock below (recorded in ADR-018): 24 h = 26, 7 days = 32,
