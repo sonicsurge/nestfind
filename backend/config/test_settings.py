@@ -65,3 +65,7 @@ CACHES = {
     },
 }
 SECURITY_CACHE_ALIAS = "security"
+
+# Production hashing is slow on purpose, and tests create hundreds of accounts.
+# A fast hasher keeps the suite quick; what the tests check stays the same.
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

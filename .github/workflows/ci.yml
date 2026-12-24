@@ -71,8 +71,16 @@ jobs:
       - name: Ruff
         run: ruff check .
 
-      - name: Pytest
-        run: pytest
+      - name: Pytest with branch coverage
+        run: >-
+          pytest -n auto --cov --cov-report=term:skip-covered
+          --cov-report=json:coverage.json --cov-fail-under=84
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-coverage
+          path: backend/coverage.json
 
       - name: QEMU helper safety checks
         working-directory: .
@@ -136,3 +144,37 @@ jobs:
 
       - name: Full dependency audit
         run: npm audit
+
+  coverage-badge:
+    name: Update the coverage badge
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: backend
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: backend-coverage
+          path: ${{ runner.temp }}
+
+      - name: Commit the badge to the "badges" branch
+        # The README shows this file, so no outside coverage service is needed.
+        run: |
+          python3 .github/scripts/coverage_badge.py "$RUNNER_TEMP/coverage.json" > "$RUNNER_TEMP/coverage.svg"
+          if git fetch origin badges; then
+            git switch --create badges FETCH_HEAD
+          else
+            git switch --orphan badges
+          fi
+          cp "$RUNNER_TEMP/coverage.svg" coverage.svg
+          git add coverage.svg
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --message "Update coverage badge"
+            git push origin badges
+          fi

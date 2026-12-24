@@ -32,3 +32,13 @@ def test_pytest_refuses_missing_test_database_url():
     assert result.returncode != 0
     combined = result.stderr + result.stdout
     assert "NESTFIND_TEST_DATABASE_URL is required" in combined
+
+
+def test_only_the_tests_use_a_fast_password_hasher():
+    """config.test_settings swaps the hasher for speed; the app must not."""
+    from django.conf import global_settings
+
+    from config import settings as app_settings
+
+    assert not hasattr(app_settings, "PASSWORD_HASHERS")
+    assert global_settings.PASSWORD_HASHERS[0].endswith(".PBKDF2PasswordHasher")
