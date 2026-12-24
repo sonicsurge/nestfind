@@ -32,11 +32,11 @@ Inspect its process and Docker state, including the log directory, with:
 ./scripts/local.sh status
 ```
 
-Each start generates new random demo passwords and prints the path of the file
-that holds them. To read the logins later:
+The first start creates the demo accounts with random passwords and saves them to
+a private file. They stay valid until the local database is erased. To read them:
 
 ```bash
-cat "${XDG_RUNTIME_DIR:-/tmp}/nestfind-local-$UID/demo-credentials"
+cat "${XDG_CONFIG_HOME:-$HOME/.config}/nestfind/local-demo-credentials"
 ```
 
 Demo accounts from seed:

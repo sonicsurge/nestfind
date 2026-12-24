@@ -9,7 +9,9 @@ readonly runtime_base="${XDG_RUNTIME_DIR:-/tmp}"
 readonly runtime_dir="${runtime_base}/nestfind-local-${UID}"
 readonly backend_pid_file="${runtime_dir}/backend.pid"
 readonly frontend_pid_file="${runtime_dir}/frontend.pid"
-readonly credentials_file="${runtime_dir}/demo-credentials"
+# Demo passwords live as long as the database volume, so keep them outside the
+# runtime directory, which is cleared at logout.
+readonly credentials_file="${XDG_CONFIG_HOME:-$HOME/.config}/nestfind/local-demo-credentials"
 readonly backend_log="${runtime_dir}/backend.log"
 readonly frontend_log="${runtime_dir}/frontend.log"
 
@@ -17,8 +19,8 @@ usage() {
   cat <<'EOF'
 Usage: scripts/local.sh start|stop|status
 
-start: prepare missing local dependencies, start PostgreSQL/Redis, migrate and
-       seed demo data, then start Django and Next.js development servers.
+start: prepare missing local dependencies, start PostgreSQL/Redis, migrate, seed
+       demo data on first use, then start Django and Next.js development servers.
 stop:  stop launcher's Django/Next.js processes and this project's Docker services
        without deleting the local database volume.
 status: show tracked process state, Docker service state, and local log paths.
@@ -99,6 +101,32 @@ ensure_local_prerequisites() {
   fi
 }
 
+# seed_demo refuses a database that already holds demo accounts, so seed only a
+# fresh one. Exit code 3 means "no demo accounts"; anything else is an error.
+seed_once() {
+  local seeded=0
+  "$repo_root/backend/.venv/bin/python" backend/manage.py shell -c '
+import sys
+from django.contrib.auth import get_user_model
+from apps.listings.management.commands.seed_demo import RESERVED_DEMO_EMAILS
+found = get_user_model().objects.filter(email__in=RESERVED_DEMO_EMAILS).exists()
+sys.exit(0 if found else 3)
+' || seeded=$?
+
+  case "$seeded" in
+    0) echo "Demo data is already loaded; keeping it." ;;
+    3)
+      mkdir -p -m 700 "$(dirname "$credentials_file")"
+      "$repo_root/backend/.venv/bin/python" backend/manage.py seed_demo \
+        --credentials-out "$credentials_file"
+      ;;
+    *)
+      echo "Could not check for existing demo data." >&2
+      return 1
+      ;;
+  esac
+}
+
 start_backend() {
   if tracked_pid "$backend_pid_file" "manage.py runserver"; then
     echo "Django is already running."
@@ -121,7 +149,9 @@ start_frontend() {
   rm -f -- "$frontend_pid_file"
   (
     cd "$repo_root/frontend"
-    nohup npm run dev -- --hostname 127.0.0.1 \
+    # Run Next.js directly: the PID must belong to "next dev" for stop to find it.
+    nohup "$repo_root/frontend/node_modules/.bin/next" dev --turbopack \
+      --hostname 127.0.0.1 --port 3000 \
       >"$frontend_log" 2>&1 < /dev/null &
     printf '%s\n' "$!" > "$frontend_pid_file"
   )
@@ -143,8 +173,7 @@ start_local() {
     done
     docker compose exec -T db pg_isready -U nestfind -d nestfind >/dev/null
     "$repo_root/backend/.venv/bin/python" backend/manage.py migrate --noinput
-    "$repo_root/backend/.venv/bin/python" backend/manage.py seed_demo \
-      --credentials-out "$credentials_file"
+    seed_once
   )
 
   start_backend
@@ -160,7 +189,12 @@ start_local() {
   fi
 
   echo "Nestfind local development is ready: http://localhost:3000"
-  echo "Demo logins: ${credentials_file}"
+  if [[ -r "$credentials_file" ]]; then
+    echo "Demo logins: ${credentials_file}"
+  else
+    echo "No saved demo logins found for this database. To generate new ones,"
+    echo "erase the local database with 'docker compose down -v', then start again."
+  fi
   echo "Logs: ${runtime_dir}"
 }
 
