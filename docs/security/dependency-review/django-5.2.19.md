@@ -2,7 +2,7 @@
 
 **Reviewed:** 2026-11-23  
 **Sources:** [Django security releases, 3 November 2026](https://www.djangoproject.com/weblog/2026/nov/03/security-releases/) and the [Django download page](https://www.djangoproject.com/download/), which listed 5.2.19 as the current 5.2 patch on the review date.  
-**Lock:** `backend/requirements.lock` must equal `backend/REVIEWED_DJANGO_RELEASE`. `pip-audit` is recorded separately and is not evidence that the lock is current.
+**Lock:** `backend/requirements.txt` must equal `backend/REVIEWED_DJANGO_RELEASE`. `pip-audit` is recorded separately and is not evidence that the lock is current.
 
 ## Advisories in 5.2.19
 

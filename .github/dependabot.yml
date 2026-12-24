@@ -12,8 +12,9 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
-  # requirements.lock is rebuilt with pip-compile, so routine updates are done by
-  # hand. A limit of 0 still lets Dependabot open security updates.
+  # requirements.txt is built from requirements.in with pip-compile, so routine
+  # updates are done by hand. A limit of 0 still allows security updates. GitHub
+  # reads only the .txt name: a file called requirements.lock gets no alerts.
   - package-ecosystem: pip
     directory: /backend
     schedule:

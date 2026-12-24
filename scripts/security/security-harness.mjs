@@ -8,7 +8,7 @@
  *   node scripts/security/security-harness.mjs --static-only
  */
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -51,13 +51,21 @@ function static_privacy_page_no_placeholder_fallback() {
   assert.match(page, /not configured|must be set for production/);
 }
 
+/** Nominatim turns positions into addresses. Asking it would reveal exact positions. */
 function static_no_nominatim_private_coords() {
-  const inventory = read("docs/security/data-flow-inventory.md");
-  assert.match(inventory, /does not use Nominatim/i);
+  const sources = ["frontend/app", "frontend/lib"].flatMap((folder) =>
+    readdirSync(path.join(repoDir, folder), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.(tsx?|mjs|js)$/.test(entry.name))
+      .map((entry) => path.join(entry.parentPath, entry.name)),
+  );
+  assert.ok(sources.length > 50, "the frontend sources were not found");
+  for (const file of sources) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /nominatim/i, path.relative(repoDir, file));
+  }
 }
 
 function static_requirements_lock_present() {
-  assert.ok(existsSync(path.join(repoDir, "backend/requirements.lock")));
+  assert.ok(existsSync(path.join(repoDir, "backend/requirements.txt")));
   assert.ok(existsSync(path.join(repoDir, "frontend/package.json")));
 }
 

@@ -68,11 +68,12 @@ fails if you forget:
 cd backend && .venv/bin/python manage.py spectacular --settings=config.openapi_settings --validate --fail-on-warn --file ../docs/api/openapi.yaml
 ```
 
-**Change a Python package.** Edit `requirements.in`, then rebuild the lock file. For
-Django, also update `REVIEWED_DJANGO_RELEASE` after reading the release notes:
+**Change a Python package.** Edit `requirements.in`, then rebuild `requirements.txt`,
+which locks every version. For Django, also update `REVIEWED_DJANGO_RELEASE` after
+reading the release notes:
 
 ```bash
-cd backend && .venv/bin/pip install pip-tools && .venv/bin/pip-compile --generate-hashes --output-file requirements.lock requirements.in
+cd backend && .venv/bin/pip install pip-tools && .venv/bin/pip-compile --generate-hashes --output-file requirements.txt requirements.in
 ```
 
 ## If something goes wrong

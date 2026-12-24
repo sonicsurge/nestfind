@@ -27,7 +27,7 @@ and do not permit a second proxy to send these headers unless the design and
    distinct `/var/nestfind/static` root; never create a Nginx `alias` for
    private media.
 2. Install locked backend dependencies, including Gunicorn, from
-   `backend/requirements.lock`; build the frontend with its lockfile. Copy the
+   `backend/requirements.txt`; build the frontend with its lockfile. Copy the
    systemd templates to `/etc/systemd/system/` without the `.template` suffix.
    Also install and enable the scheduled jobs: copy
    `nestfind-lifecycle.{service,timer}.template` (hourly `run_data_lifecycle`)
