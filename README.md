@@ -224,7 +224,18 @@ pytest -n auto --cov
 cd frontend
 npm run lint
 npm run typecheck
+
+# Browser tests, against the running Docker demo
+cd e2e
+npm ci
+npx playwright install chromium
+npm test
 ```
+
+The browser tests follow real journeys: browsing as a visitor, registering,
+publishing a listing through staff review, a scouted search up to its fee, and a
+guardian link. They create data, and accounts have daily limits, so start from a
+fresh demo (`docker compose down -v`) after a few runs.
 
 CI runs the same checks on push via `.github/workflows/ci.yml`.
 
