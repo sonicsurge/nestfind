@@ -13,7 +13,8 @@
 | [Decisions](adr/README.md) | 18 decisions with their reasons and costs |
 | [How I built this](how-i-built-this.md) | My role, the AI tools, and what I learned |
 
-**Reference:** [API](api/openapi.yaml) · [security findings](security/findings.md) ·
+**Reference:** [API](https://sonicsurge.github.io/nestfind/)
+([source](api/openapi.yaml)) · [security findings](security/findings.md) ·
 [data flows](security/data-flow-inventory.md) · [changelog](../CHANGELOG.md)
 
 **Short on time?** Read [Architecture](architecture.md), then the decision about

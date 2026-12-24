@@ -42,7 +42,7 @@ students are easy targets. Nestfind answers with three promises, enforced by the
 | **Limits that hold under pressure** | Uploads reserve their space before they are stored, so parallel uploads cannot pass the limit together | [code](backend/apps/core/reservations.py) · [test](backend/apps/core/tests/test_quota_concurrency.py) · [why](docs/adr/011-uploaded-files.md) |
 | **Sign-in that resists attack, without locking out the owner** | At most 26 password guesses a day and 55 a month, measured by a test that simulates the attack | [code](backend/apps/accounts/throttles.py) · [test](backend/apps/accounts/tests/test_login_guess_budget.py) · [why](docs/adr/018-account-lockout.md) |
 | **Deletion that keeps evidence** | Personal data goes, and reports about a dishonest landlord stay, without the name | [code](backend/apps/lifecycle/services.py) · [test](backend/apps/lifecycle/tests/test_erasure_evidence.py) · [why](docs/adr/017-erasure-and-evidence.md) |
-| **API docs that cannot fall behind** | A test uses the API as every role and compares each answer with the reference | [code](backend/config/openapi.py) · [test](backend/apps/core/tests/test_openapi_contract.py) · [reference](docs/api/openapi.yaml) |
+| **API docs that cannot fall behind** | A test uses the API as every role and compares each answer with the reference | [code](backend/config/openapi.py) · [test](backend/apps/core/tests/test_openapi_contract.py) · [reference](https://sonicsurge.github.io/nestfind/) |
 
 ## How it works
 
@@ -61,6 +61,7 @@ flowchart LR
 - **Operations:** Docker, Nginx, systemd, a rehearsal server in QEMU
 
 More: [architecture](docs/architecture.md) · [data model](docs/data-model.md) ·
+[API reference](https://sonicsurge.github.io/nestfind/) ·
 [18 decisions](docs/adr/README.md)
 
 ## Run it
