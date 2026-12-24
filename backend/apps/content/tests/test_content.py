@@ -1,4 +1,7 @@
+from importlib import import_module
+
 import pytest
+from django.apps import apps as installed_apps
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -207,3 +210,16 @@ def test_admin_catalog_additions_are_public(api_client):
     )
     assert many.status_code == status.HTTP_200_OK
     assert UtilityOption.objects.filter(key="parking_bay").exists()
+
+
+@pytest.mark.django_db
+def test_file_retention_text_is_corrected_unless_someone_edited_it():
+    migration = import_module("apps.content.migrations.0002_correct_file_retention_text")
+    block = CopyBlock.objects.get(key=migration.KEY)
+    assert block.text == migration.NEW, "new databases must start with the correct text"
+
+    for before, after in ((migration.OLD, migration.NEW), ("Edited.", "Edited.")):
+        CopyBlock.objects.filter(pk=block.pk).update(text=before)
+        migration.correct(installed_apps, None)
+        block.refresh_from_db()
+        assert block.text == after

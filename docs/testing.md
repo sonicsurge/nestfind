@@ -5,7 +5,7 @@ at once, and does the whole app work for a real user?
 
 | Layer | What it proves | How many | Time |
 |---|---|---|---|
-| Backend (pytest) | Rules, permissions, file handling, limits | 436 tests, 86% branch coverage | about 40 seconds |
+| Backend (pytest) | Rules, permissions, file handling, limits | 437 tests, 86% branch coverage | about 40 seconds |
 | Frontend (Node test runner) | API proxy, session renewal, script protection, redirects | 38 tests | about 30 seconds |
 | API contract | The published API reference matches real answers | every read endpoint | part of the backend tests |
 | Browser (Playwright) | Five complete user journeys | 9 tests, desktop and phone | about 20 seconds |
