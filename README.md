@@ -71,7 +71,7 @@ You need only [Docker](https://docs.docker.com/get-started/get-docker/) with Com
 docker compose up --build
 ```
 
-The first build takes a few minutes. When the log shows `Ready`, open
+The first build takes a few minutes. When the log shows `frontend-1 | ✓ Ready`, open
 [http://localhost:3000](http://localhost:3000). The demo logins are created on your
 computer. To see them, run this in a second terminal:
 
@@ -118,6 +118,8 @@ like a real server. Before real people can use it, [eight checks on a public
 server](docs/security.md#still-open) must pass. It holds invented data only.
 
 **Next steps:** a public server · M-Pesa payments · two-factor sign-in
+([roadmap](https://github.com/sonicsurge/nestfind/labels/roadmap) ·
+[changelog](CHANGELOG.md))
 
 ## About me
 
