@@ -3,3 +3,5 @@ pytest>=8,<9
 pytest-django>=4.9,<5
 ruff>=0.9,<1
 pip-audit>=2.8,<3
+# Generates docs/api/openapi.yaml; brings jsonschema for the contract test.
+drf-spectacular>=0.30,<1
