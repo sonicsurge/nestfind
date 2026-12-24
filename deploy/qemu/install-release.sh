@@ -27,7 +27,7 @@ if [[ ! -f "$release_dir/.nestfind-release-ready" ]]; then
   stage_dir="$(mktemp -d /var/nestfind/releases/.stage.XXXXXX)"
   trap 'rm -rf -- "$stage_dir"' EXIT
   tar -xzf "$NESTFIND_RELEASE_ARCHIVE" -C "$stage_dir"
-  [[ -f "$stage_dir/backend/requirements.lock" && -f "$stage_dir/frontend/package-lock.json" ]] || {
+  [[ -f "$stage_dir/backend/requirements.txt" && -f "$stage_dir/frontend/package-lock.json" ]] || {
     echo "Archive is not the expected Nestfind release layout." >&2; exit 1;
   }
   bash "$stage_dir/deploy/qemu/install-node.sh"
@@ -45,7 +45,7 @@ if [[ ! -f "$release_dir/.nestfind-release-ready" ]]; then
   runuser --user=nestfind -- python3 -m venv "$release_dir/.venv"
   runuser --user=nestfind -- "$release_dir/.venv/bin/pip" install \
     --require-hashes --timeout 120 --retries 10 --resume-retries 5 \
-    -r "$release_dir/backend/requirements.lock"
+    -r "$release_dir/backend/requirements.txt"
   touch "$release_dir/.nestfind-release-ready"
   chown nestfind:nestfind "$release_dir/.nestfind-release-ready"
   trap - EXIT

@@ -83,23 +83,23 @@ jobs:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: |
-            backend/requirements.lock
+            backend/requirements.txt
             backend/requirements-dev.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.lock
+          pip install --require-hashes -r requirements.txt
           pip install -r requirements-dev.txt
 
       - name: Python dependency audit
         # CVE-2026-137940 (Pillow ImageMath INT32_MIN divide) has no patched
         # release as of 2026-12-24 and the backend never calls ImageMath.
         # Remove this ignore as soon as Pillow publishes a fix.
-        run: pip-audit -r requirements.lock --ignore-vuln CVE-2026-137940
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
       - name: Build Python runtime SBOM
-        run: pip-audit -r requirements.lock --ignore-vuln CVE-2026-137940 --format cyclonedx-json --output backend-runtime.cdx.json
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940 --format cyclonedx-json --output backend-runtime.cdx.json
 
       - name: Upload Python runtime SBOM
         uses: actions/upload-artifact@v7

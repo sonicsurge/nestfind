@@ -38,9 +38,9 @@ def test_every_finding_and_decision_named_in_the_code_is_explained():
 def test_requirements_lock_pins_reviewed_django():
     """NF-SEC-054: the lock matches the reviewed 5.2 patch, not only a scanner result."""
     reviewed = (REPO_ROOT / "backend/REVIEWED_DJANGO_RELEASE").read_text(encoding="utf-8").strip()
-    lock = (REPO_ROOT / "backend/requirements.lock").read_text(encoding="utf-8")
+    lock = (REPO_ROOT / "backend/requirements.txt").read_text(encoding="utf-8")
     match = re.search(r"(?im)^django==([0-9.]+)", lock)
-    assert match, "django pin missing from requirements.lock"
+    assert match, "django pin missing from requirements.txt"
     assert match.group(1) == reviewed
     parts = [int(piece) for piece in reviewed.split(".")]
     assert parts[:2] == [5, 2]
@@ -48,16 +48,16 @@ def test_requirements_lock_pins_reviewed_django():
 
 
 def test_requirements_lock_pins_drf():
-    lock = (REPO_ROOT / "backend/requirements.lock").read_text(encoding="utf-8")
+    lock = (REPO_ROOT / "backend/requirements.txt").read_text(encoding="utf-8")
     match = re.search(r"(?im)^djangorestframework==([0-9.]+)", lock)
-    assert match, "djangorestframework pin missing from requirements.lock"
+    assert match, "djangorestframework pin missing from requirements.txt"
     # 3.18.0 carried the unauthenticated exhaustion advisories; patched line is ≥3.18.3.
     parts = [int(p) for p in match.group(1).split(".")]
     assert parts >= [3, 18, 3], match.group(1)
 
 
 def test_requirements_lock_pins_pillow():
-    lock = (REPO_ROOT / "backend/requirements.lock").read_text(encoding="utf-8")
+    lock = (REPO_ROOT / "backend/requirements.txt").read_text(encoding="utf-8")
     assert "pillow==" in lock.lower() or "Pillow==" in lock
 
 
@@ -87,7 +87,7 @@ def test_ci_runs_full_and_runtime_npm_audit():
     workflow = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "npm audit --omit=dev" in workflow
     assert re.search(r"(?m)^\s+run:\s+npm audit\s*$", workflow)
-    assert "pip-audit -r requirements.lock" in workflow
+    assert "pip-audit -r requirements.txt" in workflow
 
 
 def test_compose_keeps_postgres_off_other_interfaces():

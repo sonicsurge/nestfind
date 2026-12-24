@@ -57,7 +57,7 @@ function static_no_nominatim_private_coords() {
 }
 
 function static_requirements_lock_present() {
-  assert.ok(existsSync(path.join(repoDir, "backend/requirements.lock")));
+  assert.ok(existsSync(path.join(repoDir, "backend/requirements.txt")));
   assert.ok(existsSync(path.join(repoDir, "frontend/package.json")));
 }
 
