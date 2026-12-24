@@ -786,5 +786,3 @@ def reverse_commission_paid(brief: ScoutBrief, *, actor, reason: str) -> ScoutBr
         reason=reason,
     )
     return brief
-
-
