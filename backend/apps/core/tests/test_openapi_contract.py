@@ -93,6 +93,8 @@ def test_real_responses_match_the_reference(tmp_path):
     waiting = Listing.objects.filter(status=ListingStatus.PENDING_REVIEW).first()
     home_ids = {"listing_id": home.id}
     photo_ids = home_ids | {"photo_id": home.photos.first().id}
+    # This brief is still at the scouting stage, and its client is set as the seeker.
+    seeker = "brian@nestfind.local"
     brief_ids = {"brief_id": ScoutBrief.objects.get(client__email=seeker).id}
     reason = {"reason": "Checked during the contract test."}
 
