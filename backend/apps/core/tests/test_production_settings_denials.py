@@ -116,7 +116,7 @@ def test_production_rejects_noncanonical_origins(origin):
 
 
 # ---------------------------------------------------------------------------
-# BFF upstream host must be in ALLOWED_HOSTS 
+# BFF upstream host must be in ALLOWED_HOSTS
 # ---------------------------------------------------------------------------
 
 _HEALTH_PROBE_SCRIPT = """

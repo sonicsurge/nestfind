@@ -77,7 +77,7 @@ class RegisterIPThrottle(_SecurityThrottle):
 
 
 # ---------------------------------------------------------------------------
-# ADR-006: per-account failed-login back-off 
+# ADR-006: per-account failed-login back-off
 # ---------------------------------------------------------------------------
 
 # Backoff table: (failure_count_threshold, backoff_duration_seconds).
