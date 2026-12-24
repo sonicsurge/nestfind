@@ -105,10 +105,10 @@ jobs:
         run: npm ci
 
       - name: Proxy-boundary regressions (PR-9.58 / NF-SEC-008 016 027)
-        run: node ../docs/security/pre-pr10/repro/proxy-boundary.mjs
+        run: node tests/proxy-boundary.mjs
 
       - name: Finding-map closure check (PR-9.58 / NF-SEC-023)
-        run: node ../docs/security/pre-pr10/repro/validate-finding-map.mjs
+        run: node ../scripts/security/validate-finding-map.mjs
 
       - name: Lint
         run: npm run lint

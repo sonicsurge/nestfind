@@ -8,12 +8,12 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-MAP_PATH = REPO_ROOT / "docs/security/pre-pr10/closure/FINDING-MAP.json"
+MAP_PATH = REPO_ROOT / "docs/security/finding-map.json"
 
 
 def test_finding_map_has_each_id_exactly_once():
     node = subprocess.run(
-        ["node", str(REPO_ROOT / "docs/security/pre-pr10/repro/validate-finding-map.mjs")],
+        ["node", str(REPO_ROOT / "scripts/security/validate-finding-map.mjs")],
         cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
