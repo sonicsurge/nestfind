@@ -20,7 +20,6 @@ repos:
     rev: v0.17.8
     hooks:
       - id: ruff-check
-        args: [--config=backend/ruff.toml]
         files: ^backend/
 
   - repo: https://github.com/gitleaks/gitleaks
