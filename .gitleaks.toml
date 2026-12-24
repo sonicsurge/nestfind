@@ -1,0 +1,9 @@
+title = "Nestfind secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder in .env.production.example"
+regexTarget = "match"
+regexes = ['''replace-with-a-unique-50-plus-character-secret''']

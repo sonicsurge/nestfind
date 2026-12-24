@@ -39,10 +39,12 @@ dist/
 .DS_Store
 Thumbs.db
 
-# Cursor and Claude (local plans / caches; keep agents)
-.cursor/plans/
-.cursor/*.log
-.claude/plans/
+# AI coding tools (personal configuration)
+.agents/
+.claude/
+.codex/
+.cursor/
+.playwright-mcp/
 
 # Misc
 *.log
