@@ -9,6 +9,7 @@ readonly runtime_base="${XDG_RUNTIME_DIR:-/tmp}"
 readonly runtime_dir="${runtime_base}/nestfind-local-${UID}"
 readonly backend_pid_file="${runtime_dir}/backend.pid"
 readonly frontend_pid_file="${runtime_dir}/frontend.pid"
+readonly credentials_file="${runtime_dir}/demo-credentials"
 readonly backend_log="${runtime_dir}/backend.log"
 readonly frontend_log="${runtime_dir}/frontend.log"
 
@@ -142,7 +143,8 @@ start_local() {
     done
     docker compose exec -T db pg_isready -U nestfind -d nestfind >/dev/null
     "$repo_root/backend/.venv/bin/python" backend/manage.py migrate --noinput
-    "$repo_root/backend/.venv/bin/python" backend/manage.py seed_demo
+    "$repo_root/backend/.venv/bin/python" backend/manage.py seed_demo \
+      --credentials-out "$credentials_file"
   )
 
   start_backend
@@ -158,6 +160,7 @@ start_local() {
   fi
 
   echo "Nestfind local development is ready: http://localhost:3000"
+  echo "Demo logins: ${credentials_file}"
   echo "Logs: ${runtime_dir}"
 }
 
