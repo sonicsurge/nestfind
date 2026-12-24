@@ -221,6 +221,7 @@ TRUSTED_BFF_IPS = {
 }
 
 REST_FRAMEWORK = {
+    "EXCEPTION_HANDLER": "apps.core.exception_handler.exception_handler",
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
     ],

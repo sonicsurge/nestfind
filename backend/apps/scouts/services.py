@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import Role
+from apps.core.errors import RuleError
 from apps.listings.models import Listing, ListingStatus
 from apps.scouts.emails import (
     send_brief_submitted_email,
@@ -174,7 +175,7 @@ def _stage_index(stage: str) -> int:
     try:
         return STAGE_ORDER.index(stage)
     except ValueError as exc:
-        raise ValueError(f"Unknown stage: {stage}") from exc
+        raise RuleError(f"Unknown stage: {stage}") from exc
 
 
 def _has_substantive_scouting_note(brief: ScoutBrief) -> bool:
@@ -228,9 +229,9 @@ def assign_scout(brief: ScoutBrief, *, scout, assigned_by) -> ScoutBrief:
     # Always decide from a locked row.  Admin requests can race across workers.
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     if getattr(scout, "role", None) != Role.SCOUT or not scout.is_active:
-        raise ValueError("Assigned user must have the scout role.")
+        raise RuleError("Assigned user must have the scout role.")
     if brief.assigned_scout_id is None and brief.current_stage != ScoutStage.BRIEF:
-        raise ValueError("Only briefs in the brief stage can be assigned.")
+        raise RuleError("Only briefs in the brief stage can be assigned.")
     if brief.assigned_scout_id == scout.id:
         return brief
 
@@ -291,7 +292,7 @@ def render_guardian_update(code: str) -> str:
     try:
         enum_code = GuardianUpdateCode(code)
     except ValueError as exc:
-        raise ValueError("Unsupported guardian update code.") from exc
+        raise RuleError("Unsupported guardian update code.") from exc
     return GUARDIAN_UPDATE_COPY[enum_code]
 
 
@@ -306,19 +307,19 @@ def update_brief_stage(
 ) -> ScoutBrief:
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     if brief.assigned_scout_id is None:
-        raise ValueError("Brief has no assigned scout.")
+        raise RuleError("Brief has no assigned scout.")
     if brief.assigned_scout_id != updated_by.id and not getattr(
         updated_by, "is_staff", False
     ):
-        raise ValueError("Only the assigned scout can update this brief.")
+        raise RuleError("Only the assigned scout can update this brief.")
 
     current_idx = _stage_index(brief.current_stage)
     target_idx = _stage_index(stage)
 
     if target_idx < current_idx:
-        raise ValueError("Cannot move a brief backward.")
+        raise RuleError("Cannot move a brief backward.")
     if target_idx > current_idx + 1:
-        raise ValueError("Skipping stages requires an admin override (not in v1).")
+        raise RuleError("Skipping stages requires an admin override (not in v1).")
 
     # Leaving viewings requires at least one completed accompanied viewing.
     if (
@@ -328,7 +329,7 @@ def update_brief_stage(
             brief=brief, status=ViewingStatus.COMPLETED
         ).exists()
     ):
-        raise ValueError(
+        raise RuleError(
             "Complete at least one accompanied viewing before leaving the viewings stage."
         )
 
@@ -336,7 +337,7 @@ def update_brief_stage(
         if not _has_substantive_scouting_note(brief):
             # Allow this request's notes to satisfy the requirement first.
             if not (notes or "").strip():
-                raise ValueError(
+                raise RuleError(
                     "Add at least one scouting note before advancing to viewings."
                 )
             ScoutStageLog.objects.create(
@@ -362,7 +363,7 @@ def update_brief_stage(
 
     if target_idx == current_idx:
         if not (notes or "").strip() and guardian_update is _UNSET:
-            raise ValueError(
+            raise RuleError(
                 "Provide notes or a guardian update when updating the same stage."
             )
         update_fields = ["updated_at"]
@@ -410,7 +411,7 @@ def update_brief_stage(
 
 def _require_assigned_scout_or_staff(*, brief, actor) -> None:
     if actor != brief.assigned_scout and not getattr(actor, "is_staff", False):
-        raise ValueError("Only the assigned scout can update this viewing.")
+        raise RuleError("Only the assigned scout can update this viewing.")
 
 
 @transaction.atomic
@@ -420,15 +421,15 @@ def schedule_viewing(
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     _require_assigned_scout_or_staff(brief=brief, actor=actor)
     if brief.current_stage != ScoutStage.VIEWINGS:
-        raise ValueError("Viewings can only be scheduled in the viewings stage.")
+        raise RuleError("Viewings can only be scheduled in the viewings stage.")
     try:
         listing = Listing.objects.select_for_update().get(pk=listing_id)
     except Listing.DoesNotExist as exc:
-        raise ValueError("Listing not found.") from exc
+        raise RuleError("Listing not found.") from exc
     if listing.status != ListingStatus.PUBLISHED:
-        raise ValueError("Only published listings can be scheduled for a viewing.")
+        raise RuleError("Only published listings can be scheduled for a viewing.")
     if scheduled_for is None:
-        raise ValueError("scheduled_for is required.")
+        raise RuleError("scheduled_for is required.")
     viewing = ViewingRecord.objects.create(
         brief=brief,
         listing=listing,
@@ -460,10 +461,10 @@ def record_viewing_attendance(
     brief = ScoutBrief.objects.select_for_update().get(pk=viewing.brief_id)
     _require_assigned_scout_or_staff(brief=brief, actor=actor)
     if viewing.status != ViewingStatus.SCHEDULED:
-        raise ValueError("Only a scheduled viewing can be marked attended.")
+        raise RuleError("Only a scheduled viewing can be marked attended.")
     note = (evidence_note or "").strip()
     if len(note) < 10:
-        raise ValueError("Attendance evidence must be at least 10 characters.")
+        raise RuleError("Attendance evidence must be at least 10 characters.")
     now = timezone.now()
     viewing.status = ViewingStatus.ATTENDED
     viewing.attended_at = now
@@ -495,9 +496,9 @@ def confirm_viewing(*, viewing, client) -> ViewingRecord:
     )
     ScoutBrief.objects.select_for_update().get(pk=viewing.brief_id)
     if viewing.brief.client_id != client.id:
-        raise ValueError("Viewing cannot be confirmed.")
+        raise RuleError("Viewing cannot be confirmed.")
     if viewing.status != ViewingStatus.ATTENDED:
-        raise ValueError("Only an attended viewing can be confirmed by the seeker.")
+        raise RuleError("Only an attended viewing can be confirmed by the seeker.")
     if viewing.client_confirmed_at is None:
         now = timezone.now()
         viewing.status = ViewingStatus.COMPLETED
@@ -528,10 +529,10 @@ def staff_override_complete_viewing(
     *, viewing, actor, reason: str
 ) -> ViewingRecord:
     if not getattr(actor, "is_staff", False):
-        raise ValueError("Only an administrator can override viewing completion.")
+        raise RuleError("Only an administrator can override viewing completion.")
     reason_value = (reason or "").strip()
     if len(reason_value) < 20:
-        raise ValueError(
+        raise RuleError(
             "Staff completion override requires a reason of at least 20 characters."
         )
     viewing = (
@@ -541,7 +542,7 @@ def staff_override_complete_viewing(
     )
     ScoutBrief.objects.select_for_update().get(pk=viewing.brief_id)
     if viewing.status != ViewingStatus.ATTENDED:
-        raise ValueError("Staff override is allowed only after attendance.")
+        raise RuleError("Staff override is allowed only after attendance.")
     if viewing.status == ViewingStatus.COMPLETED:
         return viewing
     now = timezone.now()
@@ -573,10 +574,10 @@ def staff_override_complete_viewing(
 
 def _require_admin_reason(*, actor, reason: str, minimum: int = 10) -> str:
     if not getattr(actor, "is_staff", False):
-        raise ValueError("Only an administrator can update financial records.")
+        raise RuleError("Only an administrator can update financial records.")
     value = (reason or "").strip()
     if len(value) < minimum:
-        raise ValueError(
+        raise RuleError(
             f"A detailed reason of at least {minimum} characters is required."
         )
     return value
@@ -586,7 +587,7 @@ def _require_completed_viewing(brief: ScoutBrief) -> None:
     if not ViewingRecord.objects.filter(
         brief=brief, status=ViewingStatus.COMPLETED
     ).exists():
-        raise ValueError(
+        raise RuleError(
             "A completed accompanied viewing is required before this finance action."
         )
 
@@ -598,7 +599,7 @@ def quote_service_fee(
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     reason = _require_admin_reason(actor=actor, reason=reason)
     if amount is None or int(amount) < 0:
-        raise ValueError("Service fee quote must be a non-negative amount.")
+        raise RuleError("Service fee quote must be a non-negative amount.")
     old = brief.service_fee_quoted_ksh
     brief.service_fee_quoted_ksh = int(amount)
     brief.save(update_fields=["service_fee_quoted_ksh", "updated_at"])
@@ -676,11 +677,11 @@ def reverse_lease(brief: ScoutBrief, *, actor, reason: str) -> ScoutBrief:
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     reason = _require_admin_reason(actor=actor, reason=reason)
     if brief.commission_paid:
-        raise ValueError(
+        raise RuleError(
             "Reverse or clear commission payment before reversing the lease."
         )
     if brief.commission_amount_ksh is not None:
-        raise ValueError(
+        raise RuleError(
             "Clear the commission amount before reversing the lease."
         )
     if not brief.lease_confirmed:
@@ -705,11 +706,11 @@ def set_commission_amount(
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     reason = _require_admin_reason(actor=actor, reason=reason)
     if not brief.lease_confirmed:
-        raise ValueError("Confirm the lease before recording a commission amount.")
+        raise RuleError("Confirm the lease before recording a commission amount.")
     if amount is None or int(amount) <= 0:
-        raise ValueError("Commission amount must be a positive integer.")
+        raise RuleError("Commission amount must be a positive integer.")
     if brief.commission_paid:
-        raise ValueError("Reverse commission payment before changing the amount.")
+        raise RuleError("Reverse commission payment before changing the amount.")
     old = brief.commission_amount_ksh
     brief.commission_amount_ksh = int(amount)
     brief.save(update_fields=["commission_amount_ksh", "updated_at"])
@@ -729,7 +730,7 @@ def clear_commission_amount(brief: ScoutBrief, *, actor, reason: str) -> ScoutBr
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     reason = _require_admin_reason(actor=actor, reason=reason)
     if brief.commission_paid:
-        raise ValueError("Reverse commission payment before clearing the amount.")
+        raise RuleError("Reverse commission payment before clearing the amount.")
     old = brief.commission_amount_ksh
     if old is None:
         return brief
@@ -751,9 +752,9 @@ def mark_commission_paid(brief: ScoutBrief, *, actor, reason: str) -> ScoutBrief
     brief = ScoutBrief.objects.select_for_update().get(pk=brief.pk)
     reason = _require_admin_reason(actor=actor, reason=reason)
     if not brief.lease_confirmed:
-        raise ValueError("Confirm the lease before recording commission payment.")
+        raise RuleError("Confirm the lease before recording commission payment.")
     if brief.commission_amount_ksh is None or brief.commission_amount_ksh <= 0:
-        raise ValueError("Record a positive commission amount before payment.")
+        raise RuleError("Record a positive commission amount before payment.")
     if brief.commission_paid:
         return brief
     brief.commission_paid = True

@@ -194,22 +194,16 @@ class ScoutBriefStageUpdateView(APIView):
             )
         serializer = ScoutStageUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            update_kwargs = {
-                "stage": serializer.validated_data["stage"],
-                "notes": serializer.validated_data.get("notes") or "",
-                "updated_by": request.user,
-            }
-            if "guardian_update" in serializer.validated_data:
-                update_kwargs["guardian_update"] = serializer.validated_data[
-                    "guardian_update"
-                ]
-            brief = update_brief_stage(brief, **update_kwargs)
-        except ValueError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        update_kwargs = {
+            "stage": serializer.validated_data["stage"],
+            "notes": serializer.validated_data.get("notes") or "",
+            "updated_by": request.user,
+        }
+        if "guardian_update" in serializer.validated_data:
+            update_kwargs["guardian_update"] = serializer.validated_data[
+                "guardian_update"
+            ]
+        brief = update_brief_stage(brief, **update_kwargs)
         return _brief_response(brief, request)
 
 
@@ -227,15 +221,12 @@ class ScoutViewingCreateView(APIView):
             )
         serializer = ViewingScheduleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            viewing = schedule_viewing(
-                brief=brief,
-                actor=request.user,
-                listing_id=serializer.validated_data["listing_id"],
-                scheduled_for=serializer.validated_data["scheduled_for"],
-            )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        viewing = schedule_viewing(
+            brief=brief,
+            actor=request.user,
+            listing_id=serializer.validated_data["listing_id"],
+            scheduled_for=serializer.validated_data["scheduled_for"],
+        )
         return Response(
             {
                 "id": str(viewing.id),
@@ -261,14 +252,11 @@ class ScoutViewingAttendView(APIView):
             )
         serializer = ViewingAttendanceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            viewing = record_viewing_attendance(
-                viewing=viewing,
-                actor=request.user,
-                evidence_note=serializer.validated_data["evidence_note"],
-            )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        viewing = record_viewing_attendance(
+            viewing=viewing,
+            actor=request.user,
+            evidence_note=serializer.validated_data["evidence_note"],
+        )
         return Response({"id": str(viewing.id), "status": viewing.status})
 
 
@@ -285,8 +273,6 @@ class SeekerViewingConfirmView(APIView):
             return Response(
                 {"detail": "Viewing not found."}, status=status.HTTP_404_NOT_FOUND
             )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(
             {"id": str(viewing.id), "status": viewing.status, "confirmed": True}
         )
@@ -306,14 +292,11 @@ class AdminViewingOverrideCompleteView(APIView):
             )
         serializer = ViewingStaffOverrideSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            viewing = staff_override_complete_viewing(
-                viewing=viewing,
-                actor=request.user,
-                reason=serializer.validated_data["reason"],
-            )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        viewing = staff_override_complete_viewing(
+            viewing=viewing,
+            actor=request.user,
+            reason=serializer.validated_data["reason"],
+        )
         return Response({"id": str(viewing.id), "status": viewing.status})
 
 
@@ -363,13 +346,7 @@ class AdminAssignScoutView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         scout = serializer.context["scout"]
-        try:
-            brief = assign_scout(brief, scout=scout, assigned_by=request.user)
-        except ValueError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        brief = assign_scout(brief, scout=scout, assigned_by=request.user)
         return _brief_response(brief, request)
 
 
@@ -389,10 +366,7 @@ def _run_finance_action(request, brief_id, serializer_class, action):
         )
     serializer = serializer_class(data=request.data)
     serializer.is_valid(raise_exception=True)
-    try:
-        brief = action(brief, actor=request.user, **serializer.validated_data)
-    except ValueError as exc:
-        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    brief = action(brief, actor=request.user, **serializer.validated_data)
     return _brief_response(brief, request, AdminScoutBriefSerializer)
 
 

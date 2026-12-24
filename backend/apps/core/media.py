@@ -18,6 +18,8 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from rest_framework.exceptions import APIException
 
+from apps.core.errors import RuleError
+
 logger = logging.getLogger(__name__)
 
 
@@ -28,7 +30,7 @@ def _restore_gate_open() -> bool:
     return media_serving_enabled()
 
 
-class MediaValidationError(ValueError):
+class MediaValidationError(RuleError):
     """An upload is not safe for the requested media route."""
 
 

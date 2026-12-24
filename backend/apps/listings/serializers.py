@@ -4,9 +4,9 @@ from typing import TypedDict
 from django.db import transaction
 from django.urls import reverse
 from rest_framework import serializers
-from rest_framework.exceptions import APIException
 
 from apps.accounts.models import Role, User
+from apps.core.errors import RuleError
 from apps.core.media import (
     MediaValidationError,
     coerce_mpo_content_type,
@@ -30,7 +30,6 @@ from apps.listings.models import (
     ReportStatus,
 )
 from apps.listings.services import (
-    MODERATION_HOLD_MESSAGE,
     ModerationHeldError,
     PropertyTypeNameError,
     build_edit_snapshot,
@@ -45,12 +44,6 @@ from apps.listings.services import (
     validate_custom_property_type_name,
 )
 from apps.universities.models import University
-
-
-class ModerationHoldConflict(APIException):
-    status_code = 409
-    default_detail = MODERATION_HOLD_MESSAGE
-    default_code = "moderation_hold"
 
 
 class PropertyTypeSerializer(serializers.ModelSerializer):
@@ -720,9 +713,9 @@ class ListingWriteSerializer(serializers.Serializer):
                     if next_status == ListingStatus.PUBLISHED:
                         try:
                             return restore_listing_publication(instance)
-                        except ModerationHeldError as exc:
-                            raise ModerationHoldConflict(MODERATION_HOLD_MESSAGE) from exc
-                        except ValueError as exc:
+                        except ModerationHeldError:
+                            raise
+                        except RuleError as exc:
                             raise serializers.ValidationError({"status": str(exc)}) from exc
                     instance.status = next_status
                     update_fields.append("status")
