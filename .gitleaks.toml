@@ -7,3 +7,10 @@ useDefault = true
 description = "Placeholder in .env.production.example"
 regexTarget = "match"
 regexes = ['''replace-with-a-unique-50-plus-character-secret''']
+
+[[allowlists]]
+description = "Password of the throwaway account that a browser test registers"
+regexTarget = "match"
+paths = ['''^e2e/tests/account\.spec\.ts$''']
+condition = "AND"
+regexes = ['''Quiet-River-7204''']
