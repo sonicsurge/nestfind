@@ -92,13 +92,8 @@ def test_ci_runs_full_and_runtime_npm_audit():
     assert "pip-audit -r requirements.lock" in workflow
 
 
-def test_presentation_compose_binds_postgres_to_loopback():
-    """NF-SEC-017 rehearsal half: presentation Postgres must not bind all interfaces."""
-    compose = (
-        REPO_ROOT
-        / "docs/presentations/nestfind-development-progress/docker-compose.presentation.yml"
-    ).read_text(encoding="utf-8")
-    assert "127.0.0.1:55432:5432" in compose
-    assert re.search(r'(?m)^\s*-\s*"55432:5432"\s*$', compose) is None
+def test_compose_binds_postgres_to_loopback():
+    """NF-SEC-017 local half: Postgres must not bind all interfaces."""
     root = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert "127.0.0.1:5432:5432" in root
+    assert re.search(r'(?m)^\s*-\s*"5432:5432"\s*$', root) is None

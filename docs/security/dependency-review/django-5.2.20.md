@@ -1,7 +1,7 @@
 # Django 5.2.20 review
 
 **Reviewed:** 2026-12-22  
-**Sources:** [Django security releases, 2 December 2026](https://www.djangoproject.com/weblog/2026/dec/02/security-releases/) (6.1.4, 6.0.11 and 5.2.20) and the [Django download page](https://www.djangoproject.com/download/), checked on the review date. The ticket is [PR-9.65](../../sdlc/tickets/PR-9.65-django-5.2.20.md) (NF-SEC-068).  
+**Sources:** [Django security releases, 2 December 2026](https://www.djangoproject.com/weblog/2026/dec/02/security-releases/) (6.1.4, 6.0.11 and 5.2.20) and the [Django download page](https://www.djangoproject.com/download/), checked on the review date. The ticket is PR-9.65 (NF-SEC-068).  
 **Lock:** `backend/requirements.lock` must equal `backend/REVIEWED_DJANGO_RELEASE`. `pip-audit` is recorded separately and is not evidence that the lock is current. A newer advisory published after the review date is a new finding.
 
 ## Advisories in 5.2.20

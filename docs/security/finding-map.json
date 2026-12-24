@@ -170,7 +170,7 @@
       "status": "open",
       "owning_pr": "PR-10",
       "tests": [
-        "backend/apps/core/tests/test_closure_registry.py::test_presentation_compose_binds_postgres_to_loopback",
+        "backend/apps/core/tests/test_closure_registry.py::test_compose_binds_postgres_to_loopback",
         "deploy/qemu/verify-local-boundary.sh"
       ],
       "reason": "Root and presentation Compose bind Postgres to 127.0.0.1. QEMU verify-local-boundary covers the guest. A public-IP database scan of a real VPS remains open."

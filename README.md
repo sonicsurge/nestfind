@@ -183,10 +183,8 @@ If you already ran PR-00 migrations against an empty custom-user DB, a normal `m
 | `deploy/` | Nginx, systemd, backup, and QEMU rehearsal scripts, plus their runbooks |
 | `scripts/local.sh` | Host start, stop, and status |
 | `docker-compose.yml` | PostgreSQL 16 |
-| `docs/sdlc/` | SDLC + PR roadmap / tickets |
-| `docs/security/` | Pre-PR-10 security review and dated reaudits |
-| `docs/architecture/` | Generated system map |
-| `docs/pdf/` | Rendered SDLC PDFs |
+| `docs/sdlc/DECISIONS.md` | Architecture decision records |
+| `docs/security/` | Data-flow inventory, finding map, and rehearsal evidence |
 
 ## Tests & lint
 
@@ -206,7 +204,7 @@ CI runs the same checks on push via `.github/workflows/ci.yml`.
 
 ## Docs
 
-The folder map is [`docs/repository-layout.md`](docs/repository-layout.md). Start reading at [`docs/README.md`](docs/README.md) and the [PR roadmap](docs/sdlc/prs/PR-Roadmap.md).
+Start with the [architecture decisions](docs/sdlc/DECISIONS.md) and the [data-flow inventory](docs/security/data-flow-inventory.md).
 
 ## Safe backend tests
 
