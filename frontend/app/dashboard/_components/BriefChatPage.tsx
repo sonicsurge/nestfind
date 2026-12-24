@@ -138,7 +138,11 @@ function ChatBody({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [waitingForScout, setWaitingForScout] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Kept apart: a successful check for new messages must not wipe the reason
+  // why a message was refused.
+  const [sendError, setSendError] = useState<string | null>(null);
+  const error = sendError ?? loadError;
   const [pending, setPending] = useState(false);
   const [draft, setDraft] = useState("");
   const [quoteSource, setQuoteSource] = useState<{
@@ -178,7 +182,7 @@ function ChatBody({
     async (after?: string | null, replace = false) => {
       try {
         const batch = await fetchBriefChat(briefId, after);
-        setError(null);
+        setLoadError(null);
         setWaitingForScout(false);
         setMessages((prev) => {
           if (replace || !after) {
@@ -199,7 +203,7 @@ function ChatBody({
           role === "scout" ? null : await getSeekerBrief(briefId).catch(() => null);
         const waiting = brief !== null && !brief.assigned_scout;
         setWaitingForScout(waiting);
-        setError(
+        setLoadError(
           waiting
             ? null
             : err instanceof Error
@@ -267,7 +271,7 @@ function ChatBody({
     const text = draft.trim();
     if (!text) return;
     setPending(true);
-    setError(null);
+    setSendError(null);
     try {
       const msg = await sendChatText(briefId, {
         body: text,
@@ -279,7 +283,7 @@ function ChatBody({
       setDraft("");
       clearReplyContext();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Send failed.");
+      setSendError(err instanceof Error ? err.message : "Send failed.");
     } finally {
       setPending(false);
     }
@@ -288,7 +292,7 @@ function ChatBody({
   async function onAttach(kind: "image" | "file", file: File | null) {
     if (!file) return;
     setPending(true);
-    setError(null);
+    setSendError(null);
     try {
       const msg = await sendChatAttachment(briefId, {
         kind,
@@ -300,7 +304,7 @@ function ChatBody({
       );
       clearReplyContext();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed.");
+      setSendError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
       setPending(false);
     }
@@ -312,7 +316,7 @@ function ChatBody({
     label: string;
   }) {
     setPending(true);
-    setError(null);
+    setSendError(null);
     try {
       const label = input.label.trim() || "Pinned location";
       const msg = await sendChatText(briefId, {
@@ -329,7 +333,7 @@ function ChatBody({
       clearReplyContext();
       setLocationOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send location.");
+      setSendError(err instanceof Error ? err.message : "Could not send location.");
       throw err;
     } finally {
       setPending(false);
@@ -358,7 +362,10 @@ function ChatBody({
         </p>
 
         {error ? (
-          <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-red-700">
+          <p
+            role="alert"
+            className="mt-4 font-[family-name:var(--font-sans)] text-sm text-red-700"
+          >
             {error}
           </p>
         ) : null}

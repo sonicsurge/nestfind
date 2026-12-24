@@ -137,7 +137,7 @@ backend/
     scouts/          briefs, stages, viewings, fees, chat, guardian links
     content/         editable site text
     lifecycle/       account deletion, expiry, clean-up of files
-    core/            shared: upload checks, storage limits, headers, logs
+    core/            shared: upload checks, storage limits, headers, errors, logs
 frontend/
   app/               pages, and the API proxy in app/api/[...path]
   lib/               proxy rules, session renewal, script protection, API calls
@@ -145,13 +145,16 @@ deploy/              Nginx, systemd, backup, and the rehearsal machine
 e2e/                 browser tests
 ```
 
-Two habits keep the backend predictable:
+Three habits keep the backend predictable:
 
 - **Views stay thin.** They check who is asking and shape the answer. Rules live in
   each app's `services.py`.
 - **Money, trust and files change under a lock.** A service locks the rows it needs,
   checks the rule, writes, and records who did it, all in one transaction. The most
   important rules are database constraints too.
+- **Only written texts reach people.** A service refuses a request with a `RuleError`,
+  whose text is a sentence for the user. Any other error becomes a logged server error,
+  and its text stays on the server.
 
 ## Known limits
 

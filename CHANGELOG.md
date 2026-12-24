@@ -3,6 +3,13 @@
 What changed in each version, newest first. Version numbers follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- **Fixed:** chat errors appeared as `['File must be 5 MB or smaller.']`, and vanished
+  after a few seconds. They are now plain sentences that stay until the next message.
+- **Safer:** an unexpected error can no longer show its internal text to a user. Only
+  sentences written for users reach them.
+
 ## 1.0.0 (December 2026)
 
 The first public version. It is built and rehearsed on a virtual machine, and it is not

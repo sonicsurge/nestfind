@@ -14,6 +14,7 @@ from apps.content.models import (
     LegalSection,
     UtilityOption,
 )
+from apps.core.errors import RuleError
 
 LEGAL_PAGES = {"terms", "privacy", "disclaimer"}
 HEADING_MAX = 300
@@ -85,7 +86,7 @@ def _utility_key(label: str) -> str:
         candidate = f"{base[: 40 - len(suffix)]}{suffix}"
         number += 1
         if number > 100:
-            raise ValueError("Could not allocate a utility key.")
+            raise RuleError("Could not allocate a utility key.")
     return candidate
 
 
@@ -240,10 +241,7 @@ class AdminUtilityCreateView(APIView):
                 {"detail": "Label is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        try:
-            key = _utility_key(label)
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        key = _utility_key(label)
         last = UtilityOption.objects.order_by("-sort_order").first()
         option = UtilityOption.objects.create(
             key=key,

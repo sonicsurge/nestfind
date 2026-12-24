@@ -1,4 +1,3 @@
-from django.core.exceptions import ValidationError
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -28,13 +27,6 @@ from apps.scouts.chat_services import (
 from apps.scouts.models import ChatMessage, ChatMessageKind
 
 
-def _bounded_validation_response(exc: ValidationError) -> Response:
-    """Return a fixed-shape 400; do not echo cursor material or stack detail."""
-    messages = getattr(exc, "messages", None)
-    detail = messages[0] if messages else "Invalid chat request."
-    return Response({"detail": str(detail)}, status=status.HTTP_400_BAD_REQUEST)
-
-
 class BriefChatView(APIView):
     """GET poll / POST message for a scout-brief thread (ADR-009)."""
 
@@ -49,24 +41,15 @@ class BriefChatView(APIView):
                 {"detail": "Brief not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        try:
-            thread = get_or_create_thread(brief)
-        except ValidationError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        try:
-            limit = clamp_poll_limit(request.query_params.get("limit"))
-            messages = list_messages(
-                thread,
-                brief=brief,
-                caller=request.user,
-                after_id=request.query_params.get("after"),
-                limit=limit,
-            )
-        except ValidationError as exc:
-            return _bounded_validation_response(exc)
+        thread = get_or_create_thread(brief)
+        limit = clamp_poll_limit(request.query_params.get("limit"))
+        messages = list_messages(
+            thread,
+            brief=brief,
+            caller=request.user,
+            after_id=request.query_params.get("after"),
+            limit=limit,
+        )
         return Response(ChatMessageSerializer(messages, many=True).data)
 
     def post(self, request, brief_id):
@@ -76,34 +59,22 @@ class BriefChatView(APIView):
                 {"detail": "Brief not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        try:
-            thread = get_or_create_thread(brief)
-        except ValidationError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        thread = get_or_create_thread(brief)
 
         if request.content_type and "multipart" in request.content_type:
             ensure_disk_headroom()
             serializer = ChatAttachmentCreateSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             data = serializer.validated_data
-            try:
-                message = post_attachment_message(
-                    thread=thread,
-                    sender=request.user,
-                    upload=data["file"],
-                    kind=data["kind"],
-                    body=data.get("body") or "",
-                    quote_source_type=data.get("quote_source_type") or "",
-                    quote_source_id=data.get("quote_source_id"),
-                )
-            except ValidationError as exc:
-                return Response(
-                    {"detail": str(exc)},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            message = post_attachment_message(
+                thread=thread,
+                sender=request.user,
+                upload=data["file"],
+                kind=data["kind"],
+                body=data.get("body") or "",
+                quote_source_type=data.get("quote_source_type") or "",
+                quote_source_id=data.get("quote_source_id"),
+            )
             return Response(
                 ChatMessageSerializer(message).data,
                 status=status.HTTP_201_CREATED,
@@ -113,29 +84,23 @@ class BriefChatView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         kind = data.get("kind") or ChatMessageKind.TEXT
-        try:
-            if kind == ChatMessageKind.LOCATION:
-                message = post_location_message(
-                    thread=thread,
-                    sender=request.user,
-                    lat=data.get("lat"),
-                    lng=data.get("lng"),
-                    label=data.get("location_label") or data.get("body") or "",
-                    quote_source_type=data.get("quote_source_type") or "",
-                    quote_source_id=data.get("quote_source_id"),
-                )
-            else:
-                message = post_text_message(
-                    thread=thread,
-                    sender=request.user,
-                    body=data.get("body") or "",
-                    quote_source_type=data.get("quote_source_type") or "",
-                    quote_source_id=data.get("quote_source_id"),
-                )
-        except ValidationError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
+        if kind == ChatMessageKind.LOCATION:
+            message = post_location_message(
+                thread=thread,
+                sender=request.user,
+                lat=data.get("lat"),
+                lng=data.get("lng"),
+                label=data.get("location_label") or data.get("body") or "",
+                quote_source_type=data.get("quote_source_type") or "",
+                quote_source_id=data.get("quote_source_id"),
+            )
+        else:
+            message = post_text_message(
+                thread=thread,
+                sender=request.user,
+                body=data.get("body") or "",
+                quote_source_type=data.get("quote_source_type") or "",
+                quote_source_id=data.get("quote_source_id"),
             )
         return Response(
             ChatMessageSerializer(message).data,

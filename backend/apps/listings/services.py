@@ -13,7 +13,7 @@ from django.utils.dateparse import parse_datetime
 
 from apps.accounts.models import Role, User
 from apps.content.models import UtilityOption
-from apps.core.media import MediaValidationError
+from apps.core.errors import RuleError
 from apps.core.reservations import ensure_listing_quota
 from apps.listings.models import (
     PUBLIC_PROPERTY_TYPE_STATUSES,
@@ -63,14 +63,16 @@ def assert_student_eligibility_for_publication(listing: Listing) -> None:
     if listing_needs_student_eligibility(listing) and not listing_has_student_eligibility(
         listing
     ):
-        raise ValueError(
+        raise RuleError(
             "Student visibility requires a Student Verified poster or an active "
             "admin eligibility mark with a reason of at least 10 characters."
         )
 
 
-class ModerationHeldError(ValueError):
+class ModerationHeldError(RuleError):
     """Raised when a poster path tries to republish a moderation-held listing."""
+
+    status_code = 409
 
 
 MODERATION_HOLD_MESSAGE = "This listing is under moderation review."
@@ -123,7 +125,7 @@ def assert_listing_publication_allowed(listing: Listing) -> None:
     """Shared trust gate for approve, restore, and report restore."""
     poster = getattr(listing, "poster", None)
     if poster is None or not getattr(poster, "is_verified_poster", False):
-        raise ValueError(
+        raise RuleError(
             "Current poster verification is required for publication."
         )
     assert_student_eligibility_for_publication(listing)
@@ -329,10 +331,7 @@ def publish_listing_media(listing: Listing) -> None:
             payloads.append((photo, data))
             additional += len(data)
         if additional:
-            try:
-                ensure_listing_quota(poster, additional)
-            except MediaValidationError as exc:
-                raise ValueError(str(exc)) from exc
+            ensure_listing_quota(poster, additional)
         written: list[str] = []
         try:
             for photo, data in payloads:
@@ -375,23 +374,23 @@ def cancel_listing_edit(listing: Listing) -> Listing:
             .get(pk=listing.pk)
         )
         if listing.status != ListingStatus.DRAFT:
-            raise ValueError("Only draft listings can cancel an edit.")
+            raise RuleError("Only draft listings can cancel an edit.")
         if listing.moderation_hold_at is not None:
             raise ModerationHeldError(MODERATION_HOLD_MESSAGE)
         snapshot = listing.edit_snapshot
         if not snapshot or not isinstance(snapshot, dict):
-            raise ValueError("This listing has no cancelable edit session.")
+            raise RuleError("This listing has no cancelable edit session.")
         from_status = snapshot.get("from_status")
         if from_status not in (ListingStatus.PUBLISHED, ListingStatus.ARCHIVED):
-            raise ValueError("Invalid edit snapshot.")
+            raise RuleError("Invalid edit snapshot.")
         fields = snapshot.get("fields") or {}
         property_type_id = fields.get("property_type_id")
         if not property_type_id:
-            raise ValueError("Invalid edit snapshot.")
+            raise RuleError("Invalid edit snapshot.")
         try:
             property_type = PropertyType.objects.get(pk=property_type_id)
         except PropertyType.DoesNotExist as exc:
-            raise ValueError("Property type from snapshot no longer exists.") from exc
+            raise RuleError("Property type from snapshot no longer exists.") from exc
 
         university = None
         university_id = fields.get("university_id")
@@ -399,9 +398,9 @@ def cancel_listing_edit(listing: Listing) -> Listing:
             try:
                 university = University.objects.get(pk=university_id)
             except University.DoesNotExist as exc:
-                raise ValueError("University from snapshot no longer exists.") from exc
+                raise RuleError("University from snapshot no longer exists.") from exc
         if from_status == ListingStatus.PUBLISHED and not listing.poster.is_verified_poster:
-            raise ValueError("Current poster verification is required to restore publication.")
+            raise RuleError("Current poster verification is required to restore publication.")
         if from_status == ListingStatus.PUBLISHED:
             # Evaluate restored visibility against current poster + mark state.
             pending_visibility = fields.get("visibility") or listing.visibility
@@ -445,9 +444,9 @@ def submit_listing(listing: Listing) -> Listing:
             pk=listing.pk
         )
         if listing.status not in (ListingStatus.DRAFT, ListingStatus.REJECTED):
-            raise ValueError("Only draft or rejected listings can be submitted.")
+            raise RuleError("Only draft or rejected listings can be submitted.")
         if not listing.poster.is_verified_poster:
-            raise ValueError("Current poster verification is required to submit a listing.")
+            raise RuleError("Current poster verification is required to submit a listing.")
         # Student eligibility is decided at moderation (Student Verified or admin mark).
         # Submit only requires verified poster + university for student/both (serializer).
         listing.status = ListingStatus.PENDING_REVIEW
@@ -528,7 +527,7 @@ def _validated_checklist(checklist: dict | None) -> dict:
     checklist = checklist or {}
     missing = [key for key in _MODERATION_CHECKLIST_KEYS if checklist.get(key) is not True]
     if missing:
-        raise ValueError("Complete the listing moderation checklist before approval.")
+        raise RuleError("Complete the listing moderation checklist before approval.")
     return {key: True for key in _MODERATION_CHECKLIST_KEYS}
 
 
@@ -545,27 +544,27 @@ def approve_listing(
         User.objects.select_for_update().get(pk=listing.poster_id)
         listing = Listing.objects.select_for_update().select_related("poster").get(pk=listing.pk)
         if listing.status != ListingStatus.PENDING_REVIEW:
-            raise ValueError("Only pending listings can be approved.")
+            raise RuleError("Only pending listings can be approved.")
         if not listing.poster.is_verified_poster:
-            raise ValueError("Current poster verification is required for publication.")
+            raise RuleError("Current poster verification is required for publication.")
         if (
             listing.property_type_id
             and listing.property_type.status not in PUBLIC_PROPERTY_TYPE_STATUSES
         ):
-            raise ValueError(
+            raise RuleError(
                 "Approve the custom property type before approving the listing."
             )
         checked = _validated_checklist(checklist)
         findings = public_text_disclosure_findings(listing)
         override_reason = (override_reason or "").strip()
         if findings and len(override_reason) < 10:
-            raise ValueError(
+            raise RuleError(
                 "Flagged public text requires a moderator override reason of at least 10 characters."
             )
         eligibility_reason = (student_eligibility_reason or "").strip()
         if student_eligible_override is True:
             if len(eligibility_reason) < 10:
-                raise ValueError(
+                raise RuleError(
                     "student_eligibility_reason must be at least 10 characters when "
                     "student_eligible_override is set."
                 )
@@ -622,7 +621,7 @@ def reject_listing(listing: Listing, *, reviewer, reason: str) -> Listing:
     with transaction.atomic():
         listing = Listing.objects.select_for_update().get(pk=listing.pk)
         if listing.status != ListingStatus.PENDING_REVIEW:
-            raise ValueError("Only pending listings can be rejected.")
+            raise RuleError("Only pending listings can be rejected.")
         revoke_listing_media(listing)
         listing.status = ListingStatus.REJECTED
         listing.rejection_reason = reason.strip()
@@ -661,7 +660,7 @@ def restore_listing_publication(
         )
         User.objects.select_for_update().get(pk=listing.poster_id)
         if listing.status != ListingStatus.ARCHIVED:
-            raise ValueError("Only archived listings can be restored.")
+            raise RuleError("Only archived listings can be restored.")
         if listing.moderation_hold_at is not None and clear_hold_by is None:
             raise ModerationHeldError(MODERATION_HOLD_MESSAGE)
         assert_listing_publication_allowed(listing)
@@ -679,7 +678,7 @@ def restore_listing_publication(
 OPEN_REPORTS_PER_USER = 10
 
 
-class ReportQuotaError(ValueError):
+class ReportQuotaError(RuleError):
     pass
 
 
@@ -714,10 +713,10 @@ def submit_listing_report(*, listing, reporter, reason: str, details: str) -> Re
 
 def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Report:
     if status not in (ReportStatus.WARNED, ReportStatus.TAKEN_DOWN, ReportStatus.DISMISSED, ReportStatus.RESTORED):
-        raise ValueError("Unsupported enforcement action.")
+        raise RuleError("Unsupported enforcement action.")
     reason = (reason or "").strip()
     if len(reason) < 10:
-        raise ValueError("An enforcement reason of at least 10 characters is required.")
+        raise RuleError("An enforcement reason of at least 10 characters is required.")
     with transaction.atomic():
         # Lock order (ADR-012): Listing first, then Report, matching
         # restore_listing_publication (Listing, poster User). Reports against the
@@ -727,13 +726,13 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
         listing = Listing.objects.select_for_update().get(pk=listing_id)
         report = Report.objects.select_for_update().get(pk=report.pk)
         if report.status != ReportStatus.OPEN and status != ReportStatus.RESTORED:
-            raise ValueError("This report has already been resolved.")
+            raise RuleError("This report has already been resolved.")
         if listing.poster_tombstone_digest and status in (
             ReportStatus.TAKEN_DOWN,
             ReportStatus.RESTORED,
         ):
             # ADR-017: an erased poster's shell is never public again.
-            raise ValueError("The listing subject has erased their account.")
+            raise RuleError("The listing subject has erased their account.")
         if status == ReportStatus.TAKEN_DOWN:
             # ADR-012: take-down accepts every non-archived
             # state so a reported poster cannot evade enforcement by withdrawing
@@ -748,7 +747,7 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
                 ListingStatus.PENDING_REVIEW,
             })
             if listing.status not in _TAKEDOWN_ALLOWED:
-                raise ValueError("Only a non-archived listing can be taken down.")
+                raise RuleError("Only a non-archived listing can be taken down.")
             revoke_listing_media(listing)
             if listing.status == ListingStatus.PUBLISHED:
                 listing.status = ListingStatus.ARCHIVED
@@ -768,19 +767,17 @@ def resolve_report(report: Report, *, reviewer, status: str, reason: str) -> Rep
             )
         if status == ReportStatus.RESTORED:
             if report.status != ReportStatus.TAKEN_DOWN:
-                raise ValueError("Only a taken-down report can be restored.")
+                raise RuleError("Only a taken-down report can be restored.")
             # Shared publication primitive re-locks the listing and rechecks trust.
             if listing.status == ListingStatus.DRAFT and listing.moderation_hold_at:
                 # Withdrawn draft: lifting the hold lets the poster cancel-edit.
                 clear_moderation_hold(listing, reviewer=reviewer, reason=reason)
             else:
-                try:
-                    listing = restore_listing_publication(
-                        listing, clear_hold_by=reviewer, clear_hold_reason=reason
-                    )
-                except ValueError as exc:
-                    # Keep the listing archived when verification/eligibility fails.
-                    raise ValueError(str(exc)) from exc
+                # Refuses, and leaves the listing archived, when verification or
+                # eligibility fails.
+                listing = restore_listing_publication(
+                    listing, clear_hold_by=reviewer, clear_hold_reason=reason
+                )
         report.status = status
         report.resolved_by = reviewer
         report.save(update_fields=["status", "resolved_by"])
@@ -857,36 +854,36 @@ _PUBLIC_LISTING_FILTERS = {
 def validate_public_listing_filters(params) -> None:
     unknown = set(params.keys()) - _PUBLIC_LISTING_FILTERS
     if unknown:
-        raise ValueError("Unsupported listing filter.")
+        raise RuleError("Unsupported listing filter.")
     for key in ("location", "property_type", "verification_badge"):
         if len((params.get(key) or "").strip()) > 120:
-            raise ValueError("Listing filter is too long.")
+            raise RuleError("Listing filter is too long.")
     university_id = params.get("university_id")
     if university_id:
         try:
             uuid.UUID(str(university_id))
         except (TypeError, ValueError) as exc:
-            raise ValueError("university_id must be a UUID.") from exc
+            raise RuleError("university_id must be a UUID.") from exc
     utilities = params.getlist("utilities") if hasattr(params, "getlist") else []
     if len(utilities) > 20 or any(
         not re.fullmatch(r"[a-z_]{1,40}", value or "") for value in utilities
     ):
-        raise ValueError("Invalid utilities filter.")
+        raise RuleError("Invalid utilities filter.")
     if utilities:
         # Allowlist: only keys in the admin-managed utility catalogue (NF-SEC-069).
         known = set(UtilityOption.objects.filter(key__in=utilities).values_list("key", flat=True))
         if not set(utilities) <= known:
-            raise ValueError("Invalid utilities filter.")
+            raise RuleError("Invalid utilities filter.")
     for key in ("budget_min", "budget_max", "bedrooms", "page", "page_size"):
         raw = params.get(key)
         if raw not in (None, "") and _parse_int(raw) is None:
-            raise ValueError(f"{key} must be an integer.")
+            raise RuleError(f"{key} must be an integer.")
     distance = params.get("max_distance_km")
     parsed_distance = _parse_decimal(distance)
     if distance not in (None, "") and (
         parsed_distance is None or parsed_distance < 0 or parsed_distance > 100
     ):
-        raise ValueError("max_distance_km must be between 0 and 100.")
+        raise RuleError("max_distance_km must be between 0 and 100.")
 def filter_public_listings(qs: QuerySet[Listing], params) -> QuerySet[Listing]:
     """Apply public browse filters from query params onto a published listings QS."""
     mode = (params.get("mode") or "").strip().lower()
@@ -1068,11 +1065,11 @@ def create_disclosure_grant(
 ) -> list[ListingDisclosureGrant]:
     """Issue one seeker row and one scout row sharing ``pair_id`` (seeker first)."""
     if listing.status != ListingStatus.PUBLISHED:
-        raise ValueError("Disclosure grants can only be issued for published listings.")
+        raise RuleError("Disclosure grants can only be issued for published listings.")
     if seeker.role not in (Role.SEEKER, Role.STUDENT) or not seeker.is_active:
-        raise ValueError("Disclosure recipient must be an active Seeker or Student account.")
+        raise RuleError("Disclosure recipient must be an active Seeker or Student account.")
     if assigned_scout.role != Role.SCOUT or not assigned_scout.is_active:
-        raise ValueError("Assigned viewing contact must be an active Scout account.")
+        raise RuleError("Assigned viewing contact must be an active Scout account.")
     pair_id = uuid.uuid4()
     expires_at = timezone.now() + timedelta(days=7)
     with transaction.atomic():
@@ -1093,7 +1090,7 @@ def create_disclosure_grant(
 
 def revoke_disclosure_grant(grant: ListingDisclosureGrant, *, reviewer, reason: str):
     if grant.revoked_at is not None:
-        raise ValueError("Disclosure grant has already been revoked.")
+        raise RuleError("Disclosure grant has already been revoked.")
     grant.revoked_at = timezone.now()
     grant.revoked_by = reviewer
     grant.revocation_reason = reason.strip()
@@ -1164,7 +1161,7 @@ def public_pin_payload(listing: Listing, viewer) -> dict:
     }
 
 
-class PropertyTypeNameError(ValueError):
+class PropertyTypeNameError(RuleError):
     """A custom property type name cannot be accepted (shown to the poster)."""
 
 
@@ -1237,7 +1234,7 @@ def moderate_property_type(property_type: PropertyType, *, approve: bool) -> Pro
     with transaction.atomic():
         locked = PropertyType.objects.select_for_update().get(pk=property_type.pk)
         if locked.status != PropertyTypeStatus.PENDING:
-            raise ValueError("Only pending property types can be moderated.")
+            raise RuleError("Only pending property types can be moderated.")
         locked.status = (
             PropertyTypeStatus.APPROVED if approve else PropertyTypeStatus.REJECTED
         )

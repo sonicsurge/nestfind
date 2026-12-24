@@ -241,7 +241,7 @@ class TestBriefChat:
             format="json",
         )
         assert cross_thread.status_code == status.HTTP_400_BAD_REQUEST
-        assert cross_thread.data["detail"] == "['quote source is not accessible in this brief.']"
+        assert cross_thread.data["detail"] == "quote source is not accessible in this brief."
 
     def test_deleted_quote_source_renders_unavailable_without_snapshot(
         self, api_client, seeker, assigned_brief

@@ -42,8 +42,6 @@ from apps.listings.serializers import (
     ReportSerializer,
 )
 from apps.listings.services import (
-    MODERATION_HOLD_MESSAGE,
-    ModerationHeldError,
     active_disclosure_grant,
     approve_listing,
     cancel_listing_edit,
@@ -134,12 +132,9 @@ class _AdminPropertyTypeModerateView(APIView):
                 {"detail": "Property type not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        try:
-            property_type = moderate_property_type(
-                property_type, approve=self.approve
-            )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        property_type = moderate_property_type(
+            property_type, approve=self.approve
+        )
         return Response(PropertyTypeSerializer(property_type).data)
 
 
@@ -190,10 +185,7 @@ class PublicListingListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        try:
-            validate_public_listing_filters(request.query_params)
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        validate_public_listing_filters(request.query_params)
         qs = (
             Listing.objects.filter(
                 status=ListingStatus.PUBLISHED, poster__is_verified_poster=True
@@ -477,13 +469,7 @@ class PosterListingSubmitView(APIView):
                 {"detail": "Listing not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        try:
-            listing = submit_listing(listing)
-        except ValueError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        listing = submit_listing(listing)
         listing = (
             Listing.objects.select_related("property_type", "university")
             .prefetch_related("photos")
@@ -507,18 +493,7 @@ class PosterListingCancelEditView(APIView):
                 {"detail": "Listing not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        try:
-            listing = cancel_listing_edit(listing)
-        except ModerationHeldError:
-            return Response(
-                {"detail": MODERATION_HOLD_MESSAGE},
-                status=status.HTTP_409_CONFLICT,
-            )
-        except ValueError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        listing = cancel_listing_edit(listing)
         listing = (
             Listing.objects.select_related("property_type", "university")
             .prefetch_related("photos")
@@ -607,14 +582,11 @@ class AdminListingDisclosureGrantView(APIView):
             return Response({"detail": "Listing not found."}, status=status.HTTP_404_NOT_FOUND)
         serializer = DisclosureGrantCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            grants = create_disclosure_grant(
-                listing=listing,
-                issuer=request.user,
-                **serializer.validated_data,
-            )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        grants = create_disclosure_grant(
+            listing=listing,
+            issuer=request.user,
+            **serializer.validated_data,
+        )
         # ADR-004: one seeker row and one scout row, seeker first.
         return Response(
             DisclosureGrantSerializer(grants, many=True).data,
@@ -632,14 +604,11 @@ class AdminDisclosureGrantRevokeView(APIView):
             return Response({"detail": "Disclosure grant not found."}, status=status.HTTP_404_NOT_FOUND)
         serializer = DisclosureGrantRevokeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            grant = revoke_disclosure_grant(
-                grant,
-                reviewer=request.user,
-                reason=serializer.validated_data["reason"],
-            )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        grant = revoke_disclosure_grant(
+            grant,
+            reviewer=request.user,
+            reason=serializer.validated_data["reason"],
+        )
         return Response(DisclosureGrantSerializer(grant).data)
 
 
@@ -676,24 +645,18 @@ class AdminListingApproveView(APIView):
             )
         serializer = ListingApproveSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            listing = approve_listing(
-                listing,
-                reviewer=request.user,
-                checklist=serializer.validated_data["checklist"],
-                override_reason=serializer.validated_data.get("override_reason", ""),
-                student_eligible_override=serializer.validated_data.get(
-                    "student_eligible_override"
-                ),
-                student_eligibility_reason=serializer.validated_data.get(
-                    "student_eligibility_reason", ""
-                ),
-            )
-        except ValueError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        listing = approve_listing(
+            listing,
+            reviewer=request.user,
+            checklist=serializer.validated_data["checklist"],
+            override_reason=serializer.validated_data.get("override_reason", ""),
+            student_eligible_override=serializer.validated_data.get(
+                "student_eligible_override"
+            ),
+            student_eligibility_reason=serializer.validated_data.get(
+                "student_eligibility_reason", ""
+            ),
+        )
         listing = (
             Listing.objects.select_related("property_type", "university", "poster")
             .prefetch_related("photos")
@@ -715,17 +678,11 @@ class AdminListingRejectView(APIView):
             )
         serializer = ListingRejectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            listing = reject_listing(
-                listing,
-                reviewer=request.user,
-                reason=serializer.validated_data["reason"],
-            )
-        except ValueError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        listing = reject_listing(
+            listing,
+            reviewer=request.user,
+            reason=serializer.validated_data["reason"],
+        )
         listing = (
             Listing.objects.select_related("property_type", "university", "poster")
             .prefetch_related("photos")
@@ -815,18 +772,12 @@ class AdminReportResolveView(APIView):
             )
         serializer = ReportResolveSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            report = resolve_report(
-                report,
-                reviewer=request.user,
-                status=serializer.validated_data["status"],
-                reason=serializer.validated_data["reason"],
-            )
-        except ValueError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        report = resolve_report(
+            report,
+            reviewer=request.user,
+            status=serializer.validated_data["status"],
+            reason=serializer.validated_data["reason"],
+        )
         report = Report.objects.select_related(
             "listing", "reporter", "resolved_by"
         ).get(pk=report.pk)
