@@ -92,8 +92,12 @@ def test_ci_runs_full_and_runtime_npm_audit():
     assert "pip-audit -r requirements.lock" in workflow
 
 
-def test_compose_binds_postgres_to_loopback():
-    """NF-SEC-017 local half: Postgres must not bind all interfaces."""
-    root = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "127.0.0.1:5432:5432" in root
-    assert re.search(r'(?m)^\s*-\s*"5432:5432"\s*$', root) is None
+def test_compose_keeps_postgres_off_other_interfaces():
+    """NF-SEC-017 local half: development binds loopback, the demo publishes nothing."""
+    dev = (REPO_ROOT / "docker-compose.dev.yml").read_text(encoding="utf-8")
+    assert "127.0.0.1:5432:5432" in dev
+    assert re.search(r'(?m)^\s*-\s*"5432:5432"\s*$', dev) is None
+    demo = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert re.findall(r"(?m)^\s*-\s*\"(.+:\d+)\"\s*$", demo) == [
+        "127.0.0.1:${NESTFIND_PORT:-3000}:3000"
+    ]

@@ -15,6 +15,11 @@ readonly credentials_file="${XDG_CONFIG_HOME:-$HOME/.config}/nestfind/local-demo
 readonly backend_log="${runtime_dir}/backend.log"
 readonly frontend_log="${runtime_dir}/frontend.log"
 
+# Only the database and Redis run in Docker here; docker-compose.yml is the full demo.
+compose() {
+  docker compose -f "$repo_root/docker-compose.dev.yml" "$@"
+}
+
 usage() {
   cat <<'EOF'
 Usage: scripts/local.sh start|stop|status
@@ -106,32 +111,6 @@ ensure_local_prerequisites() {
   fi
 }
 
-# seed_demo refuses a database that already holds demo accounts, so seed only a
-# fresh one. Exit code 3 means "no demo accounts"; anything else is an error.
-seed_once() {
-  local seeded=0
-  "$repo_root/backend/.venv/bin/python" backend/manage.py shell -c '
-import sys
-from django.contrib.auth import get_user_model
-from apps.listings.management.commands.seed_demo import RESERVED_DEMO_EMAILS
-found = get_user_model().objects.filter(email__in=RESERVED_DEMO_EMAILS).exists()
-sys.exit(0 if found else 3)
-' || seeded=$?
-
-  case "$seeded" in
-    0) echo "Demo data is already loaded; keeping it." ;;
-    3)
-      mkdir -p -m 700 "$(dirname "$credentials_file")"
-      "$repo_root/backend/.venv/bin/python" backend/manage.py seed_demo \
-        --credentials-out "$credentials_file"
-      ;;
-    *)
-      echo "Could not check for existing demo data." >&2
-      return 1
-      ;;
-  esac
-}
-
 start_backend() {
   if tracked_pid "$backend_pid_file" "manage.py runserver"; then
     echo "Django is already running."
@@ -171,14 +150,16 @@ start_local() {
 
   (
     cd "$repo_root"
-    docker compose up -d
+    compose up -d
     for _ in $(seq 1 30); do
-      docker compose exec -T db pg_isready -U nestfind -d nestfind >/dev/null 2>&1 && break
+      compose exec -T db pg_isready -U nestfind -d nestfind >/dev/null 2>&1 && break
       sleep 1
     done
-    docker compose exec -T db pg_isready -U nestfind -d nestfind >/dev/null
+    compose exec -T db pg_isready -U nestfind -d nestfind >/dev/null
     "$repo_root/backend/.venv/bin/python" backend/manage.py migrate --noinput
-    seed_once
+    mkdir -p "$(dirname "$credentials_file")"
+    "$repo_root/backend/.venv/bin/python" backend/manage.py seed_demo --if-needed \
+      --credentials-out "$credentials_file"
   )
 
   start_backend
@@ -198,7 +179,7 @@ start_local() {
     echo "Demo logins: ${credentials_file}"
   else
     echo "No saved demo logins found for this database. To generate new ones,"
-    echo "erase the local database with 'docker compose down -v', then start again."
+    echo "erase the local database with 'docker compose -f docker-compose.dev.yml down -v', then start again."
   fi
   echo "Logs: ${runtime_dir}"
 }
@@ -209,7 +190,7 @@ stop_local() {
   stop_tracked_process "$backend_pid_file" "manage.py runserver" "Django"
   (
     cd "$repo_root"
-    docker compose stop
+    compose stop
   )
   echo "Nestfind local development services stopped; the Docker database volume was kept."
 }
@@ -228,7 +209,7 @@ status_local() {
   fi
   (
     cd "$repo_root"
-    docker compose ps
+    compose ps
   )
   echo "Logs: ${runtime_dir}"
 }

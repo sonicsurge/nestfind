@@ -2,13 +2,34 @@
 
 Student housing near Kenyan universities. Monorepo: Django REST API + Next.js + PostgreSQL.
 
-## Prerequisites
+## Run it with Docker
 
-- Python 3.12+ (3.14 works locally)
-- Node.js 20+
-- Docker + Docker Compose
+The only requirement is Docker with Compose.
 
-## Run locally
+```bash
+docker compose up --build
+```
+
+The first build takes a few minutes. When the log shows `Ready`, open
+[http://localhost:3000](http://localhost:3000). To see the demo logins, which are
+generated on your computer, run this in a second terminal:
+
+```bash
+docker compose exec backend cat /var/lib/nestfind/demo-credentials
+```
+
+- Sign in with Chrome, Edge, or Firefox. Session cookies are marked `Secure`, and
+  some browsers, such as Safari, reject those on plain `http://localhost`.
+- Port 3000 in use? Run `NESTFIND_PORT=3100 docker compose up --build` instead.
+- Emails, such as password reset links, appear in `docker compose logs backend`.
+- `docker compose down -v` stops everything and erases the demo data.
+
+As in production, only the web app is reachable from outside. Django, PostgreSQL,
+and Redis stay on a private network.
+
+## Run it for development
+
+You need Python 3.14, Node.js 20 or newer, and Docker with Compose.
 
 Start the complete local development stack from the repository root:
 
@@ -182,7 +203,8 @@ If you already ran PR-00 migrations against an empty custom-user DB, a normal `m
 | `frontend/` | Next.js App Router (TypeScript + Tailwind) |
 | `deploy/` | Nginx, systemd, backup, and QEMU rehearsal scripts, plus their runbooks |
 | `scripts/local.sh` | Host start, stop, and status |
-| `docker-compose.yml` | PostgreSQL 16 |
+| `docker-compose.yml` | The whole app with demo data, in Docker |
+| `docker-compose.dev.yml` | PostgreSQL 16 and Redis for `scripts/local.sh` |
 | `docs/sdlc/DECISIONS.md` | Architecture decision records |
 | `docs/security/` | Data-flow inventory, finding map, and rehearsal evidence |
 
