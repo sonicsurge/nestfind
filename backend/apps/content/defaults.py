@@ -246,8 +246,9 @@ COPY_BLOCKS = [
         "key": "privacy.retention_body",
         "text": (
             "Verification media is retained for 90 days after a final decision. "
-            "Chat and listing media are removed 30 days after deletion. Audit "
-            "events are retained for two years; backups expire within 30 days."
+            "Files of removed chat messages and listing photos are deleted right "
+            "away. Audit events are retained for two years. Backups may still hold "
+            "copies until they expire, within 30 days."
         ),
         "locked": True,
         "max_length": 4000,

@@ -283,9 +283,10 @@ export function PrivacyDocument({ email }: { email: string }) {
         </h2>
         <p className="mt-3">
           Verification media is retained for 90 days after a final decision.
-          Chat and listing media are removed 30 days after deletion. Audit
-          events are retained for two years; backups expire within 30 days. You
-          can request authenticated account erasure from
+          Files of removed chat messages and listing photos are deleted right
+          away. Audit events are retained for two years. Backups may still hold
+          copies until they expire, within 30 days. You can request
+          authenticated account erasure from
           <code className="mx-1">POST /api/v1/auth/erasure/</code> with your
           password. Erasure anonymises account data and retains only an
           expiry-dated legal hold or a minimal tombstone where required.
