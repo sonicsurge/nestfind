@@ -117,6 +117,8 @@ DATABASES = {
     "default": dj_database_url.parse(  # noqa: F405 - imported from base settings
         DATABASE_URL,
         conn_max_age=600,
+        # A database restart ends kept connections. Test one before using it again.
+        conn_health_checks=True,
         engine="django.db.backends.postgresql",
     )
 }

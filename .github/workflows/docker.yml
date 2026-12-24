@@ -46,6 +46,9 @@ jobs:
       - name: Only the web app is published
         run: test "$(docker compose ps --format json | jq --raw-output '.Publishers[]? | select(.PublishedPort > 0) | .PublishedPort' | sort --unique)" = 3000
 
+      - name: Visitors see no error after a database restart
+        run: .github/scripts/check_database_restart.sh
+
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
