@@ -60,17 +60,21 @@ a private file. They stay valid until the local database is erased. To read them
 cat "${XDG_CONFIG_HOME:-$HOME/.config}/nestfind/local-demo-credentials"
 ```
 
-Demo accounts from seed:
-- Poster: `demo.poster@nestfind.local` (verified)
-- Poster (pending ID): `demo.poster.pending@nestfind.local`
-- Poster (pending + letter): `demo.poster.letter@nestfind.local`
-- Scout: `demo.scout@nestfind.local`
-- Seeker: `demo.seeker@nestfind.local` (sample brief in scouting)
-- Student: `demo.student@nestfind.local` (unassigned brief)
-- Admin: `demo.admin@nestfind.local` (Django superuser / staff; Next.js `/dashboard/admin` incl. **Poster verification**, Django Admin at `/admin/` as backup; ~30 pending listings)
+The demo has these accounts:
 
-The public seed includes **[Seed] Six-photo 2BR house in Kilimani**, a synthetic
-six-image gallery fixture for testing listing-detail image layouts.
+| Account | What you will see |
+|---|---|
+| `demo.seeker@nestfind.local` | A search in progress: viewings, scout notes and a chat |
+| `demo.student@nestfind.local` | A new housing brief, waiting for a scout |
+| `demo.poster@nestfind.local` | A verified landlord with 34 homes, from draft to published |
+| `demo.scout@nestfind.local` | Five assigned searches, one at each stage |
+| `demo.admin@nestfind.local` | Listings and ID documents to review, a report, and fees |
+| `demo.poster.pending@nestfind.local` | A landlord whose ID check is still waiting |
+| `demo.poster.letter@nestfind.local` | The same, with a university letter |
+
+The same file holds a guardian link, which opens without an account. All homes and
+people are invented. The photos are public domain, and
+[each one is credited](backend/apps/listings/demo/photos/CREDITS.md).
 
 - API health: [http://127.0.0.1:8000/api/v1/health/](http://127.0.0.1:8000/api/v1/health/) → `{"status":"ok"}`
 - App: [http://localhost:3000](http://localhost:3000)

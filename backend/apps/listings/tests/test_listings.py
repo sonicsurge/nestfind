@@ -793,7 +793,7 @@ class TestSeedDemo:
             row["status"] == ListingStatus.PUBLISHED for row in response.data["results"]
         )
 
-        house = Listing.objects.get(title="[Seed] Six-photo 2BR house in Kilimani")
+        house = Listing.objects.get(title="Furnished one-bedroom with a garden balcony")
         assert house.status == ListingStatus.PUBLISHED
         assert list(house.photos.values_list("sort_order", flat=True)) == list(range(6))
 
