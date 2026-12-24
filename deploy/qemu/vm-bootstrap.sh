@@ -12,8 +12,9 @@ set -euo pipefail
 command -v curl >/dev/null || { echo "curl is required." >&2; exit 1; }
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends \
+# A guest that has just started may still hold the package lists for its own check.
+apt-get update || { sleep 45; apt-get update; }
+apt-get install -y -o DPkg::Lock::Timeout=180 --no-install-recommends \
   age ca-certificates curl gnupg nginx postgresql redis-server rclone \
   python3 python3-venv python3-dev build-essential libpq-dev
 
@@ -73,6 +74,8 @@ redis_conf=/etc/redis/redis.conf
 sed -ri 's/^bind .*/bind 127.0.0.1 ::1/' "$redis_conf"
 sed -ri 's/^protected-mode .*/protected-mode yes/' "$redis_conf"
 
+install -D -m 0644 "$repo_root/deploy/nginx/security-headers.conf.template" \
+  /etc/nginx/snippets/nestfind-security-headers.conf
 install -m 0644 "$repo_root/deploy/qemu/nginx/nestfind-quick-tunnel.conf.template" \
   /etc/nginx/sites-available/nestfind-quick-tunnel.conf
 ln -sfn /etc/nginx/sites-available/nestfind-quick-tunnel.conf /etc/nginx/sites-enabled/nestfind-quick-tunnel.conf

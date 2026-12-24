@@ -8,7 +8,7 @@
  * published pictures as they are. The script reads pages and opens dialogs. It
  * submits nothing except the sign-in forms.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -49,6 +49,10 @@ if (options.vm === options.docker) {
 }
 
 const settings = path.join(homedir(), ".config/nestfind");
+if (options.vm && !existsSync(path.join(settings, "staging-url"))) {
+  console.error("The rehearsal VM is not running. Start it with: deploy/qemu/staging.sh start");
+  process.exit(2);
+}
 const BASE = options.vm
   ? readFileSync(path.join(settings, "staging-url"), "utf8").trim()
   : (process.env.NESTFIND_URL ?? "http://localhost:3000");
@@ -196,6 +200,19 @@ async function settle(page: Page) {
   await page.waitForTimeout(400);
 }
 
+/**
+ * The map on a listing page is a frame from OpenStreetMap that draws on a
+ * canvas. An empty map makes a small picture, a drawn one is far larger.
+ */
+async function waitForEmbeddedMap(page: Page) {
+  const map = page.getByTitle("Listing location map");
+  if ((await map.count()) === 0) return;
+  for (let attempt = 0; (await map.screenshot()).length < 60_000; attempt += 1) {
+    if (attempt === 25) throw new Error("the embedded map stayed empty");
+    await page.waitForTimeout(800);
+  }
+}
+
 /** Make the window tall enough for the page or its scrolling panel. */
 async function grow(page: Page, width: number, height: number, limit: number) {
   for (let round = 0; round < 3; round += 1) {
@@ -231,7 +248,8 @@ async function take(browser: Browser, state: object | undefined, who: Who, shot:
   });
   await context.addInitScript(() => localStorage.setItem("nestfind_cookie_consent", "rejected"));
   const page = await context.newPage();
-  const note = (text: string) => problems.push(`${shot.name}: ${text}`);
+  const found: string[] = [];
+  const note = (text: string) => found.push(`${shot.name}: ${text}`);
   page.on("pageerror", (error) => note(error.message.slice(0, 160)));
   page.on("response", (response) => {
     const { pathname, host } = new URL(response.url());
@@ -244,6 +262,7 @@ async function take(browser: Browser, state: object | undefined, who: Who, shot:
     else await shot.open(page);
     await settle(page);
     await grow(page, width, height, limit);
+    if (!shot.phone && !shot.window) await waitForEmbeddedMap(page);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const shown = await page.evaluate(() =>
       [document.body.innerText, ...[...document.querySelectorAll("input")].map((input) => input.value)].join(" "),
@@ -258,6 +277,16 @@ async function take(browser: Browser, state: object | undefined, who: Who, shot:
   } finally {
     await context.close();
   }
+  return found;
+}
+
+/** A guest that installs its updates restarts services, so each picture gets a second try. */
+async function takeTwice(...input: Parameters<typeof take>) {
+  const first = await take(...input);
+  if (first.length === 0) return;
+  console.log(`  ${input[3].name}: trying again (${first.join("; ")})`);
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+  problems.push(...(await take(...input)));
 }
 
 function gallery(): string {
@@ -284,7 +313,7 @@ function gallery(): string {
 }
 
 mkdirSync(OUT, { recursive: true });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 await Promise.all(
   (Object.keys(SHOTS) as Who[]).map(async (who) => {
     const wanted = SHOTS[who].shots.filter((shot) => !only || only.includes(shot.name));
@@ -296,7 +325,7 @@ await Promise.all(
       state = await context.storageState();
       await context.close();
     }
-    for (const shot of wanted) await take(browser, state, who, shot);
+    for (const shot of wanted) await takeTwice(browser, state, who, shot);
   }),
 );
 await browser.close();

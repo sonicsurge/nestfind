@@ -252,6 +252,10 @@ done
 # 1. vm-bootstrap.sh must create /etc/nestfind/rehearsal.marker.
 grep -Fq '/etc/nestfind/rehearsal.marker' deploy/qemu/vm-bootstrap.sh
 
+# Only the bootstrap may create it; the launcher checks for it before building.
+[[ "$(git grep -lF 'install -m 0444 -o root -g nestfind /dev/null /etc/nestfind/rehearsal.marker')" == "$(printf '%s\n' deploy/qemu/tests/test-qemu-safety.sh deploy/qemu/vm-bootstrap.sh)" ]]
+grep -Fq '[[ -f /etc/nestfind/rehearsal.marker ]]' deploy/qemu/guest-stage-launch.sh
+
 # 2. seed_demo.py must not contain any hardcoded fixture password literals.
 for literal in DemoAdmin123 DemoPoster123 DemoScout123 DemoSeeker123 DemoStudent123 DemoPending123 DemoLetter123; do
   if grep -Fq "$literal" backend/apps/listings/management/commands/seed_demo.py; then

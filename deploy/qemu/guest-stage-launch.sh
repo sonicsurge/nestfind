@@ -20,6 +20,13 @@ set -euo pipefail
   exit 1
 }
 
+# seed_demo needs this file. Say so now instead of after a long build.
+[[ -f /etc/nestfind/rehearsal.marker ]] || {
+  echo "This snapshot was made before demo accounts were locked to rehearsal machines." >&2
+  echo "Make a new one on the host: deploy/qemu/staging.sh baseline" >&2
+  exit 1
+}
+
 readonly release_script_dir="$(dirname "${BASH_SOURCE[0]}")"
 readonly tunnel_log="/var/nestfind/logs/cloudflared-staging.log"
 readonly tunnel_pid_file="/var/nestfind/logs/cloudflared-staging.pid"

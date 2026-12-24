@@ -7,7 +7,7 @@ set -euo pipefail
 readonly action="${1:-}"
 readonly repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly vm_name="${NESTFIND_QEMU_VM:-nestfind-pr10-rehearsal}"
-readonly snapshot_name="${NESTFIND_QEMU_SNAPSHOT:-clean-os-hardened-v2-ssh}"
+readonly snapshot_name="${NESTFIND_QEMU_SNAPSHOT:-clean-os-hardened-v3-ssh}"
 readonly host_user="$(id -un)"
 readonly host_home="$(getent passwd "$host_user" | cut -d: -f6)"
 readonly operator_file="${NESTFIND_QEMU_OPERATOR_FILE:-${host_home}/.config/nestfind/qemu-operator.env}"
@@ -19,6 +19,8 @@ archive=""
 archive_dir=""
 release_archive_hash=""
 known_hosts=""
+ssh_options=()
+ip=""
 launch_output=""
 agent_started=0
 guest_user="${NESTFIND_QEMU_GUEST_USER:-sonic}"
@@ -35,13 +37,17 @@ trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
-Usage: deploy/qemu/staging.sh start|stop|archive
+Usage: deploy/qemu/staging.sh start|stop|logs|archive|baseline
 
 start: revert the disposable VM to the selected clean snapshot, deploy the
        current safe workspace bundle, seed demo data, start a link-only
        Cloudflare Quick Tunnel, verify boundaries, and print its URL.
 stop:  gracefully stop the VM, which also revokes the temporary tunnel.
+logs:  print the latest log lines of the app, database and cache.
 archive: print the verified tracked-file release manifest without starting a VM.
+baseline: run the current vm-bootstrap.sh on a clean snapshot and save the
+       result as a new snapshot. Existing snapshots stay as they are. Needs
+       NESTFIND_QEMU_NEW_SNAPSHOT, MAILPIT_VERSION and MAILPIT_SHA256.
 
 Optional overrides: NESTFIND_QEMU_VM, NESTFIND_QEMU_SNAPSHOT,
 NESTFIND_QEMU_GUEST_USER, NESTFIND_QEMU_SSH_KEY, NESTFIND_QEMU_OPERATOR_FILE,
@@ -210,17 +216,8 @@ stop_vm() {
   exit 1
 }
 
-start_vm() {
-  local archive_hash release_id ip remote_archive remote_tools public_url tunnel_env
-  require_tunnel_mode
-  build_archive
-  archive_hash="$release_archive_hash"
-  # This is a content-addressed workspace bundle ID, not necessarily a Git
-  # commit: the launcher deliberately stages the user's current tracked edits.
-  release_id="${archive_hash:0:40}"
-
-  NESTFIND_VM_NAME="$vm_name" NESTFIND_VM_SNAPSHOT="$snapshot_name" \
-    "$repo_root/deploy/qemu/host-snapshot.sh" revert
+# Reach the running guest; sets ip and ssh_options.
+connect_guest() {
   known_hosts="$(mktemp /tmp/nestfind-qemu-known-hosts.XXXXXX)"
   ssh_options=(
     -o BatchMode=yes
@@ -232,6 +229,67 @@ start_vm() {
     -i "$ssh_key"
   )
   ip="$(wait_for_guest)"
+}
+
+boot_guest() {
+  NESTFIND_VM_NAME="$vm_name" NESTFIND_VM_SNAPSHOT="$snapshot_name" \
+    "$repo_root/deploy/qemu/host-snapshot.sh" revert
+  connect_guest
+}
+
+# The services write redacted log lines, so these are safe to read on the host.
+show_logs() {
+  [[ "$(virsh -c qemu:///system domstate "$vm_name")" == "running" ]] || {
+    echo "$vm_name is not running." >&2
+    exit 1
+  }
+  connect_guest
+  NESTFIND_QEMU_OPERATOR_FILE="$operator_file" "$askpass" "Nestfind QEMU guest sudo password:" \
+    | ssh -T "${ssh_options[@]}" "${guest_user}@${ip}" \
+      "sudo -S -p '' journalctl --no-pager --output=short-iso --lines=400 --unit=nestfind-backend --unit=nestfind-frontend --unit=postgresql* --unit=redis-server"
+}
+
+make_baseline() {
+  local new_snapshot="${NESTFIND_QEMU_NEW_SNAPSHOT:?Set a name for the new snapshot.}"
+  local mailpit_version="${MAILPIT_VERSION:?Set a pinned Mailpit release version.}"
+  local mailpit_sha256="${MAILPIT_SHA256:?Set its published SHA-256 checksum.}"
+  local remote_tree remote_archive
+  [[ "$new_snapshot" =~ ^[a-z0-9][a-z0-9-]*$ && "$mailpit_version" =~ ^[0-9.]+$ \
+    && "$mailpit_sha256" =~ ^[0-9a-f]{64}$ ]] || {
+    echo "The snapshot name, version or checksum has an unexpected form." >&2
+    exit 1
+  }
+  if virsh -c qemu:///system snapshot-info "$vm_name" "$new_snapshot" >/dev/null 2>&1; then
+    echo "Snapshot already exists: $new_snapshot" >&2
+    exit 1
+  fi
+  build_archive
+  boot_guest
+  remote_tree="/home/${guest_user}/.nestfind-baseline"
+  remote_archive="${remote_tree}.tar.gz"
+  scp "${ssh_options[@]}" "$archive" "${guest_user}@${ip}:${remote_archive}"
+  ssh "${ssh_options[@]}" "${guest_user}@${ip}" \
+    "umask 077; echo '${release_archive_hash}  ${remote_archive}' | sha256sum --check --status && rm -rf '${remote_tree}' && mkdir '${remote_tree}' && tar -xzf '${remote_archive}' -C '${remote_tree}'"
+  NESTFIND_QEMU_OPERATOR_FILE="$operator_file" "$askpass" "Nestfind QEMU guest sudo password:" \
+    | ssh -T "${ssh_options[@]}" "${guest_user}@${ip}" \
+      "sudo -S -p '' env MAILPIT_VERSION='${mailpit_version}' MAILPIT_SHA256='${mailpit_sha256}' NESTFIND_REPO_ROOT='${remote_tree}' /bin/bash '${remote_tree}/deploy/qemu/vm-bootstrap.sh'"
+  ssh "${ssh_options[@]}" "${guest_user}@${ip}" "rm -rf '${remote_tree}' '${remote_archive}'"
+  stop_vm
+  NESTFIND_VM_NAME="$vm_name" NESTFIND_VM_SNAPSHOT="$new_snapshot" \
+    "$repo_root/deploy/qemu/host-snapshot.sh" create
+  echo "New clean snapshot: $new_snapshot"
+}
+
+start_vm() {
+  local archive_hash release_id remote_archive remote_tools public_url tunnel_env
+  require_tunnel_mode
+  build_archive
+  archive_hash="$release_archive_hash"
+  # This is a content-addressed workspace bundle ID, not necessarily a Git
+  # commit: the launcher deliberately stages the user's current tracked edits.
+  release_id="${archive_hash:0:40}"
+
+  boot_guest
   remote_archive="/home/${guest_user}/nestfind-qemu-${release_id}.tar.gz"
   remote_tools="/home/${guest_user}/.nestfind-qemu-launch"
   launch_output="$(mktemp /tmp/nestfind-qemu-launch-output.XXXXXX)"
@@ -298,6 +356,16 @@ case "$action" in
     require_host_tools
     ensure_ssh_agent
     start_vm
+    ;;
+  logs)
+    require_host_tools
+    ensure_ssh_agent
+    show_logs
+    ;;
+  baseline)
+    require_host_tools
+    ensure_ssh_agent
+    make_baseline
     ;;
   archive)
     command -v git >/dev/null || { echo "Missing host command: git" >&2; exit 1; }
