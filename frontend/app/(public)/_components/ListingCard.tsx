@@ -12,8 +12,8 @@ function badgeLabel(badge: string): string {
   return "";
 }
 
-function bedsLabel(bedrooms: number): string {
-  return bedrooms > 0 ? `${bedrooms} bed` : "Bedsitter";
+function bedsLabel(listing: Listing): string {
+  return listing.bedrooms > 0 ? `${listing.bedrooms} bed` : listing.property_type.name;
 }
 
 function utilityPills(
@@ -129,7 +129,7 @@ export function ListingCard({
           ) : null}
 
           <p className="text-sm text-[var(--muted)]">
-            {bedsLabel(listing.bedrooms)}
+            {bedsLabel(listing)}
             {listing.is_furnished ? " · Furnished" : ""}
             {showMoveIn
               ? ` · Move-in KSh ${listing.move_in_total.toLocaleString()}`

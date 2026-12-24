@@ -19,10 +19,10 @@ function badgeLabel(badge: string): string {
   return "";
 }
 
-function bedsLabel(bedrooms: number): string {
+function bedsLabel({ bedrooms, property_type }: Listing): string {
   return bedrooms > 0
     ? `${bedrooms} bedroom${bedrooms === 1 ? "" : "s"}`
-    : "Bedsitter";
+    : property_type.name;
 }
 
 function utilityPills(
@@ -199,7 +199,7 @@ export function ListingPublicView({
       </div>
 
       <p className="mt-4 font-[family-name:var(--font-sans)] text-sm text-[var(--muted)]">
-        {bedsLabel(listing.bedrooms)}
+        {bedsLabel(listing)}
         {listing.is_furnished ? " · Furnished" : " · Unfurnished"}
         {pills.length > 0 ? ` · ${pills.join(" · ")}` : ""}
       </p>
