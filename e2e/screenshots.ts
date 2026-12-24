@@ -5,7 +5,8 @@
  *   npm run screenshots -- --docker   the Docker demo, for trying out changes
  *
  * Add --only name,name to retake some of them, and --out folder to keep the
- * published pictures as they are. The script reads pages and opens dialogs. It
+ * published pictures as they are. --tour only cuts the README's four views from
+ * the pictures that are there. The script reads pages and opens dialogs. It
  * submits nothing except the sign-in forms.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -39,10 +40,30 @@ const { values: options } = parseArgs({
   options: {
     vm: { type: "boolean" },
     docker: { type: "boolean" },
+    tour: { type: "boolean" },
     only: { type: "string" },
     out: { type: "string" },
   },
 });
+const OUT = path.resolve(options.out ?? path.join(ROOT, "docs/screenshots"));
+
+/** The README shows a closer view of these pages. The number is the first row to show. */
+const TOUR = { listing: 146, "seeker-brief": 137, "scout-search": 545, "admin-listings": 70 };
+async function cutTour() {
+  mkdirSync(path.join(OUT, "tour"), { recursive: true });
+  for (const [name, top] of Object.entries(TOUR)) {
+    const source = path.join(OUT, `${name}.webp`);
+    if (!existsSync(source)) continue;
+    await sharp(source)
+      .extract({ left: 140, top, width: 1160, height: 760 })
+      .webp({ quality: 90 })
+      .toFile(path.join(OUT, "tour", `${name}.webp`));
+  }
+}
+if (options.tour) {
+  await cutTour();
+  process.exit(0);
+}
 if (options.vm === options.docker) {
   console.error("Choose one: --vm or --docker.");
   process.exit(2);
@@ -59,7 +80,6 @@ const BASE = options.vm
 const logins = options.vm
   ? parseLogins(readFileSync(path.join(settings, "demo-credentials"), "utf8"))
   : demoLogins();
-const OUT = path.resolve(options.out ?? path.join(ROOT, "docs/screenshots"));
 const only = options.only?.split(",");
 
 /** How long a page may take. The rehearsal VM is reached through a slow tunnel. */
@@ -174,7 +194,7 @@ const SHOTS: Record<Who, { title: string; shots: Shot[] }> = {
     shots: [
       { name: "admin-briefs", caption: "Assign scouts and record fees", open: "/dashboard/admin" },
       { name: "admin-listings", caption: "Homes and property types waiting for review", open: "/dashboard/admin/listings" },
-      { name: "admin-listing-review", caption: "Review a home before it goes public", open: async (page) => { await page.goto(`/dashboard/admin/listings/${(await api(page, "admin/listings/pending/"))[0].id}`); } },
+      { name: "admin-listing-review", caption: "Review a home before it goes public", open: async (page) => { await page.goto(`/dashboard/admin/listings/${(await api(page, "admin/listings/pending/")).find((row) => row.title.startsWith("Top-floor")).id}`); } },
       { name: "admin-disclosures", caption: "Share contact details with one person, for one viewing", open: "/dashboard/admin/disclosures" },
       { name: "admin-reports", caption: "Reports from users", open: "/dashboard/admin/reports" },
       { name: "admin-verification", caption: "Landlords waiting for an ID check", open: "/dashboard/admin/verification" },
@@ -361,6 +381,7 @@ await Promise.all(
   }),
 );
 await browser.close();
+await cutTour();
 if (!options.out) writeFileSync(path.join(ROOT, "docs/screenshots.md"), gallery());
 if (problems.length > 0) {
   console.error(`\nProblems:\n${problems.map((line) => `- ${line}`).join("\n")}`);
